@@ -79,6 +79,9 @@ const state = {
   libraryFilter: "all",
   librarySearch: "",
   librarySort: "recent",
+  communityFilter: "all",
+  communitySearch: "",
+  communityTracks: [],
   aiStatus: null,
   library: { downloads: [], stems: [] },
   mixer: {
@@ -89,10 +92,19 @@ const state = {
     pitch: 0,
     keyInfo: null, // { root, mode, note, note_pt, label }
     audioCtx: null,
+    masterInput: null,
+    masterGain: null,
+    masterAnalyserL: null,
+    masterAnalyserR: null,
+    masterBufL: null,
+    masterBufR: null,
+    eqEnabled: true,
+    eqGains: [0, 0, 0, 0, 0],
+    eqNodes: [],
     loopA: null,
     loopB: null,
     pitchPreviewUrl: null,
-    tracks: [], // { key, label, filename, audio, volume, pan, muted, solo, gainNode, panNode, analyser, vuFill, dbEl, stripEl, muteBtn, soloBtn, slider, pctEl, canvas, peaks, color }
+    tracks: [],
     rafId: null,
     seeking: false,
   },
@@ -1008,6 +1020,9 @@ function switchTab(target) {
   if (bar) {
     bar.classList.toggle("hidden", !state.activeJobId || currentTab === "home");
   }
+  if (currentTab === "community") {
+    loadCommunity();
+  }
   if (currentTab === "daw" && state.mixer.tracks.length) {
     requestAnimationFrame(() => {
       const dur = getMasterDuration();
@@ -1017,6 +1032,7 @@ function switchTab(target) {
         syncWaveformCanvasSize(t);
         drawWaveform(t, ratio, true);
       }
+      drawEqCurve();
       syncAllRangeFills($("mixer-panel") || document);
     });
   }
@@ -1447,7 +1463,14 @@ function renderDownloads(items) {
       }
     });
 
-    actions.append(keyBtn, renBtn, dlLink, delBtn);
+    const shareBtn = document.createElement("button");
+    shareBtn.type = "button";
+    shareBtn.className = "btn btn-secondary btn-sm";
+    shareBtn.textContent = "Compartilhar";
+    shareBtn.style.display = isMp4 ? "none" : "";
+    shareBtn.addEventListener("click", () => shareDownloadToCommunity(item, shareBtn));
+
+    actions.append(keyBtn, shareBtn, renBtn, dlLink, delBtn);
     card.append(top, mediaEl, actions);
     container.appendChild(card);
   }
@@ -1582,7 +1605,13 @@ function renderStemsLibrary(items) {
       }
     });
 
-    actions.append(openBtn, renBtn, zipLink, folderBtn, delBtn);
+    const shareStemsBtn = document.createElement("button");
+    shareStemsBtn.type = "button";
+    shareStemsBtn.className = "btn btn-secondary btn-sm";
+    shareStemsBtn.textContent = "Compartilhar";
+    shareStemsBtn.addEventListener("click", () => shareStemsToCommunity(item, shareStemsBtn));
+
+    actions.append(openBtn, shareStemsBtn, renBtn, zipLink, folderBtn, delBtn);
     card.append(top, actions);
     container.appendChild(card);
   }
@@ -1594,7 +1623,7 @@ function syncWaveformCanvasSize(track) {
   if (!canvas) return 0;
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(120, Math.floor(rect.width || 600));
-  const h = 36;
+  const h = window.innerWidth <= 860 ? 58 : 76;
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
@@ -1656,6 +1685,8 @@ function stopMixerAudio() {
   }
   $("btn-play-pause").innerHTML = "&#9654;";
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.add("hidden");
+  if ($("master-vu-l")) $("master-vu-l").style.width = "0%";
+  if ($("master-vu-r")) $("master-vu-r").style.width = "0%";
 }
 
 function closePitchPreview() {
@@ -1692,22 +1723,348 @@ function clearLoop() {
   updateLoopButtons();
 }
 
-function applyMixerPreset(preset) {
-  for (const t of state.mixer.tracks) {
-    t.solo = false;
-    t.muted = false;
-    t.volume = 0.5;
-    if (preset === "karaoke" && t.key === "vocals") t.muted = true;
-    if (preset === "vocals_only" && t.key === "vocals") t.solo = true;
-    if (preset === "no_drums" && t.key === "drums") t.muted = true;
-    if (preset === "no_guitar" && t.key === "guitar") t.muted = true;
-    if (t.slider) {
-      t.slider.value = String(t.volume);
-      syncRangeFill(t.slider);
-    }
-    if (t.pctEl) t.pctEl.textContent = `${Math.round(t.volume * 100)}%`;
+const EQ_BANDS = [
+  { freq: 60, type: "lowshelf", q: 0.7 },
+  { freq: 250, type: "peaking", q: 1.1 },
+  { freq: 1000, type: "peaking", q: 1.1 },
+  { freq: 4000, type: "peaking", q: 1.2 },
+  { freq: 12000, type: "highshelf", q: 0.7 },
+];
+
+function ensureMasterBus() {
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
+  if (state.mixer.masterInput) return state.mixer.masterInput;
+  const masterInput = ctx.createGain();
+  const eqNodes = EQ_BANDS.map((band, i) => {
+    const f = ctx.createBiquadFilter();
+    f.type = band.type;
+    f.frequency.value = band.freq;
+    if (band.type === "peaking") f.Q.value = band.q;
+    f.gain.value = state.mixer.eqEnabled ? (state.mixer.eqGains[i] || 0) : 0;
+    return f;
+  });
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = 1.0;
+
+  let prev = masterInput;
+  for (const node of eqNodes) {
+    prev.connect(node);
+    prev = node;
   }
-  applyMixerVolumes();
+  prev.connect(masterGain);
+  masterGain.connect(ctx.destination);
+
+  let analyserL = null;
+  let analyserR = null;
+  if (typeof ctx.createChannelSplitter === "function") {
+    const splitter = ctx.createChannelSplitter(2);
+    analyserL = ctx.createAnalyser();
+    analyserR = ctx.createAnalyser();
+    analyserL.fftSize = 256;
+    analyserR.fftSize = 256;
+    masterGain.connect(splitter);
+    splitter.connect(analyserL, 0);
+    splitter.connect(analyserR, 1);
+  }
+
+  state.mixer.masterInput = masterInput;
+  state.mixer.eqNodes = eqNodes;
+  state.mixer.masterGain = masterGain;
+  state.mixer.masterAnalyserL = analyserL;
+  state.mixer.masterAnalyserR = analyserR;
+  return masterInput;
+}
+
+function applyEqSettings() {
+  const enabled = state.mixer.eqEnabled;
+  state.mixer.eqNodes.forEach((node, i) => {
+    if (node && node.gain) {
+      node.gain.value = enabled ? (state.mixer.eqGains[i] || 0) : 0;
+    }
+  });
+  document.querySelectorAll("[data-eq-val]").forEach((el) => {
+    const i = Number(el.dataset.eqVal);
+    const g = state.mixer.eqGains[i] || 0;
+    el.textContent = `${g > 0 ? "+" : ""}${g.toFixed(1)} dB`;
+  });
+  document.querySelectorAll(".eq-slider").forEach((sl) => {
+    const i = Number(sl.dataset.eqBand);
+    sl.value = String(state.mixer.eqGains[i] || 0);
+    syncRangeFill(sl);
+  });
+  const bypassBtn = $("btn-eq-bypass");
+  if (bypassBtn) {
+    bypassBtn.textContent = enabled ? "Ativo" : "Bypass";
+    bypassBtn.classList.toggle("is-active", enabled);
+  }
+  const led = $("eq-led");
+  if (led) led.classList.toggle("bypassed", !enabled);
+  drawEqCurve();
+}
+
+function drawEqCurve() {
+  const canvas = $("eq-curve-canvas");
+  if (!canvas) return;
+  const ctx2d = canvas.getContext("2d");
+  if (!ctx2d) return;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(240, Math.floor(rect.width || 800));
+  const h = Math.max(96, Math.floor(rect.height || 124));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+
+  ctx2d.clearRect(0, 0, w, h);
+  ctx2d.fillStyle = "#07090b";
+  ctx2d.fillRect(0, 0, w, h);
+
+  const minF = 20;
+  const maxF = 20000;
+  const xForFreq = (f) => ((Math.log10(f) - Math.log10(minF)) / (Math.log10(maxF) - Math.log10(minF))) * w;
+  const yForDb = (db) => h / 2 - (db / 15) * (h / 2 - 8);
+
+  ctx2d.strokeStyle = "rgba(255,255,255,0.07)";
+  ctx2d.lineWidth = 1;
+  for (const db of [-12, -6, 0, 6, 12]) {
+    const y = yForDb(db);
+    ctx2d.beginPath();
+    ctx2d.moveTo(0, y);
+    ctx2d.lineTo(w, y);
+    ctx2d.stroke();
+  }
+  ctx2d.fillStyle = "rgba(255,255,255,0.34)";
+  ctx2d.font = "10px ui-monospace, monospace";
+  for (const f of [60, 250, 1000, 4000, 12000]) {
+    const x = xForFreq(f);
+    ctx2d.beginPath();
+    ctx2d.moveTo(x, 0);
+    ctx2d.lineTo(x, h);
+    ctx2d.stroke();
+    ctx2d.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, Math.min(w - 22, x + 3), h - 5);
+  }
+
+  ctx2d.strokeStyle = "rgba(255,255,255,0.16)";
+  ctx2d.beginPath();
+  ctx2d.moveTo(0, yForDb(0));
+  ctx2d.lineTo(w, yForDb(0));
+  ctx2d.stroke();
+
+  const nPts = 120;
+  const freqs = new Float32Array(nPts);
+  for (let i = 0; i < nPts; i++) {
+    freqs[i] = minF * Math.pow(maxF / minF, i / (nPts - 1));
+  }
+  const totalDb = new Float32Array(nPts);
+
+  if (state.mixer.eqEnabled) {
+    if (state.mixer.eqNodes.length === 5) {
+      const mag = new Float32Array(nPts);
+      const ph = new Float32Array(nPts);
+      for (const node of state.mixer.eqNodes) {
+        node.getFrequencyResponse(freqs, mag, ph);
+        for (let i = 0; i < nPts; i++) {
+          totalDb[i] += 20 * Math.log10(Math.max(1e-5, mag[i]));
+        }
+      }
+    } else {
+      for (let i = 0; i < nPts; i++) {
+        const lf = Math.log10(freqs[i]);
+        let sum = 0;
+        EQ_BANDS.forEach((b, bi) => {
+          const lb = Math.log10(b.freq);
+          const dist = Math.abs(lf - lb);
+          sum += (state.mixer.eqGains[bi] || 0) * Math.exp(-(dist * dist) / 0.14);
+        });
+        totalDb[i] = sum;
+      }
+    }
+  }
+
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e89c4f";
+  ctx2d.beginPath();
+  for (let i = 0; i < nPts; i++) {
+    const x = (i / (nPts - 1)) * w;
+    const y = Math.max(4, Math.min(h - 4, yForDb(totalDb[i])));
+    if (i === 0) ctx2d.moveTo(x, y);
+    else ctx2d.lineTo(x, y);
+  }
+  ctx2d.strokeStyle = state.mixer.eqEnabled ? accent : "rgba(180,180,180,0.45)";
+  ctx2d.lineWidth = 2.5;
+  ctx2d.stroke();
+
+  ctx2d.lineTo(w, yForDb(0));
+  ctx2d.lineTo(0, yForDb(0));
+  ctx2d.closePath();
+  ctx2d.fillStyle = state.mixer.eqEnabled ? "rgba(232,156,79,0.16)" : "rgba(255,255,255,0.05)";
+  ctx2d.fill();
+
+  EQ_BANDS.forEach((b, bi) => {
+    const x = xForFreq(b.freq);
+    const g = state.mixer.eqEnabled ? (state.mixer.eqGains[bi] || 0) : 0;
+    const y = yForDb(g);
+    ctx2d.beginPath();
+    ctx2d.arc(x, y, 4.5, 0, Math.PI * 2);
+    ctx2d.fillStyle = state.mixer.eqEnabled ? "#fff7ed" : "#777";
+    ctx2d.fill();
+    ctx2d.strokeStyle = state.mixer.eqEnabled ? accent : "#555";
+    ctx2d.lineWidth = 2;
+    ctx2d.stroke();
+  });
+}
+
+/* ==================== SERVIDOR COMPARTILHADO (COMUNIDADE) ==================== */
+function getCommunityAuthor() {
+  const raw = ($("community-author")?.value || "").trim();
+  if (raw) return raw.slice(0, 40);
+  try {
+    return (localStorage.getItem("musique_author") || "Anônimo").slice(0, 40);
+  } catch {
+    return "Anônimo";
+  }
+}
+
+async function loadCommunity() {
+  const container = $("community-list");
+  if (!container) return;
+  const params = new URLSearchParams();
+  if (state.communityFilter && state.communityFilter !== "all") params.set("kind", state.communityFilter);
+  if (state.communitySearch && state.communitySearch.trim()) params.set("q", state.communitySearch.trim());
+  try {
+    const data = await apiJson(`/api/community/tracks?${params.toString()}`);
+    const tracks = data.tracks || [];
+    state.communityTracks = tracks;
+    container.innerHTML = "";
+    if (!tracks.length) {
+      container.innerHTML = '<p class="empty-state">Nenhuma música compartilhada ainda. Seja o primeiro a enviar!</p>';
+      return;
+    }
+    for (const tr of tracks) {
+      const card = document.createElement("div");
+      card.className = "community-card";
+
+      const title = document.createElement("div");
+      title.className = "community-card-title";
+      title.textContent = tr.title || "Sem título";
+
+      const meta = document.createElement("div");
+      meta.className = "community-card-meta";
+      const kindBadge = document.createElement("span");
+      kindBadge.className = "mode-badge";
+      kindBadge.textContent = tr.kind === "stems_zip" ? `Faixas DAW${tr.stem_mode ? ` (${MODE_SHORT[tr.stem_mode] || tr.stem_mode})` : ""}` : "MP3";
+      meta.appendChild(kindBadge);
+
+      const author = document.createElement("span");
+      author.textContent = `por ${tr.shared_by || "Anônimo"}`;
+      meta.appendChild(author);
+
+      if (tr.key_label) {
+        const k = document.createElement("span");
+        k.textContent = `• ${tr.key_label}`;
+        meta.appendChild(k);
+      }
+      if (tr.bpm) {
+        const b = document.createElement("span");
+        b.textContent = `• ${Math.round(Number(tr.bpm))} BPM`;
+        meta.appendChild(b);
+      }
+      const sz = document.createElement("span");
+      sz.textContent = `• ${formatBytes(tr.size_bytes || 0)}`;
+      meta.appendChild(sz);
+
+      card.append(title, meta);
+
+      if (tr.kind === "mp3" && tr.public_url) {
+        const aud = document.createElement("audio");
+        aud.controls = true;
+        aud.preload = "none";
+        aud.src = tr.public_url;
+        card.appendChild(aud);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "lib-actions";
+      const impBtn = document.createElement("button");
+      impBtn.type = "button";
+      impBtn.className = "btn btn-primary btn-sm";
+      impBtn.textContent = tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App";
+      impBtn.addEventListener("click", () => importCommunityTrack(tr, impBtn));
+      actions.appendChild(impBtn);
+      card.appendChild(actions);
+
+      container.appendChild(card);
+    }
+  } catch (err) {
+    container.innerHTML = `<p class="empty-state">Erro ao carregar servidor: ${err.message}</p>`;
+  }
+}
+
+async function shareDownloadToCommunity(item, btn) {
+  const author = getCommunityAuthor();
+  const title = prompt("Nome para exibir no servidor compartilhado:", item.title || item.filename);
+  if (!title) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Enviando...";
+  try {
+    await apiJson("/api/community/share-download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: item.filename, shared_by: author, title: title.trim() }),
+    });
+    showToastCard({ title: "Compartilhado na Nuvem!", message: `"${title.trim()}" já está disponível para todos.`, type: "success", duration: 5500 });
+    if (currentTab === "community") loadCommunity();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function shareStemsToCommunity(item, btn) {
+  const author = getCommunityAuthor();
+  const title = prompt("Nome do pacote de faixas no servidor compartilhado:", item.source_name || item.folder);
+  if (!title) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Enviando...";
+  try {
+    await apiJson("/api/community/share-stems", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder: item.folder, shared_by: author, title: title.trim() }),
+    });
+    showToastCard({ title: "Faixas compartilhadas!", message: `"${title.trim()}" disponível na aba Nuvem.`, type: "success", duration: 5500 });
+    if (currentTab === "community") loadCommunity();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function importCommunityTrack(tr, btn) {
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Baixando...";
+  try {
+    const res = await apiJson(`/api/community/import/${encodeSegment(tr.id)}`, { method: "POST" });
+    await loadLibrary();
+    if (res.kind === "stems_zip" && res.stems) {
+      showToastCard({ title: "Faixas importadas!", message: "Abrindo na DAW...", type: "success", duration: 4000 });
+      openMixer(res.stems);
+    } else {
+      showToastCard({ title: "Música adicionada!", message: `"${tr.title}" salva na aba Início.`, type: "success", duration: 5000 });
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
 }
 
 async function previewPitchInApp() {
@@ -1735,6 +2092,8 @@ async function previewPitchInApp() {
         output_format: "mp3",
         speed: state.mixer.speed,
         pitch_semitones: state.mixer.pitch,
+        eq_gains: state.mixer.eqGains,
+        eq_enabled: state.mixer.eqEnabled,
       }),
     });
     if (!res.ok) {
@@ -1792,21 +2151,30 @@ function updateTransposedKeyBadge() {
   el.classList.remove("hidden");
 }
 
-async function loadMixerKey(folder) {
+async function loadMixerKey(folder, force = false) {
   const el = $("mixer-key");
   if (!el) return;
   state.mixer.keyInfo = null;
   el.textContent = "Tom: ...";
   el.classList.remove("hidden");
   updateTransposedKeyBadge();
+  if ($("manual-key-select")) $("manual-key-select").value = "";
   try {
-    const data = await apiJson(`/api/files/stem-key/${encodeSegment(folder)}`);
+    const url = `/api/files/stem-key/${encodeSegment(folder)}${force ? "?force=true" : ""}`;
+    const data = await apiJson(url);
     if (data && data.key && data.key.label) {
       state.mixer.keyInfo = data.key;
       const conf = data.key.confidence ? ` • ${data.key.confidence}%` : "";
       el.textContent = `Tom: ${data.key.label}${conf}`;
-      el.title = data.key.relative_label ? `Tom relativo: ${data.key.relative_label}` : "";
+      const tips = [];
+      if (data.key.relative_label) tips.push(`Tom relativo: ${data.key.relative_label}`);
+      if (data.key.tuning_cents) tips.push(`Afinação: ${data.key.tuning_cents > 0 ? "+" : ""}${data.key.tuning_cents} cents`);
+      el.title = tips.join(" | ");
+      if ($("manual-key-select")) {
+        $("manual-key-select").value = `${data.key.root}:${data.key.mode}`;
+      }
       updateTransposedKeyBadge();
+      if (force) showToast(`Tom recalculado: ${data.key.label}`, "success");
     } else {
       el.classList.add("hidden");
     }
@@ -1967,6 +2335,27 @@ function updateMixerTimeline() {
   if (playhead) {
     playhead.style.left = `${(ratio * 100).toFixed(2)}%`;
   }
+  const gPlayhead = $("daw-global-playhead");
+  if (gPlayhead && window.innerWidth > 860) {
+    gPlayhead.style.display = "block";
+    gPlayhead.style.left = `calc(300px + (100% - 300px) * ${ratio.toFixed(5)})`;
+  }
+
+  if (state.mixer.playing && state.mixer.masterAnalyserL && state.mixer.masterAnalyserR) {
+    if (!state.mixer.masterBufL) state.mixer.masterBufL = new Uint8Array(state.mixer.masterAnalyserL.fftSize);
+    if (!state.mixer.masterBufR) state.mixer.masterBufR = new Uint8Array(state.mixer.masterAnalyserR.fftSize);
+    state.mixer.masterAnalyserL.getByteTimeDomainData(state.mixer.masterBufL);
+    state.mixer.masterAnalyserR.getByteTimeDomainData(state.mixer.masterBufR);
+    let pL = 0, pR = 0;
+    for (let j = 0; j < state.mixer.masterBufL.length; j += 2) {
+      const aL = Math.abs(state.mixer.masterBufL[j] - 128) / 128;
+      const aR = Math.abs(state.mixer.masterBufR[j] - 128) / 128;
+      if (aL > pL) pL = aL;
+      if (aR > pR) pR = aR;
+    }
+    if ($("master-vu-l")) $("master-vu-l").style.width = `${Math.min(100, Math.round(pL * 180))}%`;
+    if ($("master-vu-r")) $("master-vu-r").style.width = `${Math.min(100, Math.round(pR * 180))}%`;
+  }
   for (const t of state.mixer.tracks) {
     drawWaveform(t, ratio);
     // Live VU meter update via Web Audio AnalyserNode
@@ -2025,6 +2414,8 @@ async function exportMixerMix() {
         output_format: $("export-format").value || "mp3",
         speed: state.mixer.speed,
         pitch_semitones: state.mixer.pitch,
+        eq_gains: state.mixer.eqGains,
+        eq_enabled: state.mixer.eqEnabled,
       }),
     });
     if (!res.ok) {
@@ -2077,7 +2468,8 @@ function openMixer(stemMeta) {
   const container = $("mixer-tracks");
   container.innerHTML = "";
 
-  for (const stem of stemMeta.stems) {
+  for (let stemIdx = 0; stemIdx < stemMeta.stems.length; stemIdx++) {
+    const stem = stemMeta.stems[stemIdx];
     const color = STEM_COLORS[stem.key] || "#a5b4fc";
     const audio = new Audio(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`);
     audio.preload = "metadata";
@@ -2173,7 +2565,7 @@ function openMixer(stemMeta) {
         } else {
           gainNode.connect(analyser);
         }
-        analyser.connect(ctx.destination);
+        analyser.connect(ensureMasterBus() || ctx.destination);
       } catch {
         gainNode = null;
         panNode = null;
@@ -2261,7 +2653,34 @@ function openMixer(stemMeta) {
       seekMixerTo(ratio * dur);
     });
 
-    strip.append(labelWrap, msBtns, slider, pctEl, dbEl, panWrap, vuMeter, dlLink, canvas);
+    strip.style.setProperty("--track-color", color);
+    const headCol = document.createElement("div");
+    headCol.className = "track-header-col";
+    const headTop = document.createElement("div");
+    headTop.className = "track-head-top";
+    const trackNum = document.createElement("span");
+    trackNum.className = "track-num";
+    trackNum.textContent = String(stemIdx + 1).padStart(2, "0");
+    labelWrap.prepend(trackNum);
+    headTop.append(labelWrap, msBtns);
+
+    const headVol = document.createElement("div");
+    headVol.className = "track-head-vol";
+    headVol.append(slider, pctEl);
+
+    const headBottom = document.createElement("div");
+    headBottom.className = "track-head-bottom";
+    dlLink.className = "btn btn-ghost btn-xs";
+    dlLink.textContent = "↓";
+    dlLink.title = `Baixar ${stem.filename}`;
+    headBottom.append(panWrap, dbEl, vuMeter, dlLink);
+    headCol.append(headTop, headVol, headBottom);
+
+    const waveCol = document.createElement("div");
+    waveCol.className = "track-wave-col";
+    waveCol.appendChild(canvas);
+
+    strip.append(headCol, waveCol);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
     loadTrackPeaks(stemMeta.folder, track);
@@ -2275,6 +2694,7 @@ function openMixer(stemMeta) {
   }
 
   applyMixerVolumes();
+  applyEqSettings();
   buildDawRuler(0);
   loadMixerBpm(stemMeta.folder);
   loadMixerKey(stemMeta.folder);
@@ -2282,7 +2702,10 @@ function openMixer(stemMeta) {
   if ($("daw-project-select")) $("daw-project-select").value = stemMeta.folder;
   $("mixer-panel").classList.remove("hidden");
   switchTab("daw");
-  requestAnimationFrame(() => syncAllRangeFills($("mixer-panel") || document));
+  requestAnimationFrame(() => {
+    drawEqCurve();
+    syncAllRangeFills($("mixer-panel") || document);
+  });
 }
 
 function toggleMixerPlay() {
@@ -2568,9 +2991,100 @@ function bindEvents() {
     });
   }
   if ($("btn-loop-clear")) $("btn-loop-clear").addEventListener("click", clearLoop);
-  document.querySelectorAll(".preset-btn").forEach((btn) => {
-    btn.addEventListener("click", () => applyMixerPreset(btn.dataset.preset));
+
+  // Real 5-band parametric EQ controls
+  document.querySelectorAll(".eq-slider").forEach((sl) => {
+    sl.addEventListener("input", () => {
+      const i = Number(sl.dataset.eqBand);
+      state.mixer.eqGains[i] = Number(sl.value);
+      applyEqSettings();
+    });
+    sl.addEventListener("dblclick", () => {
+      const i = Number(sl.dataset.eqBand);
+      state.mixer.eqGains[i] = 0;
+      applyEqSettings();
+    });
   });
+  if ($("btn-eq-bypass")) {
+    $("btn-eq-bypass").addEventListener("click", () => {
+      state.mixer.eqEnabled = !state.mixer.eqEnabled;
+      applyEqSettings();
+    });
+  }
+  if ($("btn-eq-reset")) {
+    $("btn-eq-reset").addEventListener("click", () => {
+      state.mixer.eqGains = [0, 0, 0, 0, 0];
+      state.mixer.eqEnabled = true;
+      applyEqSettings();
+    });
+  }
+  if ($("btn-eq-toggle")) {
+    $("btn-eq-toggle").addEventListener("click", () => {
+      const body = $("daw-eq-body");
+      if (!body) return;
+      const hidden = body.classList.toggle("hidden");
+      $("btn-eq-toggle").textContent = hidden ? "Expandir" : "Recolher";
+      if (!hidden) requestAnimationFrame(drawEqCurve);
+    });
+  }
+
+  // Recalculate & manual key override
+  if ($("btn-recalc-key")) {
+    $("btn-recalc-key").addEventListener("click", () => {
+      if (state.mixer.folder) loadMixerKey(state.mixer.folder, true);
+    });
+  }
+  if ($("manual-key-select")) {
+    $("manual-key-select").addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (!val) return;
+      const [rootStr, mode] = val.split(":");
+      const root = Number(rootStr);
+      const label = `${NOTE_NAMES_EN[root]} ${mode === "minor" ? "minor" : "Major"} (${NOTE_NAMES_PT[root]} ${mode === "minor" ? "menor" : "Maior"})`;
+      state.mixer.keyInfo = { root, mode, note: NOTE_NAMES_EN[root], note_pt: NOTE_NAMES_PT[root], label };
+      if ($("mixer-key")) {
+        $("mixer-key").textContent = `Tom: ${label}`;
+        $("mixer-key").classList.remove("hidden");
+      }
+      updateTransposedKeyBadge();
+    });
+  }
+
+  // Community shared server controls
+  const authorInput = $("community-author");
+  if (authorInput) {
+    try {
+      authorInput.value = localStorage.getItem("musique_author") || "";
+    } catch {
+      // ignore
+    }
+    authorInput.addEventListener("input", () => {
+      try {
+        localStorage.setItem("musique_author", authorInput.value.trim());
+      } catch {
+        // ignore
+      }
+    });
+  }
+  if ($("btn-community-refresh")) {
+    $("btn-community-refresh").addEventListener("click", loadCommunity);
+  }
+  if ($("community-search")) {
+    let ct = null;
+    $("community-search").addEventListener("input", (e) => {
+      state.communitySearch = e.target.value;
+      clearTimeout(ct);
+      ct = setTimeout(loadCommunity, 280);
+    });
+  }
+  document.querySelectorAll(".community-filter").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      state.communityFilter = pill.dataset.cfilter || "all";
+      document.querySelectorAll(".community-filter").forEach((p) => p.classList.toggle("active", p === pill));
+      loadCommunity();
+    });
+  });
+
   if ($("btn-preview-pitch")) $("btn-preview-pitch").addEventListener("click", previewPitchInApp);
   if ($("btn-pitch-preview-close")) $("btn-pitch-preview-close").addEventListener("click", closePitchPreview);
 

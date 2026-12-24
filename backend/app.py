@@ -27,6 +27,8 @@ from .config import (
     DOWNLOADS_DIR,
     FRONTEND_DIR,
     STEMS_DIR,
+    SUPABASE_PUBLISHABLE_KEY,
+    SUPABASE_URL,
     TEMP_DIR,
     detect_gpu,
     get_ai_dir,
@@ -48,7 +50,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="3.0.0")
+app = FastAPI(title="Musique", version="3.1.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -140,6 +142,20 @@ class MixerExportRequest(BaseModel):
     output_format: Literal["mp3", "wav"] = "mp3"
     speed: float = 1.0
     pitch_semitones: int = 0
+    eq_gains: list[float] | None = None
+    eq_enabled: bool = True
+
+
+class CommunityShareDownloadRequest(BaseModel):
+    filename: str
+    shared_by: str = "Anônimo"
+    title: str = ""
+
+
+class CommunityShareStemsRequest(BaseModel):
+    folder: str
+    shared_by: str = "Anônimo"
+    title: str = ""
 
 
 class OpenFolderRequest(BaseModel):
@@ -1312,124 +1328,229 @@ def api_rename_stems(payload: RenameStemsRequest) -> dict:
 
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 _NOTE_NAMES_PT = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"]
-# Ensemble of 3 established tonal profiles (Krumhansl-Schmuckler, Temperley, Shaath)
+# Ensemble of 3 established tonal profiles (EDMA, Shaath, Temperley)
 _MAJOR_PROFILES = [
-    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],  # Krumhansl
-    [5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0],              # Temperley
-    [6.6, 2.0, 3.5, 2.3, 4.6, 4.0, 2.5, 5.2, 2.4, 3.7, 2.3, 3.4],              # Shaath
+    [1.00, 0.29, 0.50, 0.25, 0.72, 0.59, 0.29, 0.82, 0.26, 0.58, 0.28, 0.55],  # EDMA
+    [6.60, 2.00, 3.50, 2.30, 4.60, 4.00, 2.50, 5.20, 2.40, 3.70, 2.30, 3.40],  # Shaath
+    [5.00, 2.00, 3.50, 2.00, 4.50, 4.00, 2.00, 4.50, 2.00, 3.50, 1.50, 4.00],  # Temperley
 ]
 _MINOR_PROFILES = [
-    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],  # Krumhansl
-    [5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0],              # Temperley
-    [6.5, 2.8, 3.5, 5.4, 2.6, 3.5, 2.5, 5.2, 4.0, 2.7, 4.3, 3.2],              # Shaath
+    [1.00, 0.25, 0.50, 0.81, 0.25, 0.58, 0.29, 0.80, 0.56, 0.30, 0.52, 0.45],  # EDMA
+    [6.50, 2.80, 3.50, 5.40, 2.60, 3.50, 2.50, 5.20, 4.00, 2.70, 4.30, 3.20],  # Shaath
+    [5.00, 2.00, 3.50, 4.50, 2.00, 4.00, 2.00, 4.50, 3.50, 2.00, 1.50, 4.00],  # Temperley
 ]
 
 
-def _estimate_key(audio_path: Path) -> dict | None:
-    """High-accuracy musical key detector using log-magnitude FFT chromagram + 3-profile ensemble."""
+def _extract_hpcp_from_audio(audio_path: Path):
+    """Extract tuning-compensated HPCP (harmonic, bass, cadence) from an audio file.
+
+    Fixes linear-FFT bin-density bias by extracting only parabolically interpolated
+    spectral peaks weighted by frame tonality (1 - spectral_flatness)^2.
+    """
     ffmpeg_path = get_ffmpeg_path()
     if not ffmpeg_path:
         return None
-    # Skip first 10s (often intro/silence) and analyze up to 90s at 11025 Hz mono
     cmd = [
-        ffmpeg_path,
-        "-v",
-        "error",
-        "-ss",
-        "10",
-        "-t",
-        "90",
-        "-i",
-        str(audio_path),
-        "-ac",
-        "1",
-        "-ar",
-        "11025",
-        "-f",
-        "s16le",
-        "-",
+        ffmpeg_path, "-v", "error", "-ss", "8", "-t", "180",
+        "-i", str(audio_path), "-ac", "1", "-ar", "11025", "-f", "s16le", "-",
     ]
     proc = subprocess.run(cmd, capture_output=True, check=False)
-    # If the track is very short (<10s), retry from 0
-    if proc.returncode != 0 or not proc.stdout or len(proc.stdout) < 22050:
+    if proc.returncode != 0 or not proc.stdout or len(proc.stdout) < 32768:
         cmd_short = [
-            ffmpeg_path, "-v", "error", "-t", "90", "-i", str(audio_path),
-            "-ac", "1", "-ar", "11025", "-f", "s16le", "-",
+            ffmpeg_path, "-v", "error", "-t", "180",
+            "-i", str(audio_path), "-ac", "1", "-ar", "11025", "-f", "s16le", "-",
         ]
         proc = subprocess.run(cmd_short, capture_output=True, check=False)
     if proc.returncode != 0 or not proc.stdout:
         return None
     usable = len(proc.stdout) - (len(proc.stdout) % 2)
-    if usable < 22050:
+    if usable < 16384:
         return None
 
+    import numpy as np  # type: ignore
+
+    samples = np.frombuffer(proc.stdout[:usable], dtype=np.int16).astype(np.float32) / 32768.0
+    sr = 11025.0
+    frame_len = 8192  # ~1.35 Hz/bin resolution
+    hop = 4096
+    if samples.size < frame_len:
+        # Pad short audio symmetrically so synthetic/short clips still work accurately
+        pad = frame_len - samples.size
+        samples = np.pad(samples, (0, pad))
+    window = np.hanning(frame_len).astype(np.float32)
+    n_frames = 1 + (samples.size - frame_len) // hop
+    if n_frames <= 0:
+        return None
+
+    bin_hz = sr / frame_len
+    min_bin_harm = max(2, int(np.floor(40.0 / bin_hz)))
+    max_bin_harm = min(frame_len // 2 - 2, int(np.ceil(2050.0 / bin_hz)))
+    min_bin_tune = max(2, int(np.floor(110.0 / bin_hz)))
+    max_bin_tune = min(frame_len // 2 - 2, int(np.ceil(1760.0 / bin_hz)))
+
+    # Pass 1: estimate global tuning offset (A4 deviation in semitones [-0.5, +0.5])
+    tune_vec = 0.0 + 0.0j
+    frame_mags: list[tuple[np.ndarray, float]] = []
+    frame_energies: list[float] = []
+
+    for i in range(n_frames):
+        seg = samples[i * hop : i * hop + frame_len]
+        rms = float(np.sqrt(np.mean(seg * seg)))
+        if rms < 1e-4:
+            continue
+        mag = np.abs(np.fft.rfft(seg * window))
+        band = mag[min_bin_harm : max_bin_harm + 1]
+        if band.size < 4:
+            continue
+        # Spectral flatness rejects percussive/noisy frames (drums, cymbals, hiss)
+        geo = float(np.exp(np.mean(np.log(band + 1e-9))))
+        ari = float(np.mean(band) + 1e-9)
+        flatness = max(0.0, min(1.0, geo / ari))
+        tonality = (1.0 - flatness) ** 2
+        if tonality < 0.08:
+            continue
+        frame_mags.append((mag, tonality))
+        frame_energies.append(rms)
+
+        # Gather tuning peaks
+        t_slice = mag[min_bin_tune : max_bin_tune + 1]
+        t_med = float(np.median(t_slice)) + 1e-9
+        # Strict local maxima above threshold
+        inner = t_slice[1:-1]
+        peak_mask = (inner > t_slice[:-2]) & (inner >= t_slice[2:]) & (inner > 2.5 * t_med)
+        p_idxs = np.nonzero(peak_mask)[0] + 1 + min_bin_tune
+        for k in p_idxs:
+            a, b, c = float(mag[k - 1]), float(mag[k]), float(mag[k + 1])
+            denom = a - 2.0 * b + c
+            delta = 0.5 * (a - c) / denom if abs(denom) > 1e-12 else 0.0
+            delta = max(-0.5, min(0.5, delta))
+            f_peak = (k + delta) * bin_hz
+            if f_peak <= 0:
+                continue
+            midi = 69.0 + 12.0 * np.log2(f_peak / 440.0)
+            dev = midi - round(midi)
+            tune_vec += (b * tonality) * np.exp(2j * np.pi * dev)
+
+    if not frame_mags:
+        return None
+
+    tuning_offset = float(np.angle(tune_vec) / (2.0 * np.pi)) if abs(tune_vec) > 1e-9 else 0.0
+    tuning_cents = int(round(tuning_offset * 100.0))
+
+    # Pass 2: accumulate harmonic, bass, and cadence chromagrams from interpolated peaks
+    chroma_harm = np.zeros(12, dtype=np.float64)
+    chroma_bass = np.zeros(12, dtype=np.float64)
+    chroma_cadence = np.zeros(12, dtype=np.float64)
+    cadence_start = int(len(frame_mags) * 0.85)
+
+    for idx, (mag, tonality) in enumerate(frame_mags):
+        h_slice = mag[min_bin_harm : max_bin_harm + 1]
+        h_med = float(np.median(h_slice)) + 1e-9
+        inner = h_slice[1:-1]
+        peak_mask = (inner > h_slice[:-2]) & (inner >= h_slice[2:]) & (inner > 2.2 * h_med)
+        p_idxs = np.nonzero(peak_mask)[0] + 1 + min_bin_harm
+        is_cadence = idx >= cadence_start
+
+        for k in p_idxs:
+            a, b, c = float(mag[k - 1]), float(mag[k]), float(mag[k + 1])
+            denom = a - 2.0 * b + c
+            delta = 0.5 * (a - c) / denom if abs(denom) > 1e-12 else 0.0
+            delta = max(-0.5, min(0.5, delta))
+            f_peak = (k + delta) * bin_hz
+            if f_peak < 40.0 or f_peak > 2000.0:
+                continue
+            midi = 69.0 + 12.0 * np.log2(f_peak / 440.0) - tuning_offset
+            pc_float = midi % 12.0
+            pc_low = int(np.floor(pc_float)) % 12
+            frac = pc_float - np.floor(pc_float)
+            pc_high = (pc_low + 1) % 12
+            # Smooth cosine distribution between the two nearest pitch classes
+            w_low = float(np.cos(0.5 * np.pi * frac) ** 2)
+            w_high = 1.0 - w_low
+
+            if 65.0 <= f_peak <= 2000.0:
+                wt = (b ** 0.7) * tonality
+                chroma_harm[pc_low] += wt * w_low
+                chroma_harm[pc_high] += wt * w_high
+                if is_cadence:
+                    chroma_cadence[pc_low] += wt * w_low
+                    chroma_cadence[pc_high] += wt * w_high
+
+            if 40.0 <= f_peak <= 165.0:
+                wb = b * tonality
+                chroma_bass[pc_low] += wb * w_low
+                chroma_bass[pc_high] += wb * w_high
+
+    if float(chroma_harm.sum()) <= 0 and float(chroma_bass.sum()) <= 0:
+        return None
+    return chroma_harm, chroma_bass, chroma_cadence, tuning_cents
+
+
+def _score_key_from_hpcp(chroma_harm, chroma_bass, chroma_cadence, tuning_cents: int = 0) -> dict | None:
+    import numpy as np  # type: ignore
+
+    def _norm_zm(arr):
+        a = np.asarray(arr, dtype=np.float64)
+        a = a - a.mean()
+        n = float(np.linalg.norm(a))
+        return a / n if n > 1e-12 else np.zeros(12, dtype=np.float64)
+
+    def _norm_01(arr):
+        a = np.asarray(arr, dtype=np.float64)
+        mx = float(a.max())
+        return a / mx if mx > 1e-12 else np.zeros(12, dtype=np.float64)
+
+    c_norm = _norm_zm(chroma_harm)
+    bass_01 = _norm_01(chroma_bass)
+    cad_01 = _norm_01(chroma_cadence)
+    has_bass = float(chroma_bass.sum()) > 1e-9
+
+    maj_profs = [_norm_zm(p) for p in _MAJOR_PROFILES]
+    min_profs = [_norm_zm(p) for p in _MINOR_PROFILES]
+
+    scores: list[tuple[float, int, str]] = []
+    for r in range(12):
+        rotated = np.roll(c_norm, -r)
+        s_maj = float(np.mean([float(np.dot(rotated, mp)) for mp in maj_profs]))
+        s_min = float(np.mean([float(np.dot(rotated, np_)) for np_ in min_profs]))
+        bass_bonus = (0.20 * float(bass_01[r]) + 0.06 * float(bass_01[(r + 7) % 12])) if has_bass else 0.0
+        cad_bonus = 0.06 * float(cad_01[r])
+        scores.append((s_maj + bass_bonus + cad_bonus, r, "major"))
+        scores.append((s_min + bass_bonus + cad_bonus, r, "minor"))
+
+    scores.sort(key=lambda x: x[0], reverse=True)
+    best_score, best_root, best_mode = scores[0]
+    second_score = scores[1][0] if len(scores) > 1 else 0.0
+    conf = int(round(max(50.0, min(99.0, 56.0 + best_score * 28.0 + (best_score - second_score) * 65.0))))
+
+    rel_root = (best_root + 9) % 12 if best_mode == "major" else (best_root + 3) % 12
+    rel_mode = "minor" if best_mode == "major" else "major"
+
+    label_en = f"{_NOTE_NAMES[best_root]} {'Major' if best_mode == 'major' else 'minor'}"
+    label_pt = f"{_NOTE_NAMES_PT[best_root]} {'Maior' if best_mode == 'major' else 'menor'}"
+    rel_label = f"{_NOTE_NAMES_PT[rel_root]} {'Maior' if rel_mode == 'major' else 'menor'}"
+
+    return {
+        "algo_version": 3,
+        "root": best_root,
+        "mode": best_mode,
+        "note": _NOTE_NAMES[best_root],
+        "note_pt": _NOTE_NAMES_PT[best_root],
+        "label": f"{label_en} ({label_pt})",
+        "relative_label": rel_label,
+        "confidence": conf,
+        "tuning_cents": tuning_cents,
+    }
+
+
+def _estimate_key(audio_path: Path) -> dict | None:
+    """High-accuracy musical key detector (HPCP + tuning compensation + bass/cadence weighting)."""
     try:
-        import numpy as np  # type: ignore
-
-        samples = np.frombuffer(proc.stdout[:usable], dtype=np.int16).astype(np.float32)
-        sr = 11025.0
-        frame_len = 4096
-        hop = 2048
-        if samples.size < frame_len:
+        hpcp = _extract_hpcp_from_audio(audio_path)
+        if hpcp is None:
             return None
-        window = np.hanning(frame_len).astype(np.float32)
-        freqs = np.fft.rfftfreq(frame_len, d=1.0 / sr)
-        valid = (freqs >= 82.0) & (freqs <= 1800.0)
-        v_freqs = freqs[valid]
-        midi = 69.0 + 12.0 * np.log2(v_freqs / 440.0)
-        pitch_classes = (np.round(midi).astype(int)) % 12
-
-        chroma = np.zeros(12, dtype=np.float64)
-        n_frames = 1 + (samples.size - frame_len) // hop
-        for i in range(0, n_frames, 2):
-            seg = samples[i * hop : i * hop + frame_len] * window
-            mag = np.log1p(10.0 * np.abs(np.fft.rfft(seg))[valid])
-            np.add.at(chroma, pitch_classes, mag)
-
-        if float(chroma.sum()) <= 0:
-            return None
-
-        c_norm = chroma - chroma.mean()
-        c_norm = c_norm / (float(np.linalg.norm(c_norm)) or 1.0)
-
-        def _norm_prof(vals: list[float]):
-            arr = np.array(vals, dtype=np.float64)
-            arr = arr - arr.mean()
-            return arr / (float(np.linalg.norm(arr)) or 1.0)
-
-        maj_profs = [_norm_prof(p) for p in _MAJOR_PROFILES]
-        min_profs = [_norm_prof(p) for p in _MINOR_PROFILES]
-
-        scores: list[tuple[float, int, str]] = []
-        for r in range(12):
-            rotated = np.roll(c_norm, -r)
-            s_maj = float(np.mean([float(np.dot(rotated, mp)) for mp in maj_profs]))
-            s_min = float(np.mean([float(np.dot(rotated, np_)) for np_ in min_profs]))
-            scores.append((s_maj, r, "major"))
-            scores.append((s_min, r, "minor"))
-
-        scores.sort(key=lambda x: x[0], reverse=True)
-        best_score, best_root, best_mode = scores[0]
-        second_score = scores[1][0] if len(scores) > 1 else 0.0
-        # Map correlation + margin to an intuitive 55-99% confidence score
-        conf = int(round(max(50.0, min(99.0, 58.0 + best_score * 32.0 + (best_score - second_score) * 45.0))))
-
-        rel_root = (best_root + 9) % 12 if best_mode == "major" else (best_root + 3) % 12
-        rel_mode = "minor" if best_mode == "major" else "major"
-
-        label_en = f"{_NOTE_NAMES[best_root]} {'Major' if best_mode == 'major' else 'minor'}"
-        label_pt = f"{_NOTE_NAMES_PT[best_root]} {'Maior' if best_mode == 'major' else 'menor'}"
-        rel_label = f"{_NOTE_NAMES_PT[rel_root]} {'Maior' if rel_mode == 'major' else 'menor'}"
-
-        return {
-            "root": best_root,
-            "mode": best_mode,
-            "note": _NOTE_NAMES[best_root],
-            "note_pt": _NOTE_NAMES_PT[best_root],
-            "label": f"{label_en} ({label_pt})",
-            "relative_label": rel_label,
-            "confidence": conf,
-        }
+        chroma_harm, chroma_bass, chroma_cadence, tuning_cents = hpcp
+        return _score_key_from_hpcp(chroma_harm, chroma_bass, chroma_cadence, tuning_cents)
     except Exception:
         return None
 
@@ -1451,7 +1572,7 @@ def api_analyze_download(filename: str) -> dict:
 
 
 @app.get("/api/files/stem-key/{folder}")
-def api_file_stem_key(folder: str) -> dict:
+def api_file_stem_key(folder: str, force: bool = False) -> dict:
     try:
         folder_path = safe_resolve(STEMS_DIR, folder)
     except ValueError as exc:
@@ -1459,33 +1580,68 @@ def api_file_stem_key(folder: str) -> dict:
     if not folder_path.is_dir():
         raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
     cache_file = folder_path / ".key.json"
-    if cache_file.is_file():
+    if not force and cache_file.is_file():
         try:
             data = json.loads(cache_file.read_text(encoding="utf-8"))
-            if "key" in data:
+            if isinstance(data.get("key"), dict) and data["key"].get("algo_version") == 3:
                 return data
         except Exception:
             pass
-    # Prefer harmonic stems (piano/guitar/other/no_vocals) for cleanest key detection
-    candidates = [
-        folder_path / "no_vocals.mp3",
-        folder_path / "no_vocals.wav",
-        folder_path / "other.mp3",
-        folder_path / "other.wav",
-        folder_path / "guitar.mp3",
-        folder_path / "guitar.wav",
-        folder_path / "piano.mp3",
-        folder_path / "piano.wav",
-        folder_path / "bass.mp3",
-        folder_path / "bass.wav",
-    ]
-    target = next((p for p in candidates if p.is_file()), None)
-    if not target:
-        audio_files = sorted(
-            p for p in folder_path.iterdir() if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
-        )
-        target = audio_files[0] if audio_files else None
-    key_info = _estimate_key(target) if target else None
+
+    key_info = None
+    # Prefer full instrumental (no_vocals); otherwise fuse bass + piano + guitar + other stems
+    inst = next((p for p in (folder_path / "no_vocals.mp3", folder_path / "no_vocals.wav") if p.is_file()), None)
+    if inst is not None:
+        key_info = _estimate_key(inst)
+    else:
+        try:
+            import numpy as np  # type: ignore
+
+            weighted_stems = [("bass", 1.4), ("piano", 1.2), ("guitar", 1.2), ("other", 1.0)]
+            total_harm = np.zeros(12, dtype=np.float64)
+            total_bass = np.zeros(12, dtype=np.float64)
+            total_cad = np.zeros(12, dtype=np.float64)
+            tune_vals: list[int] = []
+            used_any = False
+
+            for stem_name, weight in weighted_stems:
+                cand = next(
+                    (p for p in (folder_path / f"{stem_name}.mp3", folder_path / f"{stem_name}.wav") if p.is_file()),
+                    None,
+                )
+                if cand is None:
+                    continue
+                hpcp = _extract_hpcp_from_audio(cand)
+                if hpcp is None:
+                    continue
+                ch, cb, cc, tc = hpcp
+                # Normalize each stem's energy before weighting so quiet piano/guitar still count
+                ch_n = ch / (float(ch.sum()) or 1.0)
+                cb_n = cb / (float(cb.sum()) or 1.0)
+                cc_n = cc / (float(cc.sum()) or 1.0)
+                if stem_name == "bass":
+                    total_bass += cb_n * weight * 1.6
+                    total_harm += ch_n * weight * 0.65
+                else:
+                    total_harm += ch_n * weight
+                    total_bass += cb_n * weight * 0.5
+                total_cad += cc_n * weight
+                tune_vals.append(tc)
+                used_any = True
+
+            if used_any:
+                avg_tune = int(round(sum(tune_vals) / len(tune_vals))) if tune_vals else 0
+                key_info = _score_key_from_hpcp(total_harm, total_bass, total_cad, avg_tune)
+            else:
+                audio_files = sorted(
+                    p for p in folder_path.iterdir()
+                    if p.is_file() and p.suffix.lower() in {".mp3", ".wav"} and p.stem.lower() not in {"drums", "vocals"}
+                )
+                if audio_files:
+                    key_info = _estimate_key(audio_files[0])
+        except Exception:
+            key_info = None
+
     result = {"key": key_info}
     try:
         cache_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
@@ -2029,6 +2185,20 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
     elif abs(speed - 1.0) > 0.005:
         post_filters.extend(_build_atempo_chain(speed))
 
+    # Apply real 5-band parametric EQ if enabled
+    if payload.eq_enabled and payload.eq_gains and len(payload.eq_gains) == 5:
+        eq_gains = [max(-12.0, min(12.0, float(g))) for g in payload.eq_gains]
+        if abs(eq_gains[0]) >= 0.1:
+            post_filters.append(f"bass=g={eq_gains[0]:.2f}:f=60:w=0.7")
+        if abs(eq_gains[1]) >= 0.1:
+            post_filters.append(f"equalizer=f=250:t=q:w=1.1:g={eq_gains[1]:.2f}")
+        if abs(eq_gains[2]) >= 0.1:
+            post_filters.append(f"equalizer=f=1000:t=q:w=1.1:g={eq_gains[2]:.2f}")
+        if abs(eq_gains[3]) >= 0.1:
+            post_filters.append(f"equalizer=f=4000:t=q:w=1.2:g={eq_gains[3]:.2f}")
+        if abs(eq_gains[4]) >= 0.1:
+            post_filters.append(f"treble=g={eq_gains[4]:.2f}:f=12000:w=0.7")
+
     if post_filters:
         filter_parts.append(f"[mixed]{','.join(post_filters)}[outa]")
         out_label = "[outa]"
@@ -2096,6 +2266,282 @@ def api_file_stem_zip(folder: str) -> FileResponse:
         filename=zip_filename,
         background=BackgroundTask(_remove_file_quiet, tmp_zip_path),
     )
+
+
+# ==================== SERVIDOR COMPARTILHADO (SUPABASE) ====================
+_COMMUNITY_MAX_BYTES = 52428800  # 50 MB limit (Supabase Free Storage)
+_COMMUNITY_BUCKET = "musique-shared"
+
+
+def _supabase_headers(content_type: str | None = None) -> dict[str, str]:
+    headers = {
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_PUBLISHABLE_KEY}",
+        "User-Agent": "Musique-App/3.1",
+    }
+    if content_type:
+        headers["Content-Type"] = content_type
+    return headers
+
+
+def _supabase_upload_file(file_path: str, data: bytes, content_type: str) -> str:
+    import urllib.parse
+    import urllib.request
+
+    encoded_path = urllib.parse.quote(file_path, safe="/")
+    url = f"{SUPABASE_URL}/storage/v1/object/{_COMMUNITY_BUCKET}/{encoded_path}"
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers=_supabase_headers(content_type),
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        resp.read()
+    return f"{SUPABASE_URL}/storage/v1/object/public/{_COMMUNITY_BUCKET}/{encoded_path}"
+
+
+def _supabase_insert_track(row: dict) -> dict:
+    import urllib.request
+
+    url = f"{SUPABASE_URL}/rest/v1/shared_tracks"
+    headers = _supabase_headers("application/json")
+    headers["Prefer"] = "return=representation"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(row, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+        return body[0] if isinstance(body, list) and body else row
+
+
+@app.get("/api/community/tracks")
+def api_community_tracks(q: str = "", kind: str = "") -> dict:
+    import urllib.parse
+    import urllib.request
+
+    params = ["select=*", "order=created_at.desc", "limit=60"]
+    if kind in {"mp3", "stems_zip"}:
+        params.append(f"kind=eq.{kind}")
+    clean_q = (q or "").strip()
+    if clean_q:
+        safe_q = urllib.parse.quote(f"*{clean_q}*")
+        params.append(f"title=ilike.{safe_q}")
+
+    url = f"{SUPABASE_URL}/rest/v1/shared_tracks?{'&'.join(params)}"
+    req = urllib.request.Request(url, headers=_supabase_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            tracks = json.loads(resp.read().decode("utf-8"))
+        return {"tracks": tracks if isinstance(tracks, list) else []}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Erro ao conectar ao servidor compartilhado: {exc}") from exc
+
+
+@app.post("/api/community/share-download")
+def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict:
+    try:
+        file_path = safe_resolve(get_downloads_dir(), payload.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo não encontrado na biblioteca.")
+    if file_path.suffix.lower() not in {".mp3", ".wav", ".m4a"}:
+        raise HTTPException(status_code=400, detail="Por enquanto, apenas áudios (MP3/WAV/M4A) podem ser compartilhados.")
+
+    size = file_path.stat().st_size
+    if size <= 0 or size > _COMMUNITY_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="O arquivo precisa ter até 50 MB para compartilhar no servidor gratuito.")
+
+    title = (payload.title or file_path.stem).strip()[:180]
+    shared_by = (payload.shared_by or "Anônimo").strip()[:60] or "Anônimo"
+    key_info = _estimate_key(file_path)
+    bpm = _estimate_bpm(file_path)
+
+    remote_name = f"mp3/{uuid.uuid4().hex[:10]}_{sanitize_filename(file_path.stem, max_length=60)}{file_path.suffix.lower()}"
+    mime = "audio/mpeg" if file_path.suffix.lower() == ".mp3" else ("audio/wav" if file_path.suffix.lower() == ".wav" else "audio/mp4")
+
+    try:
+        public_url = _supabase_upload_file(remote_name, file_path.read_bytes(), mime)
+        row = _supabase_insert_track({
+            "title": title,
+            "artist": "",
+            "shared_by": shared_by,
+            "kind": "mp3",
+            "stem_mode": "",
+            "key_label": key_info["label"] if key_info else "",
+            "bpm": float(bpm) if bpm else None,
+            "file_path": remote_name,
+            "public_url": public_url,
+            "size_bytes": size,
+        })
+        return {"ok": True, "track": row}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao enviar para o servidor compartilhado: {exc}") from exc
+
+
+@app.post("/api/community/share-stems")
+def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+
+    files_to_zip = [
+        p for p in sorted(folder_path.iterdir())
+        if p.is_file() and (p.suffix.lower() in {".mp3", ".wav"} or p.name in {"meta.json", ".key.json", ".bpm.json"})
+    ]
+    if not any(p.suffix.lower() in {".mp3", ".wav"} for p in files_to_zip):
+        raise HTTPException(status_code=404, detail="Nenhuma faixa encontrada nessa pasta.")
+
+    tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
+    tmp_zip_path = Path(tmp_zip.name)
+    tmp_zip.close()
+    try:
+        with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_STORED) as zf:
+            for f in files_to_zip:
+                zf.write(f, arcname=f.name)
+        size = tmp_zip_path.stat().st_size
+        if size <= 0 or size > _COMMUNITY_MAX_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"O pacote de faixas tem {size / (1024*1024):.1f} MB (limite do servidor grátis: 50 MB). Dica: separe em MP3 para ficar menor!",
+            )
+
+        meta: dict = {}
+        meta_path = folder_path / "meta.json"
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+        key_data = api_file_stem_key(payload.folder, force=False)
+        key_label = key_data["key"]["label"] if key_data.get("key") else ""
+        bpm_val = None
+        bpm_file = folder_path / ".bpm.json"
+        if bpm_file.is_file():
+            try:
+                bpm_val = json.loads(bpm_file.read_text(encoding="utf-8")).get("bpm")
+            except Exception:
+                bpm_val = None
+
+        title = (payload.title or meta.get("source_name") or payload.folder).strip()[:180]
+        shared_by = (payload.shared_by or "Anônimo").strip()[:60] or "Anônimo"
+        remote_name = f"stems/{uuid.uuid4().hex[:10]}_{sanitize_filename(title, max_length=60)}.zip"
+        public_url = _supabase_upload_file(remote_name, tmp_zip_path.read_bytes(), "application/zip")
+        row = _supabase_insert_track({
+            "title": title,
+            "artist": "",
+            "shared_by": shared_by,
+            "kind": "stems_zip",
+            "stem_mode": str(meta.get("mode") or ""),
+            "key_label": key_label,
+            "bpm": float(bpm_val) if bpm_val else None,
+            "file_path": remote_name,
+            "public_url": public_url,
+            "size_bytes": size,
+        })
+        return {"ok": True, "track": row}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao compartilhar faixas: {exc}") from exc
+    finally:
+        _remove_file_quiet(tmp_zip_path)
+
+
+@app.post("/api/community/import/{track_id}")
+def api_community_import(track_id: str) -> dict:
+    import time
+    import urllib.parse
+    import urllib.request
+
+    clean_id = urllib.parse.quote(track_id.strip(), safe="")
+    url = f"{SUPABASE_URL}/rest/v1/shared_tracks?id=eq.{clean_id}&select=*"
+    try:
+        req = urllib.request.Request(url, headers=_supabase_headers())
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+        if not rows:
+            raise HTTPException(status_code=404, detail="Música não encontrada no servidor.")
+        track = rows[0]
+        public_url = str(track.get("public_url") or "")
+        expected_prefix = f"{SUPABASE_URL}/storage/v1/object/public/{_COMMUNITY_BUCKET}/"
+        if not public_url.startswith(expected_prefix):
+            raise HTTPException(status_code=400, detail="URL de arquivo inválida.")
+
+        dl_req = urllib.request.Request(public_url, headers={"User-Agent": "Musique-App/3.1"})
+        with urllib.request.urlopen(dl_req, timeout=120) as dl_resp:
+            data = dl_resp.read()
+
+        kind = str(track.get("kind") or "mp3")
+        title = str(track.get("title") or "musica").strip()
+        if kind == "stems_zip":
+            folder_name = f"{sanitize_filename(title, max_length=70)}__shared_{uuid.uuid4().hex[:5]}"
+            dest_dir = STEMS_DIR / folder_name
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            tmp_zip = TEMP_DIR / f"imp_{uuid.uuid4().hex[:8]}.zip"
+            tmp_zip.write_bytes(data)
+            try:
+                with zipfile.ZipFile(tmp_zip, "r") as zf:
+                    for member in zf.infolist():
+                        if member.is_dir():
+                            continue
+                        safe_name = Path(member.filename).name
+                        if not safe_name or safe_name.startswith(".."):
+                            continue
+                        out_file = safe_resolve(dest_dir, safe_name)
+                        with zf.open(member) as src_f, out_file.open("wb") as dst_f:
+                            shutil.copyfileobj(src_f, dst_f)
+            finally:
+                _remove_file_quiet(tmp_zip)
+
+            meta_path = dest_dir / "meta.json"
+            if meta_path.is_file():
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                meta["folder"] = folder_name
+                meta["source_name"] = title
+                meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            else:
+                stems = [
+                    {
+                        "key": p.stem.lower(),
+                        "label": p.stem.capitalize(),
+                        "filename": p.name,
+                        "size_bytes": p.stat().st_size,
+                    }
+                    for p in sorted(dest_dir.iterdir())
+                    if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
+                ]
+                meta = {
+                    "folder": folder_name,
+                    "source_name": title,
+                    "mode": str(track.get("stem_mode") or "6stems"),
+                    "format": "mp3",
+                    "created_at": time.time(),
+                    "stems": stems,
+                }
+                meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            return {"ok": True, "kind": "stems_zip", "stems": meta}
+        else:
+            dl_dir = get_downloads_dir()
+            ext = Path(str(track.get("file_path") or ".mp3")).suffix.lower() or ".mp3"
+            out_name = f"{sanitize_filename(title, max_length=85)}{ext}"
+            out_path = safe_resolve(dl_dir, out_name)
+            if out_path.exists():
+                out_name = f"{sanitize_filename(title, max_length=75)}_{uuid.uuid4().hex[:4]}{ext}"
+                out_path = safe_resolve(dl_dir, out_name)
+            out_path.write_bytes(data)
+            return {"ok": True, "kind": "mp3", "filename": out_name}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao baixar do servidor compartilhado: {exc}") from exc
 
 
 @app.post("/api/open-folder")

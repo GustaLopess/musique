@@ -19,6 +19,8 @@ for _directory in (DOWNLOADS_DIR, STEMS_DIR, TEMP_DIR):
 
 
 DEFAULT_UPDATE_SOURCE = "GustaLopess/musique"
+SUPABASE_URL = "https://zywclozlehmkqsaiwdmb.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MpZ1-fSX9EQMja_W-97-xw_r7X8ufdK"
 
 
 def get_settings() -> dict:

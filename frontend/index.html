@@ -9,16 +9,16 @@
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.0.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.0.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=3.0.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.1.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.1.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.1.0" />
 </head>
 <body>
   <!-- Splash Screen de Abertura -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
     <div class="splash-inner">
       <div class="splash-logo-wrap">
-        <img src="/static/icon-192.png?v=3.0.0" alt="Musique" class="splash-logo" width="88" height="88" />
+        <img src="/static/icon-192.png?v=3.1.0" alt="Musique" class="splash-logo" width="88" height="88" />
       </div>
       <h1 class="splash-title">Musique</h1>
       <div class="splash-eq" aria-hidden="true">
@@ -35,7 +35,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=3.0.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=3.1.0" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -71,7 +71,7 @@
           </svg>
           <span class="tab-label">Início</span>
         </button>
-        <button type="button" class="tab" data-tab="daw" role="tab" aria-selected="false" title="DAW — Mixer Multitrack">
+        <button type="button" class="tab" data-tab="daw" role="tab" aria-selected="false" title="DAW — Mixer Multitrack e Equalizador">
           <span id="daw-playing-dot" class="nav-live-dot hidden" aria-hidden="true"></span>
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="4" y1="21" x2="4" y2="14" />
@@ -85,6 +85,12 @@
             <line x1="18" y1="16" x2="22" y2="16" />
           </svg>
           <span class="tab-label">DAW</span>
+        </button>
+        <button type="button" class="tab" data-tab="community" role="tab" aria-selected="false" title="Servidor Compartilhado — Músicas e Faixas">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+          </svg>
+          <span class="tab-label">Nuvem</span>
         </button>
         <button type="button" class="tab" data-tab="settings" role="tab" aria-selected="false" title="Configurações, Aparência e IA">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -439,18 +445,14 @@
             <button type="button" id="btn-daw-go-home" class="btn btn-primary">Ir para Início</button>
           </div>
 
-          <!-- Multitrack Stem Mixer (Mini-REAPER DAW) -->
+          <!-- Multitrack Stem Mixer (DAW Studio Console + 5-Band Parametric EQ) -->
           <div id="mixer-panel" class="panel mixer-panel daw-panel hidden">
-            <div class="mixer-header daw-header">
-              <div>
+            <!-- Console Superior -->
+            <div class="daw-console-bar">
+              <div class="daw-session-info">
                 <span class="eyebrow">SESSÃO ATIVA</span>
                 <h2 id="mixer-title">Música</h2>
-                <div class="daw-readout-row">
-                  <p id="mixer-subtitle" class="muted">6 faixas</p>
-                  <span id="mixer-bpm" class="daw-pill hidden">BPM: --</span>
-                  <span id="mixer-key" class="daw-pill daw-pill-key hidden">Tom: --</span>
-                  <span id="mixer-key-transposed" class="daw-pill daw-pill-accent hidden"></span>
-                </div>
+                <p id="mixer-subtitle" class="muted-sm">6 faixas</p>
               </div>
               <div class="mixer-actions">
                 <select id="export-format" class="compact-select" title="Formato da mix exportada">
@@ -464,44 +466,79 @@
               </div>
             </div>
 
-            <div class="transport daw-transport">
+            <!-- Rack: Transporte + Display LCD + Master Bus VU L/R -->
+            <div class="daw-lcd-bar">
               <div class="transport-btns">
                 <button type="button" id="btn-rewind" class="transport-btn" title="Voltar ao início">|&#9664;&#9664;</button>
-                <button type="button" id="btn-play-pause" class="transport-btn play-btn" title="Tocar / Pausar (Espaço)">
-                  &#9654;
-                </button>
-                <button type="button" id="btn-stop" class="transport-btn" title="Parar">
-                  &#9632;
-                </button>
+                <button type="button" id="btn-play-pause" class="transport-btn play-btn" title="Tocar / Pausar (Espaço)">&#9654;</button>
+                <button type="button" id="btn-stop" class="transport-btn" title="Parar">&#9632;</button>
+                <div class="loop-controls" title="Loop A–B">
+                  <button type="button" id="btn-loop-a" class="btn btn-secondary btn-sm">A</button>
+                  <button type="button" id="btn-loop-b" class="btn btn-secondary btn-sm">B</button>
+                  <button type="button" id="btn-loop-clear" class="btn btn-ghost btn-sm hidden">&times;</button>
+                </div>
               </div>
-              <span id="time-current" class="timecode daw-timecode">0:00.0</span>
-              <input type="range" id="seek-bar" min="0" max="100" step="0.05" value="0" />
-              <span id="time-total" class="timecode daw-timecode">0:00.0</span>
-              <div class="loop-controls" title="Loop A–B">
-                <button type="button" id="btn-loop-a" class="btn btn-secondary btn-sm">A</button>
-                <button type="button" id="btn-loop-b" class="btn btn-secondary btn-sm">B</button>
-                <button type="button" id="btn-loop-clear" class="btn btn-ghost btn-sm hidden">&times;</button>
+
+              <div class="daw-lcd" aria-label="Visor da DAW">
+                <div class="daw-lcd-time">
+                  <span id="time-current" class="timecode daw-timecode">0:00.0</span>
+                  <span class="daw-lcd-sep">/</span>
+                  <span id="time-total" class="timecode daw-timecode muted">0:00.0</span>
+                </div>
+                <div class="daw-lcd-meta">
+                  <span id="mixer-bpm" class="daw-pill hidden">BPM: --</span>
+                  <span id="mixer-key" class="daw-pill daw-pill-key hidden">Tom: --</span>
+                  <button type="button" id="btn-recalc-key" class="btn btn-ghost btn-xs" title="Recalcular tom com motor HPCP">&#8635;</button>
+                  <select id="manual-key-select" class="compact-select key-override-select" title="Ajustar tom manualmente (para transpor a partir do tom correto)">
+                    <option value="">Ajustar tom...</option>
+                    <option value="0:major">C Major (Dó Maior)</option>
+                    <option value="1:major">C# Major (Dó# Maior)</option>
+                    <option value="2:major">D Major (Ré Maior)</option>
+                    <option value="3:major">D# Major (Ré# Maior)</option>
+                    <option value="4:major">E Major (Mi Maior)</option>
+                    <option value="5:major">F Major (Fá Maior)</option>
+                    <option value="6:major">F# Major (Fá# Maior)</option>
+                    <option value="7:major">G Major (Sol Maior)</option>
+                    <option value="8:major">G# Major (Sol# Maior)</option>
+                    <option value="9:major">A Major (Lá Maior)</option>
+                    <option value="10:major">A# Major (Lá# Maior)</option>
+                    <option value="11:major">B Major (Si Maior)</option>
+                    <option value="0:minor">C minor (Dó menor)</option>
+                    <option value="1:minor">C# minor (Dó# menor)</option>
+                    <option value="2:minor">D minor (Ré menor)</option>
+                    <option value="3:minor">D# minor (Ré# menor)</option>
+                    <option value="4:minor">E minor (Mi menor)</option>
+                    <option value="5:minor">F minor (Fá menor)</option>
+                    <option value="6:minor">F# minor (Fá# menor)</option>
+                    <option value="7:minor">G minor (Sol menor)</option>
+                    <option value="8:minor">G# minor (Sol# menor)</option>
+                    <option value="9:minor">A minor (Lá menor)</option>
+                    <option value="10:minor">A# minor (Lá# menor)</option>
+                    <option value="11:minor">B minor (Si menor)</option>
+                  </select>
+                  <span id="mixer-key-transposed" class="daw-pill daw-pill-accent hidden"></span>
+                </div>
+              </div>
+
+              <div class="daw-master-bus">
+                <div class="master-bus-top">
+                  <span class="version-label">MASTER</span>
+                  <strong id="mixer-master-val">100%</strong>
+                </div>
+                <div class="master-vu-stack" title="Medidor VU Estéreo L/R">
+                  <div class="master-vu-row"><span>L</span><div class="vu-meter"><div id="master-vu-l" class="vu-fill"></div></div></div>
+                  <div class="master-vu-row"><span>R</span><div class="vu-meter"><div id="master-vu-r" class="vu-fill"></div></div></div>
+                </div>
+                <input type="range" id="mixer-master" min="0" max="1" step="0.01" value="1.0" />
               </div>
             </div>
 
-            <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
-
-            <div class="presets-bar">
-              <span class="version-label">Presets:</span>
-              <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="karaoke">Karaokê</button>
-              <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="vocals_only">Só Voz</button>
-              <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="no_drums">Sem Bateria</button>
-              <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="no_guitar">Sem Guitarra/Violão</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-mute-all">Mutar todas</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-unmute-all">Ativar todas</button>
-              <button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="reset">Resetar (50%)</button>
+            <!-- Barra de Seek + Controles de Pitch/Speed/Mute -->
+            <div class="daw-seek-strip">
+              <input type="range" id="seek-bar" min="0" max="100" step="0.05" value="0" />
             </div>
 
             <div class="mixer-fx-bar">
-              <div class="fx-control">
-                <label for="mixer-master">Master: <strong id="mixer-master-val">100%</strong></label>
-                <input type="range" id="mixer-master" min="0" max="1" step="0.01" value="1.0" />
-              </div>
               <div class="fx-control">
                 <label for="mixer-speed">Velocidade: <strong id="mixer-speed-val">1.00x</strong></label>
                 <input type="range" id="mixer-speed" min="0.5" max="2.0" step="0.05" value="1.0" />
@@ -511,21 +548,114 @@
                 <input type="range" id="mixer-pitch" min="-12" max="12" step="1" value="0" />
               </div>
               <div class="fx-actions">
-                <button type="button" id="btn-preview-pitch" class="btn btn-secondary btn-sm" title="Gerar prévia com este tom">
-                  Ouvir tom
-                </button>
+                <button type="button" id="btn-preview-pitch" class="btn btn-secondary btn-sm" title="Gerar prévia com este tom e EQ">Ouvir tom</button>
+                <button type="button" id="btn-mute-all" class="btn btn-secondary btn-sm">Mutar todas</button>
+                <button type="button" id="btn-unmute-all" class="btn btn-secondary btn-sm">Ativar todas</button>
                 <button type="button" id="btn-fx-reset" class="btn btn-ghost btn-sm">Resetar</button>
               </div>
               <span class="shortcut-hint">Espaço • 1–6 (M) • Shift+1–6 (S) • &larr;/&rarr; (&plusmn;5s)</span>
             </div>
 
+            <!-- Equalizador Paramétrico REAL de 5 Bandas -->
+            <div id="daw-eq-rack" class="daw-eq-rack">
+              <div class="daw-eq-head">
+                <div class="daw-eq-title">
+                  <span class="eq-led" id="eq-led" aria-hidden="true"></span>
+                  <strong>EQUALIZADOR PARAMÉTRICO (5 BANDAS)</strong>
+                </div>
+                <div class="daw-eq-actions">
+                  <button type="button" id="btn-eq-bypass" class="btn btn-secondary btn-sm eq-active-btn">Ativo</button>
+                  <button type="button" id="btn-eq-reset" class="btn btn-ghost btn-sm">Flat (0 dB)</button>
+                  <button type="button" id="btn-eq-toggle" class="btn btn-ghost btn-sm">Recolher</button>
+                </div>
+              </div>
+              <div id="daw-eq-body" class="daw-eq-body">
+                <canvas id="eq-curve-canvas" class="eq-curve-canvas" width="900" height="130"></canvas>
+                <div class="eq-bands-grid">
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="0">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="0" min="-12" max="12" step="0.5" value="0" aria-label="60 Hz Sub" />
+                    <strong>60 Hz</strong>
+                    <small>Sub</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="1">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="1" min="-12" max="12" step="0.5" value="0" aria-label="250 Hz Corpo" />
+                    <strong>250 Hz</strong>
+                    <small>Corpo</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="2">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="2" min="-12" max="12" step="0.5" value="0" aria-label="1 kHz Médios" />
+                    <strong>1 kHz</strong>
+                    <small>Médios</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="3">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="3" min="-12" max="12" step="0.5" value="0" aria-label="4 kHz Presença" />
+                    <strong>4 kHz</strong>
+                    <small>Presença</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="4">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="4" min="-12" max="12" step="0.5" value="0" aria-label="12 kHz Brilho" />
+                    <strong>12 kHz</strong>
+                    <small>Brilho</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div id="pitch-preview-wrap" class="pitch-preview-wrap hidden">
-              <span class="mode-badge" id="pitch-preview-label">Prévia de tom</span>
+              <span class="mode-badge" id="pitch-preview-label">Prévia de tom + EQ</span>
               <audio id="pitch-preview-audio" controls style="flex:1;height:34px;"></audio>
               <button type="button" id="btn-pitch-preview-close" class="btn btn-ghost btn-sm">&times;</button>
             </div>
 
-            <div id="mixer-tracks" class="mixer-tracks"></div>
+            <!-- Área de Arranjo (Track Headers à esquerda + Timeline/Waveforms à direita) -->
+            <div class="daw-arrangement">
+              <div class="daw-timeline-head">
+                <div class="daw-track-head-label">FAIXAS / MIX</div>
+                <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
+              </div>
+              <div class="daw-tracks-wrap">
+                <div id="mixer-tracks" class="mixer-tracks"></div>
+                <div id="daw-global-playhead" class="daw-global-playhead" aria-hidden="true"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ABA: SERVIDOR COMPARTILHADO (NUVEM / COMUNIDADE) ==================== -->
+        <section id="tab-community" class="tab-content" role="tabpanel">
+          <div class="panel community-panel">
+            <div class="community-head">
+              <div>
+                <span class="eyebrow">SERVIDOR COMPARTILHADO • NUVEM PERMANENTE</span>
+                <h2>Biblioteca da Comunidade</h2>
+                <p class="muted-sm">Compartilhe e baixe músicas e faixas separadas direto para o seu Musique (até 50 MB por arquivo).</p>
+              </div>
+              <div class="community-author-wrap">
+                <label for="community-author" class="version-label">Seu apelido</label>
+                <input type="text" id="community-author" placeholder="ex.: Gustavo" maxlength="40" autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="community-toolbar">
+              <input type="text" id="community-search" placeholder="Buscar no servidor compartilhado..." autocomplete="off" />
+              <div class="filter-pills">
+                <button type="button" class="filter-pill community-filter active" data-cfilter="all">Todos</button>
+                <button type="button" class="filter-pill community-filter" data-cfilter="mp3">MP3</button>
+                <button type="button" class="filter-pill community-filter" data-cfilter="stems_zip">Faixas DAW</button>
+              </div>
+              <button type="button" id="btn-community-refresh" class="btn btn-secondary btn-sm">Atualizar</button>
+            </div>
+
+            <p class="community-hint">Dica: use o botão <strong>Compartilhar</strong> em qualquer música ou faixa separada na aba <strong>Início</strong> para publicar aqui.</p>
+
+            <div id="community-list" class="community-grid">
+              <p class="empty-state">Carregando servidor compartilhado...</p>
+            </div>
           </div>
         </section>
 
@@ -655,7 +785,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v3.0.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v3.1.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA e DAW em um só lugar.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -704,7 +834,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v3.0.0</h3>
+                  <h3>Novidades da v3.1.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -741,8 +871,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v3.0.0</span>
+            <span class="mode-badge">v3.1.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>DAW de estúdio real (sem presets):</strong> display LCD digital (timecode, BPM, Tom + recalcular e ajuste manual), Master VU estéreo L/R, track headers numerados à esquerda, waveforms alinhadas à direita e agulha vertical contínua.</li>
+            <li><strong>Equalizador Paramétrico REAL de 5 bandas:</strong> <code>60 Hz</code>, <code>250 Hz</code>, <code>1 kHz</code>, <code>4 kHz</code> e <code>12 kHz</code> (-12 a +12 dB) com curva de resposta em frequência ao vivo e aplicado na exportação MP3/WAV via FFmpeg.</li>
+            <li><strong>Detector de Tom HPCP corrigido:</strong> resolução 1.35 Hz, estimação automática de afinação (A4), rejeição de bateria/ruído, peso do baixo e combinação de stems harmônicos (<code>bass + piano + guitar + other</code>).</li>
+            <li><strong>Servidor Compartilhado (aba Nuvem):</strong> compartilhe músicas MP3 e pacotes de faixas separadas direto na nuvem permanente (Supabase) e baixe para abrir na DAW.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v3.0.0</span>
           </div>
           <ul>
             <li><strong>Nova interface organizada:</strong> <strong>Baixar</strong> e <strong>Separar</strong> lado a lado com barra de progresso em largura total logo abaixo.</li>
@@ -845,6 +986,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=3.0.0"></script>
+  <script src="/static/app.js?v=3.1.0"></script>
 </body>
 </html>
