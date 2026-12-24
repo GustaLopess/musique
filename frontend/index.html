@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.4.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.4.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.4.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.4.1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.4.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.4.1" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.4.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.4.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -29,7 +29,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.4.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.4.1" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -764,7 +764,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.4.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.4.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -812,7 +812,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.4.0</h3>
+                  <h3>Novidades da v4.4.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1026,8 +1026,16 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.4.0</span>
+            <span class="mode-badge">v4.4.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Correção de "Interface não encontrada":</strong> extração OTA atômica (<code>.upd_tmp</code> &rarr; <code>os.replace</code>), validação segura de caminhos no Windows, <code>appDir</code> priorizado no <code>PYTHONPATH</code> do <code>Musique.exe</code> e tela de <strong>Reparar Interface Agora</strong> em 1 clique caso <code>frontend/</code> falte.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.4.0</span>
           </div>
           <ul>
             <li><strong>Tom instantâneo (0 ms, sem travar nem esperar):</strong> novo motor <strong>WSOLA stereo</strong> com alinhamento de fase rodando em <code>AudioWorklet</code> (e fallback automático no celular), sem baixar ou reprocessar nada a cada semitom.</li>
@@ -1215,6 +1223,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.4.0"></script>
+  <script src="/static/app.js?v=4.4.1"></script>
 </body>
 </html>

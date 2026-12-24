@@ -9,8 +9,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyCompany("Musique")]
 [assembly: AssemblyProduct("Musique")]
 [assembly: AssemblyCopyright("Musique")]
-[assembly: AssemblyVersion("4.4.0.0")]
-[assembly: AssemblyFileVersion("4.4.0.0")]
+[assembly: AssemblyVersion("4.4.1.0")]
+[assembly: AssemblyFileVersion("4.4.1.0")]
 
 internal static class MusiqueLauncher
 {
@@ -126,7 +126,7 @@ internal static class MusiqueLauncher
                 Environment.SetEnvironmentVariable("VIRTUAL_ENV", venvDir);
                 Environment.SetEnvironmentVariable("PYTHONHOME", pyHome);
                 string curPyPath = Environment.GetEnvironmentVariable("PYTHONPATH") ?? "";
-                Environment.SetEnvironmentVariable("PYTHONPATH", sitePackages + ";" + appDir + (string.IsNullOrEmpty(curPyPath) ? "" : ";" + curPyPath));
+                Environment.SetEnvironmentVariable("PYTHONPATH", appDir + ";" + sitePackages + (string.IsNullOrEmpty(curPyPath) ? "" : ";" + curPyPath));
                 Environment.SetEnvironmentVariable("PYTHONUTF8", "1");
 
                 SetDllDirectoryW(pyHome);

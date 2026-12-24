@@ -17,7 +17,7 @@ from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.4.0")
+app = FastAPI(title="Musique", version="4.4.1")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -205,11 +205,63 @@ def _remove_file_quiet(path: Path) -> None:
         pass
 
 
-@app.get("/")
-def serve_index() -> FileResponse:
-    index_path = FRONTEND_DIR / "index.html"
-    if not index_path.exists():
-        raise HTTPException(status_code=404, detail="Interface nÃ£o encontrada.")
+def _resolve_frontend_dir() -> Path:
+    for cand in (FRONTEND_DIR, BASE_DIR / "frontend", Path.cwd() / "frontend"):
+        if (cand / "index.html").is_file():
+            return cand
+    return FRONTEND_DIR
+
+
+@app.get("/", response_model=None)
+def serve_index() -> FileResponse | HTMLResponse:
+    fe_dir = _resolve_frontend_dir()
+    index_path = fe_dir / "index.html"
+    if not index_path.is_file():
+        html = f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Musique — Reparar Interface</title>
+  <style>
+    body {{ margin:0; min-height:100vh; display:grid; place-items:center; background:#0a0a0a; color:#f5f5f5; font-family: "Futura","Jost","Segoe UI",sans-serif; padding:24px; }}
+    .box {{ max-width:460px; background:#141414; border:1px solid #2d2d2d; border-radius:16px; padding:26px; text-align:center; }}
+    h1 {{ font-size:1.35rem; margin:0 0 10px; }}
+    p {{ color:#a3a3a3; font-size:0.92rem; line-height:1.5; margin:0 0 14px; }}
+    code {{ display:block; background:#0f0f0f; border:1px solid #262626; border-radius:8px; padding:8px; font-size:0.76rem; color:#d4d4d4; margin-bottom:16px; word-break:break-all; }}
+    button {{ background:#f5f5f5; color:#0a0a0a; border:none; border-radius:10px; padding:11px 20px; font-weight:700; font-size:0.95rem; cursor:pointer; width:100%; }}
+    button:disabled {{ opacity:0.6; cursor:wait; }}
+    #msg {{ margin-top:12px; font-size:0.86rem; color:#a3a3a3; }}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Interface não encontrada</h1>
+    <p>O arquivo <strong>frontend/index.html</strong> não foi localizado nesta instalação. Clique abaixo para baixar e restaurar a interface automaticamente.</p>
+    <code>{index_path}</code>
+    <button id="btn" type="button">Reparar Interface Agora</button>
+    <div id="msg"></div>
+  </div>
+  <script>
+    document.getElementById("btn").addEventListener("click", async () => {{
+      const b = document.getElementById("btn");
+      const m = document.getElementById("msg");
+      b.disabled = true; b.textContent = "Reparando..."; m.textContent = "Baixando arquivos oficiais do Musique...";
+      try {{
+        const r = await fetch("/api/updates/repair", {{ method: "POST" }});
+        const d = await r.json().catch(() => ({{}}));
+        if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+        m.textContent = "Interface restaurada! Recarregando...";
+        setTimeout(() => location.reload(), 1200);
+      }} catch (e) {{
+        b.disabled = false; b.textContent = "Tentar Novamente";
+        m.textContent = "Erro: " + e.message + " — você também pode rodar o Musique-Setup.exe.";
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+        return HTMLResponse(content=html, status_code=503)
     return FileResponse(index_path)
 
 
@@ -1457,6 +1509,105 @@ def _spawn_app_restart() -> None:
     subprocess.Popen([str(helper_exe), str(helper_path)], **kwargs)
 
 
+def _extract_update_zip_atomic(zip_path: Path, base_dir: Path, job_id: str | None = None) -> int:
+    """Safely extract allowlisted OTA files using atomic temp-file replacement."""
+    base_resolved = base_dir.resolve()
+    count = 0
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        members = [m for m in zf.infolist() if not m.is_dir()]
+        total_m = max(1, len(members))
+        for idx, member in enumerate(members, start=1):
+            rel = member.filename.replace("\\", "/").lstrip("/")
+            parts = Path(rel).parts
+            if not parts or ".." in parts or ":" in parts[0]:
+                continue
+            if parts[0].lower() not in _UPDATE_ALLOWED_TOP:
+                continue
+            target = (base_dir / Path(*parts)).resolve()
+            try:
+                target.relative_to(base_resolved)
+            except ValueError:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp_target = target.with_name(f".{target.name}.upd_tmp")
+            try:
+                with zf.open(member) as src_f, tmp_target.open("wb") as dst_f:
+                    shutil.copyfileobj(src_f, dst_f)
+                try:
+                    os.replace(str(tmp_target), str(target))
+                except PermissionError:
+                    if target.name.lower() == "musique.exe":
+                        os.replace(str(tmp_target), str(base_dir / "Musique.exe.new"))
+                    else:
+                        raise
+                count += 1
+            finally:
+                if tmp_target.exists():
+                    try:
+                        tmp_target.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+            if job_id and (idx % 5 == 0 or idx == total_m):
+                pct = 68.0 + (idx / total_m) * 28.0
+                job_manager.update(job_id, status="downloading", progress=round(pct, 1), message="Aplicando arquivos atualizados...")
+
+    staged_src = base_dir / "installer" / "Musique.exe"
+    cur_exe = base_dir / "Musique.exe"
+    if staged_src.is_file():
+        try:
+            needs_swap = (
+                (not cur_exe.is_file())
+                or (staged_src.stat().st_size != cur_exe.stat().st_size)
+                or (staged_src.read_bytes() != cur_exe.read_bytes())
+            )
+            if needs_swap:
+                shutil.copy2(str(staged_src), str(base_dir / "Musique.exe.new"))
+        except Exception:
+            pass
+
+    inst_ico = base_dir / "installer" / "app_icon.ico"
+    root_ico = base_dir / "app_icon.ico"
+    if inst_ico.is_file():
+        try:
+            shutil.copy2(str(inst_ico), str(root_ico))
+        except Exception:
+            pass
+    return count
+
+
+@app.post("/api/updates/repair")
+def api_updates_repair() -> dict:
+    """Download latest official musique-update.zip and atomically restore missing frontend/app files."""
+    import urllib.request
+
+    rel = _fetch_latest_release(DEFAULT_UPDATE_SOURCE)
+    dl_url = str(rel.get("download_url") or "").strip()
+    if not _is_official_update_url(dl_url) or not dl_url.lower().split("?")[0].endswith(".zip"):
+        raise HTTPException(status_code=502, detail="Pacote de reparo oficial indisponível no momento.")
+
+    dest = TEMP_DIR / "musique-repair.zip"
+    try:
+        req = urllib.request.Request(dl_url, headers={"User-Agent": "Musique-Repair/4.4"})
+        with urllib.request.urlopen(req, timeout=60) as resp, dest.open("wb") as out_f:
+            shutil.copyfileobj(resp, out_f)
+        if not dest.is_file() or dest.stat().st_size < 10_000 or not zipfile.is_zipfile(dest):
+            raise RuntimeError("Pacote baixado inválido.")
+        restored = _extract_update_zip_atomic(dest, BASE_DIR)
+        dest.unlink(missing_ok=True)
+        # Ensure /static is mounted if frontend didn't exist at boot
+        global FRONTEND_DIR
+        fe_dir = _resolve_frontend_dir()
+        if fe_dir.is_dir():
+            FRONTEND_DIR = fe_dir
+            has_static = any(getattr(r, "path", None) == "/static" for r in app.routes)
+            if not has_static:
+                app.mount("/static", StaticFiles(directory=str(fe_dir)), name="static")
+        return {"ok": True, "restored_files": restored, "version": rel.get("latest_version")}
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"Falha ao reparar interface: {exc}") from exc
+
+
 @app.post("/api/updates/install")
 def api_updates_install(payload: UpdateInstallRequest) -> dict:
     url = (payload.download_url or "").strip()
@@ -1506,53 +1657,8 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                 if not dest.is_file() or dest.stat().st_size < 10_000 or not zipfile.is_zipfile(dest):
                     raise RuntimeError("O pacote de atualizaÃ§Ã£o baixado estÃ¡ invÃ¡lido ou incompleto.")
 
-                job_manager.update(job.id, status="downloading", progress=68.0, message="Aplicando atualizaÃ§Ã£o dentro do app...")
-                with zipfile.ZipFile(dest, "r") as zf:
-                    members = [m for m in zf.infolist() if not m.is_dir()]
-                    total_m = max(1, len(members))
-                    for idx, member in enumerate(members, start=1):
-                        rel = member.filename.replace("\\", "/").lstrip("/")
-                        parts = Path(rel).parts
-                        if not parts or ".." in parts or ":" in parts[0]:
-                            continue
-                        if parts[0].lower() not in _UPDATE_ALLOWED_TOP:
-                            continue
-                        target = (BASE_DIR / Path(*parts)).resolve()
-                        if not str(target).startswith(str(BASE_DIR.resolve())):
-                            continue
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        try:
-                            with zf.open(member) as src_f, target.open("wb") as dst_f:
-                                shutil.copyfileobj(src_f, dst_f)
-                        except PermissionError:
-                            if target.name.lower() == "musique.exe":
-                                staged = BASE_DIR / "Musique.exe.new"
-                                with zf.open(member) as src_f, staged.open("wb") as dst_f:
-                                    shutil.copyfileobj(src_f, dst_f)
-                            else:
-                                raise
-                        if idx % 5 == 0 or idx == total_m:
-                            pct = 68.0 + (idx / total_m) * 28.0
-                            job_manager.update(job.id, status="downloading", progress=round(pct, 1), message="Aplicando arquivos atualizados...")
-
-                staged_src = BASE_DIR / "installer" / "Musique.exe"
-                cur_exe = BASE_DIR / "Musique.exe"
-                if staged_src.is_file():
-                    try:
-                        needs_swap = (not cur_exe.is_file()) or (staged_src.stat().st_size != cur_exe.stat().st_size) or (staged_src.read_bytes() != cur_exe.read_bytes())
-                        if needs_swap:
-                            shutil.copy2(str(staged_src), str(BASE_DIR / "Musique.exe.new"))
-                    except Exception:
-                        pass
-
-                inst_ico = BASE_DIR / "installer" / "app_icon.ico"
-                root_ico = BASE_DIR / "app_icon.ico"
-                if inst_ico.is_file():
-                    try:
-                        shutil.copy2(str(inst_ico), str(root_ico))
-                    except Exception:
-                        pass
-
+                job_manager.update(job.id, status="downloading", progress=68.0, message="Aplicando atualização dentro do app...")
+                _extract_update_zip_atomic(dest, BASE_DIR, job_id=job.id)
                 dest.unlink(missing_ok=True)
                 job_manager.update(
                     job.id,

@@ -11,7 +11,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DOWNLOADS_DIR = BASE_DIR / "downloads"
 STEMS_DIR = BASE_DIR / "stems"
 TEMP_DIR = BASE_DIR / "temp"
-FRONTEND_DIR = BASE_DIR / "frontend"
+_CAND_FRONTEND = BASE_DIR / "frontend"
+_CWD_FRONTEND = Path.cwd() / "frontend"
+if (_CAND_FRONTEND / "index.html").is_file():
+    FRONTEND_DIR = _CAND_FRONTEND
+elif (_CWD_FRONTEND / "index.html").is_file():
+    FRONTEND_DIR = _CWD_FRONTEND
+else:
+    FRONTEND_DIR = _CAND_FRONTEND
 SETTINGS_FILE = BASE_DIR / "settings.json"
 
 for _directory in (DOWNLOADS_DIR, STEMS_DIR, TEMP_DIR):
