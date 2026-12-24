@@ -815,10 +815,22 @@ async function checkForUpdates(silent = false) {
   const badgeBtn = $("btn-update-badge");
   if (btn) btn.disabled = true;
   try {
-    const data = await apiJson("/api/updates/check");
+    const data = await apiJson(silent ? "/api/updates/check" : "/api/updates/check?force=true");
     if (!data.configured) {
       if (titleEl) titleEl.textContent = "Repositório oficial indisponível";
       if (installBtn) installBtn.classList.add("hidden");
+      return;
+    }
+    if (data.rate_limited && !data.update_available) {
+      if (!silent) {
+        if (titleEl) titleEl.textContent = "Limite temporário de consultas atingido — tente em alguns minutos";
+        showToastCard({
+          title: "Limite temporário do GitHub",
+          message: "Tente verificar novamente em alguns minutos.",
+          type: "info",
+          duration: 5000,
+        });
+      }
       return;
     }
     if (data.update_available) {
@@ -4992,9 +5004,9 @@ document.addEventListener("DOMContentLoaded", () => {
   loadMobileInfo();
   loadSettings();
   loadLibrary();
-  // Check official repository immediately and every 2m30 (150s) while visible
+  // Check official repository immediately and every 10 min (600s) while visible
   checkForUpdates(true);
   setInterval(() => {
     if (document.visibilityState === "visible") checkForUpdates(true);
-  }, 150000);
+  }, 600000);
 });

@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.5.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.5.1" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.5.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.5.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -29,7 +29,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.5.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.5.1" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -764,7 +764,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -794,7 +794,7 @@
                 <p id="upd-notes" class="muted" style="margin-bottom:6px;">
                   Repositório oficial: <code>GustaLopess/musique</code>
                 </p>
-                <span class="version-label">Verificação automática a cada 2m30</span>
+                <span class="version-label">Verificação automática a cada 10 min</span>
               </div>
               <div class="btn-row-wrap" style="flex-direction:column;align-items:flex-end;">
                 <button type="button" id="btn-upd-check" class="btn btn-secondary">Verificar Agora</button>
@@ -812,7 +812,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.5.0</h3>
+                  <h3>Novidades da v4.5.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1036,8 +1036,17 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.5.0</span>
+            <span class="mode-badge">v4.5.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Fim definitivo do erro "Too Many Requests" do GitHub:</strong> a verificação de atualizações agora usa redirecionamento direto de <code>/releases/latest</code> + manifesto <code>version.json</code> via CDN (zero consumo da cota da API REST do GitHub).</li>
+            <li><strong>Cache local + intervalo otimizado:</strong> cache em memória de 3 min no backend (atualizado na hora em <strong>Verificar Agora</strong>), fallback automático com ETag (<code>If-None-Match</code>), proteção contra HTTP 403/429 e verificação automática ajustada para 10 min.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.0</span>
           </div>
           <ul>
             <li><strong>Exportação com pasta visível + Explorer automático:</strong> no PC, o <strong>Exportar</strong> (REAPER, Mix MP3/WAV e ZIP) agora mostra exatamente onde será salvo, permite trocar/abrir a pasta na hora, salva direto na sua pasta de Downloads do Musique e abre o Explorer destacando o arquivo pronto.</li>
@@ -1253,6 +1262,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.5.0"></script>
+  <script src="/static/app.js?v=4.5.1"></script>
 </body>
 </html>

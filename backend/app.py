@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.5.0")
+app = FastAPI(title="Musique", version="4.5.1")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -1378,78 +1378,296 @@ def _parse_version_tuple(ver: str) -> tuple[int, ...]:
     return tuple(int(n) for n in nums[:4]) if nums else (0,)
 
 
-def _fetch_latest_release(source: str) -> dict:
+_UPDATE_CACHE_LOCK = threading.Lock()
+_UPDATE_CACHE_TTL_SEC = 180.0
+_UPDATE_CACHE: dict[str, object] = {
+    "source": "",
+    "ts": 0.0,
+    "result": None,
+    "etag": "",
+}
+
+
+def _build_update_result(
+    latest_ver: str,
+    notes: str,
+    download_url: str,
+    *,
+    rate_limited: bool = False,
+) -> dict:
+    clean_latest = str(latest_ver or "").lstrip("vV").strip()
+    update_available = bool(clean_latest) and (
+        _parse_version_tuple(clean_latest) > _parse_version_tuple(app.version)
+    )
+    out: dict = {
+        "configured": True,
+        "current_version": app.version,
+        "latest_version": clean_latest or app.version,
+        "update_available": update_available,
+        "notes": (notes or "").strip(),
+        "download_url": (download_url or "").strip(),
+    }
+    if rate_limited:
+        out["rate_limited"] = True
+    return out
+
+
+def _resolve_github_latest_tag(owner_repo: str) -> str:
+    """Resolve latest GitHub release tag via web redirect (0 api.github.com quota)."""
+    import re
+    import urllib.error
+    import urllib.request
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect())
+    url = f"https://github.com/{owner_repo}/releases/latest"
+    tag_re = re.compile(r"/releases/tag/([^/?#]+)")
+
+    for method in ("HEAD", "GET"):
+        req = urllib.request.Request(
+            url,
+            method=method,
+            headers={"User-Agent": "Musique-Updater/4.5"},
+        )
+        try:
+            with opener.open(req, timeout=10) as resp:
+                loc = str(resp.headers.get("Location") or "") or str(resp.geturl() or "")
+                m = tag_re.search(loc)
+                if m:
+                    return m.group(1)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (301, 302, 303, 307, 308):
+                loc = str(exc.headers.get("Location") or "") if exc.headers else ""
+                m = tag_re.search(loc)
+                if m:
+                    return m.group(1)
+            if method == "HEAD" and exc.code in (400, 403, 405, 501):
+                continue
+            break
+        except Exception:
+            if method == "HEAD":
+                continue
+            break
+
+    # Final fallback: follow redirect normally via GET and inspect final URL
+    try:
+        req = urllib.request.Request(
+            url,
+            method="GET",
+            headers={"User-Agent": "Musique-Updater/4.5"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            m = tag_re.search(str(resp.geturl() or ""))
+            if m:
+                return m.group(1)
+    except Exception:
+        pass
+    return ""
+
+
+def _fetch_raw_version_json(owner_repo: str, ref: str) -> dict | None:
+    """Fetch version.json from raw.githubusercontent.com CDN (0 api.github.com quota)."""
+    import urllib.request
+
+    url = f"https://raw.githubusercontent.com/{owner_repo}/{ref}/version.json"
+    req = urllib.request.Request(url, headers={"User-Agent": "Musique-Updater/4.5"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _store_update_cache(source: str, result: dict, etag: str | None = None) -> None:
+    import time
+
+    with _UPDATE_CACHE_LOCK:
+        _UPDATE_CACHE["source"] = source
+        _UPDATE_CACHE["ts"] = time.monotonic()
+        _UPDATE_CACHE["result"] = dict(result)
+        if etag is not None:
+            _UPDATE_CACHE["etag"] = etag
+
+
+def _get_cached_update_result(source: str, *, allow_stale: bool = False) -> tuple[dict | None, str]:
+    import time
+
+    with _UPDATE_CACHE_LOCK:
+        cached_source = str(_UPDATE_CACHE.get("source") or "")
+        cached_ts = float(_UPDATE_CACHE.get("ts") or 0.0)
+        cached_result = _UPDATE_CACHE.get("result")
+        cached_etag = str(_UPDATE_CACHE.get("etag") or "")
+    if cached_source != source or not isinstance(cached_result, dict):
+        return None, ""
+    if not allow_stale and (time.monotonic() - cached_ts) >= _UPDATE_CACHE_TTL_SEC:
+        return None, cached_etag
+    recomputed = _build_update_result(
+        str(cached_result.get("latest_version") or ""),
+        str(cached_result.get("notes") or ""),
+        str(cached_result.get("download_url") or ""),
+    )
+    return recomputed, cached_etag
+
+
+def _fetch_latest_release(source: str, force: bool = False) -> dict:
+    import time
+    import urllib.error
     import urllib.request
 
     src = (source or "").strip()
     if not src:
         return {"configured": False}
 
-    # Allow shorthand GitHub repo "owner/repo" or full https:// URL to a version.json manifest
+    if not force:
+        cached, _ = _get_cached_update_result(src, allow_stale=False)
+        if cached is not None:
+            return cached
+
+    # Direct https://.../version.json or explicit API URL
     if src.startswith("http://") or src.startswith("https://"):
-        url = src
         is_github_api = "api.github.com/repos/" in src
-    elif "/" in src and " " not in src:
-        url = f"https://api.github.com/repos/{src.strip('/')}/releases/latest"
-        is_github_api = True
-    else:
-        raise ValueError("Use um repositÃ³rio GitHub (ex.: usuario/musique) ou URL https://.../version.json.")
+        headers = {"User-Agent": "Musique-Updater/4.5"}
+        stale_cached, cached_etag = _get_cached_update_result(src, allow_stale=True)
+        if is_github_api and cached_etag:
+            headers["If-None-Match"] = cached_etag
+        req = urllib.request.Request(src, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                new_etag = str(resp.headers.get("ETag") or "")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 304 and stale_cached is not None:
+                _store_update_cache(src, stale_cached, etag=cached_etag)
+                return stale_cached
+            if exc.code in (403, 429):
+                if stale_cached is not None:
+                    out = dict(stale_cached)
+                    out["rate_limited"] = True
+                    return out
+                return _build_update_result(app.version, "", "", rate_limited=True)
+            raise
 
-    import time
-
-    sep = "&" if "?" in url else "?"
-    no_cache_url = f"{url}{sep}_t={int(time.time())}"
-    req = urllib.request.Request(
-        no_cache_url,
-        headers={
-            "User-Agent": "Musique-Updater/2.2",
-            "Cache-Control": "no-cache",
-            "Pragma": "no-cache",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-
-    if is_github_api:
-        latest_ver = str(data.get("tag_name") or "").lstrip("vV")
-        notes = str(data.get("body") or "").strip()
-        download_url = ""
-        # Prefer lightweight in-app update ZIP (no installer popup) over .exe setup
-        for asset in data.get("assets") or []:
-            name = str(asset.get("name") or "").lower()
-            if name.endswith(".zip") and "musique-update" in name:
-                download_url = str(asset.get("browser_download_url") or "")
-                break
-        if not download_url:
+        if is_github_api:
+            latest_ver = str(data.get("tag_name") or "").lstrip("vV")
+            notes = str(data.get("body") or "").strip()
+            download_url = ""
             for asset in data.get("assets") or []:
                 name = str(asset.get("name") or "").lower()
-                if name.endswith(".exe"):
+                if name.endswith(".zip") and "musique-update" in name:
                     download_url = str(asset.get("browser_download_url") or "")
                     break
-        if not download_url:
-            download_url = str(data.get("html_url") or "")
-    else:
+            if not download_url:
+                for asset in data.get("assets") or []:
+                    name = str(asset.get("name") or "").lower()
+                    if name.endswith(".exe"):
+                        download_url = str(asset.get("browser_download_url") or "")
+                        break
+            if not download_url:
+                download_url = str(data.get("html_url") or "")
+            res = _build_update_result(latest_ver, notes, download_url)
+            _store_update_cache(src, res, etag=new_etag)
+            return res
+
         latest_ver = str(data.get("version") or "").lstrip("vV")
         notes = str(data.get("notes") or "").strip()
         download_url = str(data.get("download_url") or "").strip()
+        res = _build_update_result(latest_ver, notes, download_url)
+        _store_update_cache(src, res)
+        return res
 
-    update_available = _parse_version_tuple(latest_ver) > _parse_version_tuple(app.version)
-    return {
-        "configured": True,
-        "current_version": app.version,
-        "latest_version": latest_ver,
-        "update_available": update_available,
-        "notes": notes,
-        "download_url": download_url,
+    if "/" not in src or " " in src:
+        raise ValueError("Use um repositório GitHub (ex.: usuario/musique) ou URL https://.../version.json.")
+
+    repo = src.strip("/")
+
+    # Primary (0 api.github.com quota, no CDN lag): follow /releases/latest redirect
+    tag = _resolve_github_latest_tag(repo)
+    if tag:
+        latest_ver = tag.lstrip("vV")
+        download_url = f"https://github.com/{repo}/releases/download/{tag}/musique-update.zip"
+        notes = ""
+        manifest = _fetch_raw_version_json(repo, tag)
+        if manifest:
+            notes = str(manifest.get("notes") or "").strip()
+            m_dl = str(manifest.get("download_url") or "").strip()
+            if m_dl and _is_official_update_url(m_dl):
+                download_url = m_dl
+        res = _build_update_result(latest_ver, notes, download_url)
+        _store_update_cache(src, res)
+        return res
+
+    # Fallback 1 (0 api.github.com quota): raw.githubusercontent.com main/version.json
+    manifest = _fetch_raw_version_json(repo, "main")
+    if manifest:
+        m_ver = str(manifest.get("version") or "").lstrip("vV").strip()
+        m_dl = str(manifest.get("download_url") or "").strip()
+        m_notes = str(manifest.get("notes") or "").strip()
+        if m_ver and m_dl:
+            res = _build_update_result(m_ver, m_notes, m_dl)
+            _store_update_cache(src, res)
+            return res
+
+    # Fallback 2: api.github.com with ETag (If-None-Match) — NO ?_t= cache buster
+    stale_cached, cached_etag = _get_cached_update_result(src, allow_stale=True)
+    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    headers = {
+        "User-Agent": "Musique-Updater/4.5",
+        "Accept": "application/vnd.github+json",
     }
+    if cached_etag:
+        headers["If-None-Match"] = cached_etag
+    req = urllib.request.Request(api_url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            new_etag = str(resp.headers.get("ETag") or "")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304 and stale_cached is not None:
+            _store_update_cache(src, stale_cached, etag=cached_etag)
+            return stale_cached
+        if exc.code in (403, 429):
+            if stale_cached is not None:
+                out = dict(stale_cached)
+                out["rate_limited"] = True
+                return out
+            return _build_update_result(app.version, "", "", rate_limited=True)
+        if stale_cached is not None:
+            return stale_cached
+        raise
+
+    latest_ver = str(data.get("tag_name") or "").lstrip("vV")
+    notes = str(data.get("body") or "").strip()
+    download_url = ""
+    # Prefer lightweight in-app update ZIP (no installer popup) over .exe setup
+    for asset in data.get("assets") or []:
+        name = str(asset.get("name") or "").lower()
+        if name.endswith(".zip") and "musique-update" in name:
+            download_url = str(asset.get("browser_download_url") or "")
+            break
+    if not download_url:
+        for asset in data.get("assets") or []:
+            name = str(asset.get("name") or "").lower()
+            if name.endswith(".exe"):
+                download_url = str(asset.get("browser_download_url") or "")
+                break
+    if not download_url:
+        download_url = str(data.get("html_url") or "")
+
+    res = _build_update_result(latest_ver, notes, download_url)
+    _store_update_cache(src, res, etag=new_etag)
+    return res
 
 
 @app.get("/api/updates/check")
-def api_updates_check() -> dict:
+def api_updates_check(force: bool = False) -> dict:
     try:
-        return _fetch_latest_release(DEFAULT_UPDATE_SOURCE)
+        return _fetch_latest_release(DEFAULT_UPDATE_SOURCE, force=force)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Erro ao verificar atualizaÃ§Ãµes: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Erro ao verificar atualizações: {exc}") from exc
 
 
 def _is_official_update_url(url: str) -> bool:
@@ -1618,7 +1836,7 @@ def api_updates_repair() -> dict:
     """Download latest official musique-update.zip and atomically restore missing frontend/app files."""
     import urllib.request
 
-    rel = _fetch_latest_release(DEFAULT_UPDATE_SOURCE)
+    rel = _fetch_latest_release(DEFAULT_UPDATE_SOURCE, force=True)
     dl_url = str(rel.get("download_url") or "").strip()
     if not _is_official_update_url(dl_url) or not dl_url.lower().split("?")[0].endswith(".zip"):
         raise HTTPException(status_code=502, detail="Pacote de reparo oficial indisponível no momento.")
