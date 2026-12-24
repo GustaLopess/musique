@@ -1092,7 +1092,36 @@ function renderDownloads(items) {
       }
     });
 
-    actions.append(renBtn, dlLink, delBtn);
+    const keyBtn = document.createElement("button");
+    keyBtn.type = "button";
+    keyBtn.className = "btn btn-secondary btn-sm";
+    keyBtn.textContent = "Tom & BPM";
+    keyBtn.title = "Detectar tom (EN/PT), confiança, relativo e BPM deste arquivo";
+    keyBtn.addEventListener("click", async () => {
+      keyBtn.disabled = true;
+      const oldText = keyBtn.textContent;
+      keyBtn.textContent = "Analisando...";
+      try {
+        const res = await apiJson(`/api/files/download-analysis/${encodeSegment(item.filename)}`);
+        const parts = [];
+        if (res.key?.label) {
+          parts.push(`Tom: ${res.key.label}`);
+          if (res.key.confidence) parts.push(`${res.key.confidence}%`);
+          if (res.key.relative_label) parts.push(`Rel.: ${res.key.relative_label}`);
+        }
+        if (res.bpm) parts.push(`~${res.bpm} BPM`);
+        const summary = parts.length ? parts.join(" • ") : "Não foi possível detectar.";
+        meta.textContent = `${isMp4 ? "MP4" : "MP3"} • ${formatBytes(item.size_bytes)} • ${summary}`;
+        showToastCard({ title: item.title, message: summary, type: "info", duration: 6500 });
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        keyBtn.disabled = false;
+        keyBtn.textContent = oldText;
+      }
+    });
+
+    actions.append(keyBtn, renBtn, dlLink, delBtn);
     card.append(top, mediaEl, actions);
     container.appendChild(card);
   }
@@ -1411,7 +1440,9 @@ async function loadMixerKey(folder) {
     const data = await apiJson(`/api/files/stem-key/${encodeSegment(folder)}`);
     if (data && data.key && data.key.label) {
       state.mixer.keyInfo = data.key;
-      el.textContent = `Tom: ${data.key.label}`;
+      const conf = data.key.confidence ? ` • ${data.key.confidence}%` : "";
+      el.textContent = `Tom: ${data.key.label}${conf}`;
+      el.title = data.key.relative_label ? `Tom relativo: ${data.key.relative_label}` : "";
       updateTransposedKeyBadge();
     } else {
       el.classList.add("hidden");

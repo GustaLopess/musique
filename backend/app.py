@@ -47,7 +47,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.6.0")
+app = FastAPI(title="Musique", version="2.7.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -1270,22 +1270,33 @@ def api_rename_stems(payload: RenameStemsRequest) -> dict:
 
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 _NOTE_NAMES_PT = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"]
-# Krumhansl-Schmuckler tonal profiles
-_MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
-_MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+# Ensemble of 3 established tonal profiles (Krumhansl-Schmuckler, Temperley, Shaath)
+_MAJOR_PROFILES = [
+    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],  # Krumhansl
+    [5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0],              # Temperley
+    [6.6, 2.0, 3.5, 2.3, 4.6, 4.0, 2.5, 5.2, 2.4, 3.7, 2.3, 3.4],              # Shaath
+]
+_MINOR_PROFILES = [
+    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],  # Krumhansl
+    [5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0],              # Temperley
+    [6.5, 2.8, 3.5, 5.4, 2.6, 3.5, 2.5, 5.2, 4.0, 2.7, 4.3, 3.2],              # Shaath
+]
 
 
 def _estimate_key(audio_path: Path) -> dict | None:
-    """Estimate musical key (e.g. G Major / E minor) using FFT chromagram + Krumhansl profiles."""
+    """High-accuracy musical key detector using log-magnitude FFT chromagram + 3-profile ensemble."""
     ffmpeg_path = get_ffmpeg_path()
     if not ffmpeg_path:
         return None
+    # Skip first 10s (often intro/silence) and analyze up to 90s at 11025 Hz mono
     cmd = [
         ffmpeg_path,
         "-v",
         "error",
+        "-ss",
+        "10",
         "-t",
-        "75",
+        "90",
         "-i",
         str(audio_path),
         "-ac",
@@ -1297,6 +1308,13 @@ def _estimate_key(audio_path: Path) -> dict | None:
         "-",
     ]
     proc = subprocess.run(cmd, capture_output=True, check=False)
+    # If the track is very short (<10s), retry from 0
+    if proc.returncode != 0 or not proc.stdout or len(proc.stdout) < 22050:
+        cmd_short = [
+            ffmpeg_path, "-v", "error", "-t", "90", "-i", str(audio_path),
+            "-ac", "1", "-ar", "11025", "-f", "s16le", "-",
+        ]
+        proc = subprocess.run(cmd_short, capture_output=True, check=False)
     if proc.returncode != 0 or not proc.stdout:
         return None
     usable = len(proc.stdout) - (len(proc.stdout) % 2)
@@ -1314,55 +1332,80 @@ def _estimate_key(audio_path: Path) -> dict | None:
             return None
         window = np.hanning(frame_len).astype(np.float32)
         freqs = np.fft.rfftfreq(frame_len, d=1.0 / sr)
-        valid = (freqs >= 65.0) & (freqs <= 2100.0)
+        valid = (freqs >= 82.0) & (freqs <= 1800.0)
         v_freqs = freqs[valid]
         midi = 69.0 + 12.0 * np.log2(v_freqs / 440.0)
         pitch_classes = (np.round(midi).astype(int)) % 12
 
         chroma = np.zeros(12, dtype=np.float64)
         n_frames = 1 + (samples.size - frame_len) // hop
-        for i in range(0, n_frames, 2):  # step 2 for speed
+        for i in range(0, n_frames, 2):
             seg = samples[i * hop : i * hop + frame_len] * window
-            mag = np.abs(np.fft.rfft(seg))[valid]
+            mag = np.log1p(10.0 * np.abs(np.fft.rfft(seg))[valid])
             np.add.at(chroma, pitch_classes, mag)
 
         if float(chroma.sum()) <= 0:
             return None
-        chroma = chroma / (float(np.linalg.norm(chroma)) or 1.0)
-        maj = np.array(_MAJOR_PROFILE, dtype=np.float64)
-        minp = np.array(_MINOR_PROFILE, dtype=np.float64)
-        maj = (maj - maj.mean()) / (np.linalg.norm(maj - maj.mean()) or 1.0)
-        minp = (minp - minp.mean()) / (np.linalg.norm(minp - minp.mean()) or 1.0)
-        c_norm = chroma - chroma.mean()
-        c_norm = c_norm / (np.linalg.norm(c_norm) or 1.0)
 
-        best_score = -999.0
-        best_root = 0
-        best_mode = "major"
+        c_norm = chroma - chroma.mean()
+        c_norm = c_norm / (float(np.linalg.norm(c_norm)) or 1.0)
+
+        def _norm_prof(vals: list[float]):
+            arr = np.array(vals, dtype=np.float64)
+            arr = arr - arr.mean()
+            return arr / (float(np.linalg.norm(arr)) or 1.0)
+
+        maj_profs = [_norm_prof(p) for p in _MAJOR_PROFILES]
+        min_profs = [_norm_prof(p) for p in _MINOR_PROFILES]
+
+        scores: list[tuple[float, int, str]] = []
         for r in range(12):
             rotated = np.roll(c_norm, -r)
-            s_maj = float(np.dot(rotated, maj))
-            s_min = float(np.dot(rotated, minp))
-            if s_maj > best_score:
-                best_score = s_maj
-                best_root = r
-                best_mode = "major"
-            if s_min > best_score:
-                best_score = s_min
-                best_root = r
-                best_mode = "minor"
+            s_maj = float(np.mean([float(np.dot(rotated, mp)) for mp in maj_profs]))
+            s_min = float(np.mean([float(np.dot(rotated, np_)) for np_ in min_profs]))
+            scores.append((s_maj, r, "major"))
+            scores.append((s_min, r, "minor"))
+
+        scores.sort(key=lambda x: x[0], reverse=True)
+        best_score, best_root, best_mode = scores[0]
+        second_score = scores[1][0] if len(scores) > 1 else 0.0
+        # Map correlation + margin to an intuitive 55-99% confidence score
+        conf = int(round(max(50.0, min(99.0, 58.0 + best_score * 32.0 + (best_score - second_score) * 45.0))))
+
+        rel_root = (best_root + 9) % 12 if best_mode == "major" else (best_root + 3) % 12
+        rel_mode = "minor" if best_mode == "major" else "major"
 
         label_en = f"{_NOTE_NAMES[best_root]} {'Major' if best_mode == 'major' else 'minor'}"
         label_pt = f"{_NOTE_NAMES_PT[best_root]} {'Maior' if best_mode == 'major' else 'menor'}"
+        rel_label = f"{_NOTE_NAMES_PT[rel_root]} {'Maior' if rel_mode == 'major' else 'menor'}"
+
         return {
             "root": best_root,
             "mode": best_mode,
             "note": _NOTE_NAMES[best_root],
             "note_pt": _NOTE_NAMES_PT[best_root],
             "label": f"{label_en} ({label_pt})",
+            "relative_label": rel_label,
+            "confidence": conf,
         }
     except Exception:
         return None
+
+
+@app.get("/api/files/download-analysis/{filename}")
+def api_analyze_download(filename: str) -> dict:
+    """Detect musical key (EN/PT + relative + confidence) and BPM directly from any downloaded MP3/MP4."""
+    try:
+        audio_path = safe_resolve(get_downloads_dir(), filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not audio_path.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
+    return {
+        "filename": audio_path.name,
+        "key": _estimate_key(audio_path),
+        "bpm": _estimate_bpm(audio_path),
+    }
 
 
 @app.get("/api/files/stem-key/{folder}")
