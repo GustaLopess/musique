@@ -191,6 +191,7 @@
                 <div class="field-group">
                   <label for="yt-stem-mode">Quantidade de faixas</label>
                   <select id="yt-stem-mode">
+                    <option value="roformer_6stems">Estúdio 6 Faixas (BS-RoFormer Voz + Demucs 6s)</option>
                     <option value="4stems_ft" selected>4 Faixas Pro — Mais limpo (htdemucs_ft)</option>
                     <option value="roformer_vocals">Estúdio: Voz + Instrumental (BS-RoFormer)</option>
                     <option value="melband_vocals">Estúdio: Voz + Instrumental (Mel-Band RoFormer)</option>
@@ -314,6 +315,7 @@
             <div class="field-group">
               <label for="local-stem-mode">Quantidade de faixas</label>
               <select id="local-stem-mode">
+                <option value="roformer_6stems">Estúdio 6 Faixas (BS-RoFormer Voz + Demucs 6s)</option>
                 <option value="4stems_ft" selected>4 Faixas Pro — Mais limpo (htdemucs_ft)</option>
                 <option value="roformer_vocals">Estúdio: Voz + Instrumental (BS-RoFormer)</option>
                 <option value="melband_vocals">Estúdio: Voz + Instrumental (Mel-Band RoFormer)</option>
@@ -364,7 +366,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.8.0</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.9.0</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -480,8 +482,17 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.8.0</span>
+                <span class="mode-badge">v2.9.0</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Estúdio 6 Faixas (BS-RoFormer + Demucs 6s):</strong> separa a voz limpa com BS-RoFormer primeiro e divide o instrumental sem voz em Bateria, Baixo, Piano, Guitarra/Violão e Outros.</li>
+                <li><strong>Otimizado para não pesar no PC:</strong> roda com FP16 (<code>--use_autocast</code>) e prioridade suave (<code>BELOW_NORMAL_PRIORITY_CLASS</code>) para o computador continuar fluido.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.8.0</span>
               </div>
               <ul>
                 <li><strong>Novo visual estúdio quente:</strong> paleta inspirada em equipamentos analógicos (carvão quente + âmbar e modo claro papel creme), com micro-animações suaves e barra de progresso animada.</li>

@@ -47,6 +47,12 @@ STEM_MODES: dict[str, dict] = {
         "extra_args": [],
         "label": "4 Faixas MDX Extra (alternativo)",
     },
+    "roformer_6stems": {
+        "engine": "hybrid_roformer_6s",
+        "model": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+        "extra_args": [],
+        "label": "Estúdio 6 Faixas (BS-RoFormer Voz + Demucs 6s)",
+    },
     "roformer_vocals": {
         "engine": "audio_separator",
         "model": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
@@ -194,6 +200,13 @@ def _convert_wav_to_mp3(src_wav: Path, dst_mp3: Path, ffmpeg_path: str) -> None:
         raise RuntimeError(f"Falha ao converter {src_wav.name} para MP3: {proc.stderr[-300:]}")
 
 
+def _low_priority_creationflags() -> int:
+    """Keep separation gentle on Windows so the user's PC stays snappy and responsive."""
+    if sys.platform == "win32":
+        return getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
+    return 0
+
+
 def _separate_with_audio_separator(
     input_path: Path,
     model_filename: str,
@@ -205,7 +218,7 @@ def _separate_with_audio_separator(
     env: dict[str, str],
     progress_cb: ProgressCallback | None = None,
 ) -> dict:
-    """Run BS-RoFormer / Mel-Band RoFormer via audio-separator for studio vocal/instrumental separation."""
+    """Run BS-RoFormer / Mel-Band RoFormer via audio-separator (optimized FP16 autocast + gentle CPU priority)."""
     model_dir = Path(env.get("TORCH_HOME") or (TEMP_DIR / "models")) / "audio_separator"
     model_dir.mkdir(parents=True, exist_ok=True)
 
@@ -222,10 +235,11 @@ def _separate_with_audio_separator(
         "WAV",
         "--model_file_dir",
         str(model_dir),
+        "--use_autocast",
     ]
 
     if progress_cb:
-        progress_cb(6.0, f"Iniciando {mode_label} (primeira vez baixa o modelo)...")
+        progress_cb(6.0, f"Iniciando {mode_label} (modo otimizado)...")
 
     proc = subprocess.Popen(
         cmd,
@@ -235,6 +249,7 @@ def _separate_with_audio_separator(
         encoding="utf-8",
         errors="replace",
         env=env,
+        creationflags=_low_priority_creationflags(),
     )
     tail_lines: list[str] = []
     last_pct = 6.0
@@ -325,6 +340,177 @@ def _separate_with_audio_separator(
     return meta
 
 
+def _separate_hybrid_roformer_6s(
+    input_path: Path,
+    model_filename: str,
+    mode_label: str,
+    output_format: str,
+    ffmpeg_path: str | None,
+    tmp_out: Path,
+    env: dict[str, str],
+    device: str,
+    quality: str,
+    progress_cb: ProgressCallback | None = None,
+) -> dict:
+    """Two-stage optimized studio 6-stem pipeline:
+    1) BS-RoFormer (autocast, gentle priority) isolates ultra-clean Vocals + Instrumental.
+    2) htdemucs_6s splits the vocal-free Instrumental into Drums, Bass, Piano, Guitar/Violão, Other.
+    """
+    stage1_dir = tmp_out / "stage1_roformer"
+    stage2_dir = tmp_out / "stage2_demucs6"
+    stage1_dir.mkdir(parents=True, exist_ok=True)
+    stage2_dir.mkdir(parents=True, exist_ok=True)
+
+    def _s1_cb(pct: float, msg: str) -> None:
+        if progress_cb:
+            progress_cb(round(pct * 0.45, 1), f"[1/2 BS-RoFormer] {msg}")
+
+    s1_meta = _separate_with_audio_separator(
+        input_path=input_path,
+        model_filename=model_filename,
+        mode="roformer_6stems",
+        mode_label="BS-RoFormer",
+        output_format="wav",
+        ffmpeg_path=ffmpeg_path,
+        tmp_out=stage1_dir,
+        env=env,
+        progress_cb=_s1_cb,
+    )
+    s1_folder = STEMS_DIR / s1_meta["folder"]
+    vocals_wav = s1_folder / "vocals.wav"
+    inst_wav = s1_folder / "no_vocals.wav"
+    if not inst_wav.is_file():
+        raise RuntimeError("BS-RoFormer não gerou o instrumental para o estágio 2 (6 faixas).")
+
+    if progress_cb:
+        progress_cb(47.0, "[2/2 Demucs 6s] Separando bateria, baixo, piano, guitarra/violão e outros...")
+
+    shifts, overlap = DEMUCS_QUALITY_PRESETS.get(quality, ("1", "0.25"))
+    device_args = ["-d", device] if device in {"cpu", "cuda"} else []
+    demucs_cmd = [
+        sys.executable,
+        "-m",
+        "demucs",
+        "-n",
+        "htdemucs_6s",
+        *device_args,
+        "--shifts",
+        shifts,
+        "--overlap",
+        overlap,
+        "-o",
+        str(stage2_dir),
+        str(inst_wav),
+    ]
+
+    def _s2_cb(pct: float, msg: str) -> None:
+        if progress_cb:
+            progress_cb(round(46.0 + pct * 0.42, 1), f"[2/2 Demucs 6s] {msg}")
+
+    rc, tail = _run_demucs_process(demucs_cmd, env, _s2_cb)
+    fallback_to_cpu = False
+    used_device = "cpu" if device == "cpu" else "auto"
+    if rc != 0 and device != "cpu" and _is_cuda_failure(tail):
+        fallback_to_cpu = True
+        used_device = "cpu"
+        shutil.rmtree(stage2_dir, ignore_errors=True)
+        stage2_dir.mkdir(parents=True, exist_ok=True)
+        cpu_cmd = [
+            sys.executable,
+            "-m",
+            "demucs",
+            "-n",
+            "htdemucs_6s",
+            "-d",
+            "cpu",
+            "--shifts",
+            shifts,
+            "--overlap",
+            overlap,
+            "-o",
+            str(stage2_dir),
+            str(inst_wav),
+        ]
+        rc, tail = _run_demucs_process(cpu_cmd, env, _s2_cb)
+
+    if rc != 0:
+        raise RuntimeError(f"Erro no estágio 2 (Demucs 6s): {' | '.join(tail[-6:])}")
+
+    model_dir = stage2_dir / "htdemucs_6s"
+    subdirs = [p for p in model_dir.iterdir() if p.is_dir()] if model_dir.exists() else []
+    if not subdirs:
+        raise RuntimeError("Nenhuma pasta gerada pelo Demucs 6s no estágio 2.")
+    track_dir = subdirs[0]
+
+    final_wavs: list[tuple[str, Path]] = []
+    if vocals_wav.is_file():
+        final_wavs.append(("vocals", vocals_wav))
+    for wf in sorted(track_dir.glob("*.wav")):
+        k = wf.stem.lower()
+        if k == "vocals":
+            continue
+        final_wavs.append((k, wf))
+
+    folder_name = f"{sanitize_filename(input_path.stem, max_length=85)}__roformer_6stems"
+    dest_dir = STEMS_DIR / folder_name
+    final_dir = STEMS_DIR / f"{folder_name}_tmp"
+    if final_dir.exists():
+        shutil.rmtree(final_dir)
+    final_dir.mkdir(parents=True, exist_ok=True)
+
+    def _export_pair(item: tuple[str, Path]) -> dict:
+        stem_key, src_wav = item
+        label = STEM_LABELS_PT.get(stem_key, stem_key.capitalize())
+        if output_format == "mp3" and ffmpeg_path:
+            out_name = f"{stem_key}.mp3"
+            out_path = final_dir / out_name
+            _convert_wav_to_mp3(src_wav, out_path, ffmpeg_path)
+        else:
+            out_name = f"{stem_key}.wav"
+            out_path = final_dir / out_name
+            shutil.copy2(str(src_wav), str(out_path))
+        return {
+            "key": stem_key,
+            "label": label,
+            "filename": out_name,
+            "size_bytes": out_path.stat().st_size,
+        }
+
+    stems_meta: list[dict] = []
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(final_wavs)))) as pool:
+        for idx, entry in enumerate(pool.map(_export_pair, final_wavs), start=1):
+            stems_meta.append(entry)
+            if progress_cb:
+                progress_cb(89.0 + (idx / len(final_wavs)) * 10.0, f"Salvando faixa: {entry['label']}...")
+
+    def _order_key(item: dict) -> tuple[int, str]:
+        k = item["key"]
+        return (STEM_ORDER.index(k) if k in STEM_ORDER else 99, k)
+
+    stems_meta.sort(key=_order_key)
+
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    final_dir.rename(dest_dir)
+
+    meta = {
+        "folder": folder_name,
+        "source_name": input_path.stem,
+        "mode": "roformer_6stems",
+        "mode_label": mode_label,
+        "format": output_format,
+        "engine": "hybrid_roformer_6s",
+        "device": used_device,
+        "fallback_to_cpu": fallback_to_cpu,
+        "created_at": time.time(),
+        "stems": stems_meta,
+    }
+    (dest_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    if progress_cb:
+        progress_cb(100.0, "6 faixas Estúdio (BS-RoFormer + Demucs 6s) prontas!")
+    return meta
+
+
 def separate_audio(
     input_path: Path,
     mode: str = "6stems",
@@ -375,6 +561,23 @@ def separate_audio(
         d_torch_cache = Path("D:/video-mp3-env/torch_cache")
         if d_torch_cache.exists() and "TORCH_HOME" not in env:
             env["TORCH_HOME"] = str(d_torch_cache)
+
+    if engine == "hybrid_roformer_6s":
+        try:
+            return _separate_hybrid_roformer_6s(
+                input_path=input_path,
+                model_filename=model,
+                mode_label=cfg["label"],
+                output_format=output_format,
+                ffmpeg_path=ffmpeg_path,
+                tmp_out=tmp_out,
+                env=env,
+                device=device,
+                quality=quality,
+                progress_cb=progress_cb,
+            )
+        finally:
+            shutil.rmtree(tmp_out, ignore_errors=True)
 
     if engine == "audio_separator":
         try:

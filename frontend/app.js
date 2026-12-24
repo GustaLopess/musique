@@ -19,6 +19,7 @@ const MODE_SHORT = {
   "4stems": "4 Faixas",
   "4stems_ft": "4 Faixas Pro",
   "4stems_mdx": "4 Faixas MDX",
+  "roformer_6stems": "Estúdio 6 Faixas",
   "roformer_vocals": "Estúdio BS-RoFormer",
   "melband_vocals": "Estúdio Mel-Band",
   "2stems": "2 Faixas (Voz)",
@@ -29,6 +30,7 @@ const MODE_SHORT = {
 };
 
 const STEM_MODE_OPTIONS = [
+  ["roformer_6stems", "Estúdio 6 Faixas (BS-RoFormer + 6s)"],
   ["4stems_ft", "4 Faixas Pro (Mais limpo)"],
   ["roformer_vocals", "Estúdio: Voz (BS-RoFormer)"],
   ["melband_vocals", "Estúdio: Voz (Mel-Band)"],
