@@ -169,7 +169,7 @@ function setBusy(busy) {
   $("btn-download").disabled = busy;
   $("btn-analyze").disabled = busy;
   $("btn-separate-local").disabled = busy || !state.selectedLocalFile;
-  $("btn-update-ytdlp").disabled = busy;
+  if ($("btn-update-ytdlp")) $("btn-update-ytdlp").disabled = busy;
   if ($("btn-ver-update-ytdlp")) {
     $("btn-ver-update-ytdlp").disabled = busy;
   }
@@ -675,22 +675,26 @@ async function loadHealth() {
   try {
     const data = await apiJson("/api/health");
     const gpuBadge = $("gpu-badge");
-    if (data.gpu && data.gpu.available) {
-      gpuBadge.textContent = `GPU: ${data.gpu.name}`;
-      gpuBadge.className = "badge badge-ok";
-    } else {
-      gpuBadge.textContent = "Modo CPU";
-      gpuBadge.className = "badge badge-warn";
+    if (gpuBadge) {
+      if (data.gpu && data.gpu.available) {
+        gpuBadge.textContent = `GPU: ${data.gpu.name}`;
+        gpuBadge.className = "badge badge-ok";
+      } else {
+        gpuBadge.textContent = "Modo CPU";
+        gpuBadge.className = "badge badge-warn";
+      }
     }
     const ffBadge = $("ffmpeg-badge");
-    if (data.ffmpeg) {
-      ffBadge.textContent = "FFmpeg OK";
-      ffBadge.className = "badge badge-ok";
-    } else {
-      ffBadge.textContent = "FFmpeg Ausente";
-      ffBadge.className = "badge badge-warn";
+    if (ffBadge) {
+      if (data.ffmpeg) {
+        ffBadge.textContent = "FFmpeg OK";
+        ffBadge.className = "badge badge-ok";
+      } else {
+        ffBadge.textContent = "FFmpeg Ausente";
+        ffBadge.className = "badge badge-warn";
+      }
     }
-    if (data.yt_dlp_version) {
+    if (data.yt_dlp_version && $("btn-update-ytdlp")) {
       $("btn-update-ytdlp").title = `yt-dlp atual: ${data.yt_dlp_version}. Clique para atualizar.`;
     }
     if ($("ver-app") && data.app_version) {
@@ -728,8 +732,10 @@ async function loadHealth() {
       syncAiButtons();
     }
   } catch {
-    $("gpu-badge").textContent = "Servidor offline";
-    $("gpu-badge").className = "badge badge-warn";
+    if ($("gpu-badge")) {
+      $("gpu-badge").textContent = "Servidor offline";
+      $("gpu-badge").className = "badge badge-warn";
+    }
     if ($("ver-ytdlp")) $("ver-ytdlp").textContent = "Offline";
     if ($("ver-ffmpeg")) $("ver-ffmpeg").textContent = "Offline";
     if ($("ver-gpu")) $("ver-gpu").textContent = "Offline";
@@ -737,10 +743,12 @@ async function loadHealth() {
 }
 
 async function updateYtDlp() {
-  const btn = $("btn-update-ytdlp");
-  const prev = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "Atualizando...";
+  const btn = $("btn-ver-update-ytdlp") || $("btn-update-ytdlp");
+  const prev = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Atualizando...";
+  }
   try {
     const data = await apiJson("/api/update-ytdlp", { method: "POST" });
     showToast(`yt-dlp atualizado!${data.version ? ` (v${data.version})` : ""}`);
@@ -748,8 +756,10 @@ async function updateYtDlp() {
   } catch (err) {
     showToast(err.message);
   } finally {
-    btn.disabled = Boolean(state.activeJobId);
-    btn.textContent = prev;
+    if (btn) {
+      btn.disabled = Boolean(state.activeJobId);
+      btn.textContent = prev;
+    }
   }
 }
 
@@ -2265,7 +2275,7 @@ function bindEvents() {
   if ($("btn-zoom-reset")) $("btn-zoom-reset").addEventListener("click", () => applyZoom(1.0));
   if ($("btn-zoom-in")) $("btn-zoom-in").addEventListener("click", () => applyZoom(uiZoom + 0.1));
 
-  $("btn-update-ytdlp").addEventListener("click", updateYtDlp);
+  if ($("btn-update-ytdlp")) $("btn-update-ytdlp").addEventListener("click", updateYtDlp);
   if ($("btn-ver-update-ytdlp")) {
     $("btn-ver-update-ytdlp").addEventListener("click", updateYtDlp);
   }

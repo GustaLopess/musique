@@ -1311,8 +1311,28 @@ textarea {
 
 /* Subtle polish */
 .topbar {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
+  padding: 6px 0 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 4px;
+}
+
+[data-theme="light"] .topbar {
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+.topbar .brand-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+
+.topbar .brand h1 {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.topbar .status-badges {
+  gap: 8px;
 }
 
 .panel {

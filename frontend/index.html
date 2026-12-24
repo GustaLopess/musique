@@ -18,19 +18,16 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png" alt="Logo" width="44" height="44" style="border-radius:12px;" />
+          <img src="/static/favicon.png" alt="Logo" width="38" height="38" style="border-radius:10px;" />
         </div>
         <div>
           <h1>Musique</h1>
-          <p class="subtitle">YouTube e Instagram em MP3 ou MP4 + separação de faixas por IA</p>
         </div>
       </div>
       <div class="status-badges">
         <button type="button" id="btn-update-badge" class="badge badge-accent hidden" title="Nova versão disponível!">
           Atualização disponível!
         </button>
-        <span id="gpu-badge" class="badge badge-neutral">GPU...</span>
-        <span id="ffmpeg-badge" class="badge badge-neutral">FFmpeg</span>
         <div class="ambient-control" title="Música ambiente de fundo (suave, pausa ao tocar no mixer)">
           <button type="button" id="btn-ambient-toggle" class="btn btn-secondary btn-sm ambient-btn" aria-pressed="false">
             <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -38,27 +35,10 @@
           </button>
           <input type="range" id="ambient-vol" min="0" max="0.4" step="0.01" value="0.18" title="Volume da música ambiente" />
         </div>
-        <div class="toolbar-group">
-          <div class="zoom-controls" title="Zoom da interface (Ctrl +/- / Ctrl 0)">
-            <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" title="Diminuir zoom">&minus;</button>
-            <button type="button" id="btn-zoom-reset" class="btn btn-ghost btn-sm" title="Resetar zoom">100%</button>
-            <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" title="Aumentar zoom">+</button>
-          </div>
-          <div class="accent-dots" title="Cor de destaque">
-            <button type="button" class="accent-dot" data-accent="#e89c4f" style="background:#e89c4f" aria-label="Âmbar"></button>
-            <button type="button" class="accent-dot" data-accent="#6c63ff" style="background:#6c63ff" aria-label="Violeta"></button>
-            <button type="button" class="accent-dot" data-accent="#22a89a" style="background:#22a89a" aria-label="Verde-água"></button>
-            <button type="button" class="accent-dot" data-accent="#d96b78" style="background:#d96b78" aria-label="Coral"></button>
-            <button type="button" class="accent-dot" data-accent="#6f9c6b" style="background:#6f9c6b" aria-label="Sálvia"></button>
-          </div>
-          <button type="button" id="btn-theme-toggle" class="btn btn-secondary btn-sm" title="Alternar tema claro/escuro">
-            Claro
-          </button>
-        </div>
-        <button type="button" id="btn-update-ytdlp" class="btn btn-secondary btn-sm" title="Atualizar motor de download (yt-dlp)">
-          Atualizar yt-dlp
+        <button type="button" id="btn-theme-toggle" class="btn btn-secondary btn-sm" title="Alternar tema claro/escuro">
+          Claro
         </button>
-        <button type="button" id="btn-shutdown" class="btn btn-danger btn-sm" title="Encerrar o servidor local do app">
+        <button type="button" id="btn-shutdown" class="btn btn-ghost btn-sm" title="Encerrar o servidor local do app">
           Encerrar
         </button>
       </div>
@@ -361,12 +341,33 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.11.2</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.12.0</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
               Atualizar yt-dlp
             </button>
+          </div>
+
+          <div class="version-hero">
+            <div style="flex:1;min-width:200px;">
+              <span class="eyebrow">APARÊNCIA E ZOOM</span>
+              <p class="muted" style="margin:4px 0 0;">Escolha a cor de destaque e o tamanho da interface (Ctrl + / −).</p>
+            </div>
+            <div class="toolbar-group">
+              <div class="zoom-controls" title="Zoom da interface (Ctrl +/- / Ctrl 0)">
+                <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" title="Diminuir zoom">&minus;</button>
+                <button type="button" id="btn-zoom-reset" class="btn btn-ghost btn-sm" title="Resetar zoom">100%</button>
+                <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" title="Aumentar zoom">+</button>
+              </div>
+              <div class="accent-dots" title="Cor de destaque">
+                <button type="button" class="accent-dot" data-accent="#e89c4f" style="background:#e89c4f" aria-label="Âmbar"></button>
+                <button type="button" class="accent-dot" data-accent="#6c63ff" style="background:#6c63ff" aria-label="Violeta"></button>
+                <button type="button" class="accent-dot" data-accent="#22a89a" style="background:#22a89a" aria-label="Verde-água"></button>
+                <button type="button" class="accent-dot" data-accent="#d96b78" style="background:#d96b78" aria-label="Coral"></button>
+                <button type="button" class="accent-dot" data-accent="#6f9c6b" style="background:#6f9c6b" aria-label="Sálvia"></button>
+              </div>
+            </div>
           </div>
 
           <div class="version-grid">
@@ -480,8 +481,17 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.11.2</span>
+                <span class="mode-badge">v2.12.0</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Interface oficial mais clean:</strong> topo minimalista sem badges de FFmpeg, GPU ou botões técnicos extras.</li>
+                <li><strong>Aparência e Zoom na aba Versão:</strong> cores de destaque, zoom, FFmpeg, GPU e atualização do yt-dlp ficam organizados em um só lugar.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.11.2</span>
               </div>
               <ul>
                 <li><strong>Correção definitiva do BS-RoFormer SW:</strong> executa explicitamente <code>audio_separator.utils.cli:main()</code> usando <code>python.exe</code> (com janela oculta) em vez de <code>pythonw.exe -m</code>, que saía instantaneamente com código 0 sem gerar faixas.</li>
