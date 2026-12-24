@@ -161,6 +161,7 @@ def _base_ydl_opts() -> dict:
         "no_warnings": True,
         "noplaylist": True,
         "nocolor": True,
+        "concurrent_fragment_downloads": 4,
     }
     ffmpeg_path = get_ffmpeg_path()
     if ffmpeg_path:

@@ -145,6 +145,8 @@ def _convert_wav_to_mp3(src_wav: Path, dst_mp3: Path, ffmpeg_path: str) -> None:
     cmd = [
         ffmpeg_path,
         "-y",
+        "-threads",
+        "0",
         "-i",
         str(src_wav),
         "-codec:a",

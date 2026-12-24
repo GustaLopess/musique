@@ -853,12 +853,17 @@ function pollJob(jobId) {
   state.jobStartedAt = Date.now();
   clearInterval(state.pollTimer);
 
+  const scheduleNext = (delayMs) => {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = setTimeout(tick, delayMs);
+  };
+
   const tick = async () => {
     try {
       const job = await apiJson(`/api/jobs/${encodeSegment(jobId)}`);
       updateProgressUI(job);
       if (job.status === "done") {
-        clearInterval(state.pollTimer);
+        clearTimeout(state.pollTimer);
         state.activeJobId = null;
         state.jobStartedAt = 0;
         setBusy(false);
@@ -882,13 +887,16 @@ function pollJob(jobId) {
           maybeNotify("Musique — Download pronto!", dlTitle);
         }
       } else if (job.status === "error" || job.status === "cancelled") {
-        clearInterval(state.pollTimer);
+        clearTimeout(state.pollTimer);
         state.activeJobId = null;
         state.jobStartedAt = 0;
         setBusy(false);
+      } else {
+        // Adaptive polling: snappy for downloads, lighter for long AI/CUDA jobs
+        scheduleNext(job.status === "separating" || job.kind === "install_ai" ? 1300 : 700);
       }
     } catch (err) {
-      clearInterval(state.pollTimer);
+      clearTimeout(state.pollTimer);
       state.activeJobId = null;
       state.jobStartedAt = 0;
       setBusy(false);
@@ -897,7 +905,6 @@ function pollJob(jobId) {
   };
 
   tick();
-  state.pollTimer = setInterval(tick, 900);
 }
 
 /* Library */
@@ -976,7 +983,7 @@ function renderDownloads(items) {
     const mediaEl = document.createElement(isMp4 ? "video" : "audio");
     mediaEl.className = isMp4 ? "lib-video" : "lib-audio";
     mediaEl.controls = true;
-    mediaEl.preload = isMp4 ? "metadata" : "none";
+    mediaEl.preload = "none";
     mediaEl.src = `/api/files/download/${encodeSegment(item.filename)}`;
 
     const actions = document.createElement("div");
@@ -1941,15 +1948,19 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", handleKeydown);
+  let resizeTimer = null;
   window.addEventListener("resize", () => {
-    if (!state.mixer.tracks.length) return;
-    const dur = getMasterDuration();
-    const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
-    const ratio = dur > 0 ? cur / dur : 0;
-    for (const t of state.mixer.tracks) {
-      syncWaveformCanvasSize(t);
-      drawWaveform(t, ratio, true);
-    }
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!state.mixer.tracks.length) return;
+      const dur = getMasterDuration();
+      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      const ratio = dur > 0 ? cur / dur : 0;
+      for (const t of state.mixer.tracks) {
+        syncWaveformCanvasSize(t);
+        drawWaveform(t, ratio, true);
+      }
+    }, 120);
   });
 
   // Library folders

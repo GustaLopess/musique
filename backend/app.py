@@ -15,6 +15,7 @@ from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -46,7 +47,18 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.3.2")
+app = FastAPI(title="Musique", version="2.4.0")
+
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
+
+@app.middleware("http")
+async def _static_cache_headers(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/") and response.status_code == 200:
+        response.headers.setdefault("Cache-Control", "public, max-age=3600")
+    return response
 
 app.add_middleware(
     CORSMiddleware,
@@ -587,28 +599,96 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                     check=False,
                 )
 
+            # Try installing uv (~10 MB) first for 5-10x faster parallel CUDA downloads & extraction
+            use_uv = False
             job_manager.update(
                 job.id,
                 status="downloading",
-                progress=12.0,
-                message=f"Baixando e instalando PyTorch ({label}) em {drive_label}...",
+                progress=11.0,
+                message=f"Preparando acelerador de download (uv) para {label}...",
+            )
+            try:
+                uv_prep = subprocess.run(
+                    [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--quiet", "--prefer-binary", "uv"],
+                    capture_output=True,
+                    timeout=45,
+                    check=False,
+                )
+                if uv_prep.returncode == 0:
+                    use_uv = True
+            except Exception:
+                use_uv = False
+
+            job_manager.update(
+                job.id,
+                status="downloading",
+                progress=14.0,
+                message=f"Baixando e instalando PyTorch ({label}) em {drive_label}{' (modo turbo uv)' if use_uv else ''}...",
             )
 
-            torch_cmd = [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "--no-cache-dir",
-                "--progress-bar",
-                "off",
-                *target_args,
-                "torch",
-                "torchaudio",
-                "--index-url",
-                index_url,
-            ]
-            rc, tail = _run_pip_with_progress(torch_cmd, job.id, 12.0, 74.0, f"PyTorch {label}")
+            if use_uv:
+                uv_target = ["--target", str(ai_dir)] if ai_dir is not None else []
+                torch_cmd = [
+                    sys.executable,
+                    "-m",
+                    "uv",
+                    "pip",
+                    "install",
+                    "--no-cache",
+                    "--python",
+                    sys.executable,
+                    *uv_target,
+                    "torch",
+                    "torchaudio",
+                    "--index-url",
+                    index_url,
+                ]
+            else:
+                torch_cmd = [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-cache-dir",
+                    "--no-compile",
+                    "--prefer-binary",
+                    "--default-timeout=120",
+                    "--progress-bar",
+                    "off",
+                    *target_args,
+                    "torch",
+                    "torchaudio",
+                    "--index-url",
+                    index_url,
+                ]
+
+            rc, tail = _run_pip_with_progress(torch_cmd, job.id, 14.0, 74.0, f"PyTorch {label}")
+            # Automatic fallback to pip if uv exited non-zero
+            if rc != 0 and use_uv:
+                job_manager.update(
+                    job.id,
+                    status="downloading",
+                    progress=16.0,
+                    message=f"Alternando para instalador padrão ({label})...",
+                )
+                fallback_cmd = [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-cache-dir",
+                    "--no-compile",
+                    "--prefer-binary",
+                    "--default-timeout=120",
+                    "--progress-bar",
+                    "off",
+                    *target_args,
+                    "torch",
+                    "torchaudio",
+                    "--index-url",
+                    index_url,
+                ]
+                rc, tail = _run_pip_with_progress(fallback_cmd, job.id, 16.0, 74.0, f"PyTorch {label}")
             if rc != 0:
                 raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
 
@@ -618,17 +698,33 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                 progress=75.0,
                 message=f"Instalando Demucs em {drive_label}...",
             )
-            demucs_cmd = [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "--no-cache-dir",
-                "--progress-bar",
-                "off",
-                *(["--target", str(ai_dir)] if ai_dir is not None else []),
-                "demucs>=4.0.1",
-            ]
+            if use_uv:
+                demucs_cmd = [
+                    sys.executable,
+                    "-m",
+                    "uv",
+                    "pip",
+                    "install",
+                    "--no-cache",
+                    "--python",
+                    sys.executable,
+                    *(["--target", str(ai_dir)] if ai_dir is not None else []),
+                    "demucs>=4.0.1",
+                ]
+            else:
+                demucs_cmd = [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-cache-dir",
+                    "--no-compile",
+                    "--prefer-binary",
+                    "--progress-bar",
+                    "off",
+                    *(["--target", str(ai_dir)] if ai_dir is not None else []),
+                    "demucs>=4.0.1",
+                ]
             rc2, tail2 = _run_pip_with_progress(demucs_cmd, job.id, 75.0, 98.0, "Demucs")
             if rc2 != 0:
                 raise RuntimeError(" | ".join(tail2[-8:])[-500:] or f"pip retornou código {rc2}")
@@ -1086,6 +1182,7 @@ def api_rename_download(payload: RenameDownloadRequest) -> dict:
     if dst.exists() and dst.resolve() != src.resolve():
         raise HTTPException(status_code=409, detail="Já existe um arquivo com esse nome.")
     src.rename(dst)
+    _invalidate_library_cache()
     return {"ok": True, "filename": dst.name, "title": dst.stem}
 
 
@@ -1104,6 +1201,7 @@ def api_rename_stems(payload: RenameStemsRequest) -> dict:
         raise HTTPException(status_code=400, detail="Informe um nome válido.")
     meta["source_name"] = new_title
     meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    _invalidate_library_cache()
     return {"ok": True, "source_name": new_title}
 
 
@@ -1448,8 +1546,24 @@ def api_get_job(job_id: str) -> dict:
     return job
 
 
+_LIBRARY_CACHE: tuple[float, dict] | None = None
+_LIBRARY_CACHE_TTL = 2.0
+
+
+def _invalidate_library_cache() -> None:
+    global _LIBRARY_CACHE
+    _LIBRARY_CACHE = None
+
+
 @app.get("/api/library")
 def api_library() -> dict:
+    import time
+
+    global _LIBRARY_CACHE
+    now = time.time()
+    if _LIBRARY_CACHE and (now - _LIBRARY_CACHE[0]) < _LIBRARY_CACHE_TTL:
+        return _LIBRARY_CACHE[1]
+
     dl_dir = get_downloads_dir()
     downloads: list[dict] = []
     if dl_dir.exists():
@@ -1490,7 +1604,9 @@ def api_library() -> dict:
                 continue
     stems.sort(key=lambda x: x.get("created_at", 0), reverse=True)
 
-    return {"downloads": downloads, "stems": stems}
+    result = {"downloads": downloads, "stems": stems}
+    _LIBRARY_CACHE = (now, result)
+    return result
 
 
 @app.get("/api/files/download/{filename}")
@@ -1697,6 +1813,7 @@ def api_delete_download(filename: str) -> dict:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
     path.unlink()
+    _invalidate_library_cache()
     return {"ok": True}
 
 
@@ -1709,4 +1826,5 @@ def api_delete_stems(folder: str) -> dict:
     if not folder_path.is_dir():
         raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
     shutil.rmtree(folder_path)
+    _invalidate_library_cache()
     return {"ok": True}
