@@ -1313,93 +1313,328 @@ textarea {
   border-radius: 16px;
 }
 
-/* Mobile-first responsive & PWA optimizations */
-@media (max-width: 680px) {
+/* Desktop vs Mobile tab labels */
+.tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tab-icon {
+  display: none;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.tab-label-mobile {
+  display: none;
+}
+
+/* Native-feeling Mobile App Layout */
+@media (max-width: 768px) {
+  html,
   body {
-    padding: 12px 10px calc(84px + env(safe-area-inset-bottom));
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .panel {
-    padding: 14px;
-    border-radius: 14px;
+  body {
+    padding: 0 0 calc(82px + env(safe-area-inset-bottom));
+    background: var(--bg);
+  }
+
+  .app-shell {
+    gap: 12px;
+    padding: 0 12px;
+  }
+
+  /* Compact native mobile app header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 900;
+    margin: 0 -12px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: rgba(11, 13, 18, 0.86);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  [data-theme="light"] .topbar {
+    background: rgba(241, 244, 250, 0.9);
+  }
+
+  .brand {
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .brand-logo img {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
   }
 
   .brand h1 {
-    font-size: 1.15rem;
-  }
-
-  .subtitle {
-    font-size: 0.78rem;
-  }
-
-  .status-badges {
-    width: 100%;
-    gap: 6px;
-  }
-
-  /* Bottom navigation bar on phones */
-  .tabs {
-    position: fixed;
-    left: 10px;
-    right: 10px;
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    margin-bottom: 0;
-    z-index: 950;
-    display: flex;
-    justify-content: space-between;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-    padding: 6px;
-  }
-
-  .tab {
-    flex: 1;
-    padding: 10px 6px;
-    font-size: 0.8rem;
-    text-align: center;
+    font-size: 1.08rem;
     white-space: nowrap;
   }
 
+  .subtitle {
+    display: none;
+  }
+
+  /* Hide desktop-only toolbar clutter on phone header */
+  .status-badges {
+    width: auto;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .zoom-controls,
+  .accent-dots,
+  #gpu-badge,
+  #ffmpeg-badge,
+  #btn-update-ytdlp,
+  #btn-shutdown {
+    display: none !important;
+  }
+
+  #btn-theme-toggle {
+    padding: 7px 12px;
+    min-height: 34px;
+    font-size: 0.78rem;
+    border-radius: 999px;
+  }
+
+  #btn-update-badge {
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  /* Clean mobile card containers */
+  .panel {
+    padding: 16px 14px;
+    border-radius: 18px;
+    box-shadow: none;
+  }
+
+  .library-card-box {
+    padding: 14px 12px;
+    border-radius: 16px;
+  }
+
+  /* Native app bottom tab bar (Spotify / YouTube Music style) */
+  .tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    z-index: 950;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    border-radius: 18px 18px 0 0;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(19, 23, 34, 0.94);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: none;
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.35);
+  }
+
+  [data-theme="light"] .tabs {
+    background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.08);
+  }
+
+  .tab {
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 4px;
+    border-radius: 12px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    min-height: 52px;
+  }
+
+  .tab.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: none;
+  }
+
+  .tab-icon {
+    display: block;
+  }
+
+  .tab-label-desktop {
+    display: none;
+  }
+
+  .tab-label-mobile {
+    display: block;
+  }
+
+  /* Mobile-friendly forms & buttons */
   .options-grid-2,
   .options-grid-3,
-  .library-grid {
+  .library-grid,
+  .version-grid {
     grid-template-columns: 1fr;
+    gap: 10px;
   }
 
   .url-row {
     flex-direction: column;
+    gap: 8px;
   }
 
   .url-btn-stack {
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
     width: 100%;
-  }
-
-  .url-btn-stack .btn {
-    flex: 1;
   }
 
   .btn,
   select,
   input[type="text"],
   textarea {
-    min-height: 42px;
+    min-height: 44px;
+    font-size: 16px; /* prevents iOS Safari auto-zoom on focus */
   }
 
   .btn-sm {
     min-height: 36px;
+    font-size: 0.8rem;
   }
 
+  .action-row .btn-lg {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 14px;
+    font-size: 1rem;
+  }
+
+  .library-filter-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .library-filter-row .compact-select {
+    width: 100%;
+  }
+
+  .filter-pills {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .filter-pill {
+    text-align: center;
+    padding: 8px;
+  }
+
+  .lib-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .lib-actions select {
+    flex: 1 1 100%;
+    min-height: 40px;
+    font-size: 0.88rem;
+  }
+
+  .lib-actions .btn {
+    flex: 1;
+    min-height: 38px;
+  }
+
+  .video-preview {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .video-preview img {
+    width: 100%;
+    max-height: 190px;
+  }
+
+  /* Mobile mixer layout */
   .mixer-header,
-  .transport,
   .mixer-fx-bar {
     flex-direction: column;
     align-items: stretch;
   }
 
   .mixer-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .mixer-actions .compact-select,
+  .mixer-actions #btn-mixer-export {
+    grid-column: span 2;
+  }
+
+  .transport {
     flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .transport #seek-bar {
+    order: 3;
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .stem-strip {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  .stem-strip input[type="range"] {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .stem-strip .stem-wave {
+    grid-column: 1 / -1;
+  }
+
+  .presets-bar,
+  .ai-install-actions,
+  .version-hero,
+  .ai-dir-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ai-install-actions .btn,
+  .btn-row-wrap .btn {
+    flex: 1;
   }
 
   .shortcut-hint {
@@ -1407,9 +1642,9 @@ textarea {
   }
 
   .toast-stack {
-    bottom: calc(76px + env(safe-area-inset-bottom));
-    right: 10px;
-    left: 10px;
+    bottom: calc(80px + env(safe-area-inset-bottom));
+    right: 12px;
+    left: 12px;
     width: auto;
     max-width: none;
   }
