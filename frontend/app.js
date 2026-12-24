@@ -213,62 +213,83 @@ function setBusy(busy) {
 
 function syncAiButtons() {
   const ai = state.aiStatus || {};
+  const gpu = state.gpuInfo || {};
   const busy = Boolean(state.activeJobId);
-  const cpuPill = $("ai-check-cpu");
-  const cudaPill = $("ai-check-cuda");
+  const cpuBox = $("ai-check-cpu");
+  const cudaBox = $("ai-check-cuda");
+  const rofBox = $("ai-check-roformer");
+  const descCpu = $("ai-desc-cpu");
+  const descCuda = $("ai-desc-cuda");
+  const descRof = $("ai-desc-roformer");
   const btnCpu = $("btn-install-ai-cpu");
   const btnCuda = $("btn-install-ai-cuda");
+  const btnRof = $("btn-install-roformer");
 
   const hasCpu = Boolean(ai.installed && ai.engine_type === "cpu");
   const hasCuda = Boolean(ai.installed && ai.engine_type === "cuda");
+  const hasRof = Boolean(ai.has_roformer);
+  const gpuAvail = Boolean(gpu.available || ai.gpu_available);
+  const gpuName = gpu.name || ai.gpu_name || "NVIDIA";
 
-  if (cpuPill) {
-    cpuPill.classList.toggle("checked", hasCpu || hasCuda);
-    cpuPill.textContent = hasCpu ? "✓ CPU Instalado" : hasCuda ? "✓ CPU (coberto por GPU)" : "○ CPU não instalado";
+  if (cpuBox) {
+    cpuBox.classList.toggle("checked", hasCpu || hasCuda);
+    cpuBox.textContent = (hasCpu || hasCuda) ? "✓" : "";
   }
-  if (cudaPill) {
-    cudaPill.classList.toggle("checked", hasCuda);
-    cudaPill.textContent = hasCuda ? `✓ GPU CUDA${ai.cuda_build ? ` (${ai.cuda_build})` : ""}` : "○ GPU (CUDA) não instalado";
+  if (descCpu) {
+    descCpu.textContent = hasCuda
+      ? "Coberto pelo motor GPU (CUDA) já ativo."
+      : hasCpu
+        ? "Instalado e pronto para uso."
+        : "Funciona em qualquer PC sem placa de vídeo dedicada.";
   }
+
+  if (cudaBox) {
+    cudaBox.classList.toggle("checked", hasCuda);
+    cudaBox.textContent = hasCuda ? "✓" : "";
+  }
+  if (descCuda) {
+    if (hasCuda) {
+      descCuda.textContent = `Ativo na sua ${gpuName}${ai.cuda_build ? ` (${ai.cuda_build})` : ""}.`;
+    } else if (gpuAvail) {
+      const freeHint = typeof ai.ai_free_gb === "number" && ai.ai_free_gb < 7 ? ` Espaço livre baixo (${ai.ai_free_gb} GB) — use Trocar Disco.` : "";
+      descCuda.textContent = `${gpuName} detectada! Falta instalar o pacote PyTorch CUDA.${freeHint}`;
+    } else {
+      descCuda.textContent = "Nenhuma placa NVIDIA detectada neste PC.";
+    }
+  }
+
+  if (rofBox) {
+    rofBox.classList.toggle("checked", hasRof);
+    rofBox.textContent = hasRof ? "✓" : "";
+  }
+  if (descRof) {
+    descRof.textContent = hasRof
+      ? "Instalado — separação máxima em 6 faixas."
+      : "Qualidade máxima de separação (opcional).";
+  }
+
   if (btnCpu) {
     if (hasCpu || hasCuda) {
       btnCpu.disabled = true;
-      btnCpu.textContent = "✓ Motor CPU já instalado";
+      btnCpu.textContent = "Instalado";
     } else {
       btnCpu.disabled = busy;
-      btnCpu.textContent = "Instalar Motor CPU leve (~600 MB)";
+      btnCpu.textContent = "Instalar CPU";
     }
   }
   if (btnCuda) {
-    if (hasCuda) {
-      btnCuda.disabled = busy;
-      btnCuda.textContent = "✓ GPU instalada (Reinstalar compatível)";
-    } else {
-      btnCuda.disabled = busy;
-      btnCuda.textContent = hasCpu
-        ? "Trocar para GPU NVIDIA (CUDA compatível)"
-        : "Instalar Motor GPU NVIDIA (CUDA compatível)";
-    }
+    btnCuda.disabled = busy;
+    if (hasCuda) btnCuda.textContent = "Reinstalar GPU";
+    else btnCuda.textContent = hasCpu ? "Ativar GPU (CUDA)" : "Instalar GPU";
   }
   const btnUninstall = $("btn-uninstall-ai");
   if (btnUninstall) {
     btnUninstall.classList.toggle("hidden", !ai.installed);
     btnUninstall.disabled = busy;
   }
-  const rofPill = $("ai-check-roformer");
-  const btnRof = $("btn-install-roformer");
-  const hasRof = Boolean(ai.has_roformer);
-  if (rofPill) {
-    rofPill.classList.toggle("checked", hasRof);
-    rofPill.textContent = hasRof ? "✓ Estúdio (RoFormer)" : "○ Estúdio (RoFormer)";
-  }
   if (btnRof) {
     btnRof.disabled = busy;
-    if (hasRof) {
-      btnRof.textContent = "✓ BS-RoFormer instalado (Reinstalar)";
-    } else {
-      btnRof.textContent = "Instalar BS-RoFormer (Estúdio)";
-    }
+    btnRof.textContent = hasRof ? "Reinstalar" : "Instalar";
   }
 }
 
@@ -961,6 +982,7 @@ async function apiJson(url, options = {}) {
 async function loadHealth() {
   try {
     const data = await apiJson("/api/health");
+    state.gpuInfo = data.gpu || null;
     const gpuBadge = $("gpu-badge");
     if (gpuBadge) {
       if (data.gpu && data.gpu.available) {

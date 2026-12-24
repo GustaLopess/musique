@@ -58,15 +58,54 @@ def _ensure_stdio() -> None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
+def _shutdown_stale_instance(port: int = 8765) -> None:
+    """Ask any stale local Musique server on preferred port to exit before binding."""
+    import urllib.request
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.25)
+        if probe.connect_ex(("127.0.0.1", port)) != 0:
+            return
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/shutdown", method="POST")
+        with urllib.request.urlopen(req, timeout=0.8):
+            pass
+    except Exception:
+        return
+    deadline = time.time() + 1.4
+    while time.time() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.2)
+            if probe.connect_ex(("127.0.0.1", port)) != 0:
+                return
+        time.sleep(0.1)
+
+
 def _find_free_port(host: str, preferred: int) -> int:
+    """Find a genuinely free port without SO_REUSEADDR (prevents Windows zombie-port hijacking)."""
+    excl = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
     for port in range(preferred, preferred + 20):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                sock.bind((host, port))
-                return port
-            except OSError:
+        # 1. If anything is actively accepting connections on loopback, skip it!
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.15)
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
                 continue
+        # 2. Verify exclusive bind on BOTH 127.0.0.1 and target host (no SO_REUSEADDR on Windows!)
+        ok = True
+        for bind_host in dict.fromkeys(("127.0.0.1", host)):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                if sys.platform == "win32" and excl is not None:
+                    try:
+                        sock.setsockopt(socket.SOL_SOCKET, excl, 1)
+                    except OSError:
+                        pass
+                try:
+                    sock.bind((bind_host, port))
+                except OSError:
+                    ok = False
+                    break
+        if ok:
+            return port
     return preferred
 
 
@@ -125,6 +164,7 @@ def main() -> None:
     local_only = "--local-only" in sys.argv
     host = "127.0.0.1" if local_only else "0.0.0.0"
     display_host = "127.0.0.1"
+    _shutdown_stale_instance(8765)
     port = _find_free_port(host, 8765)
     os.environ["MUSIQUE_PORT"] = str(port)
     url = f"http://{display_host}:{port}"

@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.4.1")
+app = FastAPI(title="Musique", version="4.4.2")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -535,36 +535,59 @@ class RenameStemsRequest(BaseModel):
     new_title: str
 
 
-def _parse_torch_version_file(torch_dir: Path) -> tuple[str | None, str | None]:
-    """Read torch/version.py directly without importing torch (instant & zero RAM)."""
-    ver_file = torch_dir / "version.py"
-    if not ver_file.is_file():
-        return None, None
+def _torch_has_cuda_libs(torch_dir: Path) -> bool:
+    """Detect real CUDA runtime libraries inside torch/lib even if version.py omits cuda."""
+    lib_dir = torch_dir / "lib"
+    if not lib_dir.is_dir():
+        return False
+    for name in ("torch_cuda.dll", "c10_cuda.dll", "libtorch_cuda.so"):
+        if (lib_dir / name).is_file():
+            return True
     try:
-        text = ver_file.read_text(encoding="utf-8", errors="ignore")
-        import re
-
-        v_match = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]", text)
-        c_match = re.search(r"cuda(?:\s*:\s*[^=]+)?\s*=\s*['\"]([^'\"]+)['\"]", text)
-        version = v_match.group(1) if v_match else None
-        cuda_ver = c_match.group(1) if c_match else None
-        if version and "+cu" in version and not cuda_ver:
-            cuda_ver = version.split("+cu", 1)[1]
-        if cuda_ver and cuda_ver.lower() == "none":
-            cuda_ver = None
-        return version, cuda_ver
+        if any(lib_dir.glob("cudart64_*.dll")):
+            return True
     except Exception:
-        return None, None
+        pass
+    return False
+
+
+def _parse_torch_version_file(torch_dir: Path) -> tuple[str | None, str | None]:
+    """Read torch/version.py and inspect torch/lib for CUDA DLLs (instant & zero RAM)."""
+    ver_file = torch_dir / "version.py"
+    version: str | None = None
+    cuda_ver: str | None = None
+    if ver_file.is_file():
+        try:
+            text = ver_file.read_text(encoding="utf-8", errors="ignore")
+            import re
+
+            v_match = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]", text)
+            c_match = re.search(r"cuda(?:\s*:\s*[^=]+)?\s*=\s*['\"]([^'\"]+)['\"]", text)
+            version = v_match.group(1) if v_match else None
+            cuda_ver = c_match.group(1) if c_match else None
+            if version and "+cu" in version and not cuda_ver:
+                cuda_ver = version.split("+cu", 1)[1]
+            if cuda_ver and cuda_ver.lower() == "none":
+                cuda_ver = None
+        except Exception:
+            pass
+    if not cuda_ver and _torch_has_cuda_libs(torch_dir):
+        cuda_ver = "CUDA"
+    return version, cuda_ver
 
 
 def _ai_status() -> dict:
-    """Fast check if torch (CPU or CUDA) + demucs are installed in site-packages or ai_dir."""
+    """Fast check if torch (CPU or CUDA) + demucs are installed in site-packages, ai_dir, or fallback D: dirs."""
     import importlib.util
 
     search_roots: list[Path] = []
     ai_dir = get_ai_dir()
     if ai_dir is not None:
         search_roots.append(ai_dir)
+    else:
+        for fallback in (Path(r"D:\MusiqueAI"), Path(r"D:\video-mp3-env\.venv\Lib\site-packages")):
+            if fallback.is_dir():
+                search_roots.append(fallback)
 
     # Default python site-packages
     torch_spec = importlib.util.find_spec("torch")
@@ -578,24 +601,35 @@ def _ai_status() -> dict:
     cuda_build: str | None = None
     location = "default"
 
-    # Prefer custom ai_dir if torch is installed there
-    for root in search_roots:
-        if (root / "torch" / "__init__.py").is_file():
-            has_torch = True
-            location = str(root)
-            torch_version, cuda_build = _parse_torch_version_file(root / "torch")
-        if (root / "demucs" / "__init__.py").is_file():
-            has_demucs = True
-        if (root / "audio_separator" / "__init__.py").is_file():
-            has_roformer = True
-
-    if torch_version is None and torch_spec and torch_spec.origin:
+    if torch_spec and torch_spec.origin:
         torch_version, cuda_build = _parse_torch_version_file(Path(torch_spec.origin).parent)
+
+    # Prefer custom ai_dir (or auto-discovered D: CUDA install) when present
+    for root in search_roots:
+        r_torch = (root / "torch" / "__init__.py").is_file()
+        r_demucs = (root / "demucs" / "__init__.py").is_file()
+        r_rof = (root / "audio_separator" / "__init__.py").is_file()
+        if r_torch:
+            r_ver, r_cuda = _parse_torch_version_file(root / "torch")
+            # Override default CPU if fallback root actually has CUDA, or if ai_dir was explicitly set
+            if ai_dir is not None or (not has_torch) or (r_cuda and not cuda_build):
+                has_torch = True
+                torch_version = r_ver
+                cuda_build = r_cuda
+                location = str(root)
+                if r_demucs:
+                    has_demucs = True
+        if ai_dir is not None or not has_demucs:
+            if r_demucs:
+                has_demucs = True
+        if r_rof:
+            has_roformer = True
 
     engine_type = "none"
     if has_torch and has_demucs:
         engine_type = "cuda" if cuda_build else "cpu"
 
+    gpu_info = detect_gpu()
     install_target = ai_dir if ai_dir is not None else Path(get_python_executable()).parent
     return {
         "installed": has_torch and has_demucs,
@@ -607,6 +641,8 @@ def _ai_status() -> dict:
         "engine_type": engine_type,  # "cuda" | "cpu" | "none"
         "has_cpu": engine_type == "cpu",
         "has_cuda": engine_type == "cuda",
+        "gpu_available": bool(gpu_info.get("available")),
+        "gpu_name": gpu_info.get("name"),
         "location": location,
         "ai_dir": str(ai_dir) if ai_dir else "",
         "ai_free_gb": get_drive_free_gb(install_target),

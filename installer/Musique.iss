@@ -1,6 +1,6 @@
 ; Script do Inno Setup 6 para gerar o instalador Musique-Setup.exe
 #define MyAppName "Musique"
-#define MyAppVersion "4.4.1"
+#define MyAppVersion "4.4.2"
 #define MyAppPublisher "Musique"
 #define MyAppLauncher "Musique.exe"
 
@@ -13,8 +13,8 @@ AppPublisher={#MyAppPublisher}
 VersionInfoCompany=Musique
 VersionInfoDescription=Instalador do Musique
 VersionInfoProductName=Musique
-VersionInfoProductVersion=4.4.1.0
-VersionInfoVersion=4.4.1.0
+VersionInfoProductVersion=4.4.2.0
+VersionInfoVersion=4.4.2.0
 DefaultDirName={localappdata}\Musique
 DefaultGroupName=Musique
 DisableProgramGroupPage=yes
@@ -342,7 +342,8 @@ begin
   Cmd := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "' +
          'foreach ($p in 8765,8766) { try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:$p/api/shutdown -TimeoutSec 1 | Out-Null } catch {} }; ' +
          'Start-Sleep -Milliseconds 350; ' +
-         'Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''Musique.exe'' -or $_.CommandLine -match ''(Musique|StudioMP3|video-mp3).*run\.py'' } | ' +
+         'Get-NetTCPConnection -LocalPort 8765,8766 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }; ' +
+         'Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''Musique.exe'' -or $_.CommandLine -match ''(Musique|StudioMP3|Studio MP3|video-mp3).*run\.py'' } | ' +
          'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }' +
          '"';
   Exec(PsExe, Cmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
