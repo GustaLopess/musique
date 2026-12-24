@@ -23,6 +23,7 @@ from starlette.background import BackgroundTask
 
 from .config import (
     ALLOWED_AUDIO_EXTENSIONS,
+    BASE_DIR,
     DEFAULT_UPDATE_SOURCE,
     DOWNLOADS_DIR,
     FRONTEND_DIR,
@@ -50,7 +51,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="3.1.1")
+app = FastAPI(title="Musique", version="3.2.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -156,6 +157,7 @@ class CommunityShareStemsRequest(BaseModel):
     folder: str
     shared_by: str = "Anônimo"
     title: str = ""
+    daw_state: dict | None = None
 
 
 class OpenFolderRequest(BaseModel):
@@ -1151,11 +1153,18 @@ def _fetch_latest_release(source: str) -> dict:
         latest_ver = str(data.get("tag_name") or "").lstrip("vV")
         notes = str(data.get("body") or "").strip()
         download_url = ""
+        # Prefer lightweight in-app update ZIP (no installer popup) over .exe setup
         for asset in data.get("assets") or []:
             name = str(asset.get("name") or "").lower()
-            if name.endswith(".exe"):
+            if name.endswith(".zip") and "musique-update" in name:
                 download_url = str(asset.get("browser_download_url") or "")
                 break
+        if not download_url:
+            for asset in data.get("assets") or []:
+                name = str(asset.get("name") or "").lower()
+                if name.endswith(".exe"):
+                    download_url = str(asset.get("browser_download_url") or "")
+                    break
         if not download_url:
             download_url = str(data.get("html_url") or "")
     else:
@@ -1194,6 +1203,38 @@ def _is_official_update_url(url: str) -> bool:
     return any(u.startswith(prefix) for prefix in allowed_prefixes)
 
 
+_UPDATE_ALLOWED_TOP = frozenset(
+    {
+        "backend",
+        "frontend",
+        "installer",
+        "run.py",
+        "iniciar.bat",
+        "iniciar_silencioso.vbs",
+        "requirements.txt",
+        "requirements-ai.txt",
+        "readme.md",
+    }
+)
+
+
+def _spawn_app_restart() -> None:
+    """Launch a hidden delayed helper that restarts run.py right after this process exits."""
+    exe = Path(sys.executable)
+    py_exe = exe
+    if sys.platform == "win32" and exe.name.lower() == "python.exe":
+        cand = exe.with_name("pythonw.exe")
+        if cand.is_file():
+            py_exe = cand
+    run_py = BASE_DIR / "run.py"
+    helper_code = (
+        "import time, subprocess; "
+        "time.sleep(0.75); "
+        f"subprocess.Popen([{str(py_exe)!r}, {str(run_py)!r}], cwd={str(BASE_DIR)!r})"
+    )
+    subprocess.Popen([str(py_exe), "-c", helper_code], cwd=str(BASE_DIR))
+
+
 @app.post("/api/updates/install")
 def api_updates_install(payload: UpdateInstallRequest) -> dict:
     url = (payload.download_url or "").strip()
@@ -1203,16 +1244,22 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
             detail=f"Atualizações permitidas apenas a partir do repositório oficial {DEFAULT_UPDATE_SOURCE}.",
         )
 
+    is_zip = url.lower().split("?")[0].endswith(".zip")
     job = job_manager.create_job("update_app")
 
     def _worker() -> None:
         import time
         import urllib.request
 
-        dest = TEMP_DIR / "Musique-Setup-Update.exe"
+        dest = TEMP_DIR / ("musique-update.zip" if is_zip else "Musique-Setup-Update.exe")
         try:
-            job_manager.update(job.id, status="downloading", progress=3.0, message="Baixando atualização na nuvem...")
-            req = urllib.request.Request(url, headers={"User-Agent": "Musique-Updater/2.0"})
+            job_manager.update(
+                job.id,
+                status="downloading",
+                progress=3.0,
+                message="Baixando atualização dentro do app..." if is_zip else "Baixando atualização na nuvem...",
+            )
+            req = urllib.request.Request(url, headers={"User-Agent": "Musique-Updater/3.2"})
             with urllib.request.urlopen(req, timeout=60) as resp:
                 total = int(resp.headers.get("Content-Length") or 0)
                 downloaded = 0
@@ -1224,7 +1271,8 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                         out_f.write(chunk)
                         downloaded += len(chunk)
                         if total > 0:
-                            pct = min(98.0, (downloaded / total) * 95.0 + 3.0)
+                            cap = 60.0 if is_zip else 95.0
+                            pct = min(98.0, (downloaded / total) * cap + 3.0)
                             job_manager.update(
                                 job.id,
                                 status="downloading",
@@ -1232,23 +1280,64 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                                 message=f"Baixando atualização... {int(pct)}%",
                             )
 
-            if not dest.is_file() or dest.stat().st_size < 100_000:
-                raise RuntimeError("O instalador baixado parece incompleto ou inválido.")
+            if is_zip:
+                if not dest.is_file() or dest.stat().st_size < 10_000 or not zipfile.is_zipfile(dest):
+                    raise RuntimeError("O pacote de atualização baixado está inválido ou incompleto.")
 
-            job_manager.update(job.id, status="done", progress=100.0, message="Iniciando instalador da atualização...")
-            subprocess.Popen([str(dest), "/SILENT"])
+                job_manager.update(job.id, status="downloading", progress=68.0, message="Aplicando atualização dentro do app...")
+                with zipfile.ZipFile(dest, "r") as zf:
+                    members = [m for m in zf.infolist() if not m.is_dir()]
+                    total_m = max(1, len(members))
+                    for idx, member in enumerate(members, start=1):
+                        rel = member.filename.replace("\\", "/").lstrip("/")
+                        parts = Path(rel).parts
+                        if not parts or ".." in parts or ":" in parts[0]:
+                            continue
+                        if parts[0].lower() not in _UPDATE_ALLOWED_TOP:
+                            continue
+                        target = (BASE_DIR / Path(*parts)).resolve()
+                        if not str(target).startswith(str(BASE_DIR.resolve())):
+                            continue
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with zf.open(member) as src_f, target.open("wb") as dst_f:
+                            shutil.copyfileobj(src_f, dst_f)
+                        if idx % 5 == 0 or idx == total_m:
+                            pct = 68.0 + (idx / total_m) * 28.0
+                            job_manager.update(job.id, status="downloading", progress=round(pct, 1), message="Aplicando arquivos atualizados...")
 
-            def _exit_soon() -> None:
-                time.sleep(0.8)
-                os._exit(0)
+                dest.unlink(missing_ok=True)
+                job_manager.update(
+                    job.id,
+                    status="done",
+                    progress=100.0,
+                    message="Atualizado! Reiniciando o Musique...",
+                    result={"in_app_restart": True},
+                )
+                _spawn_app_restart()
 
-            threading.Thread(target=_exit_soon, daemon=True).start()
+                def _exit_soon() -> None:
+                    time.sleep(0.35)
+                    os._exit(0)
+
+                threading.Thread(target=_exit_soon, daemon=True).start()
+            else:
+                if not dest.is_file() or dest.stat().st_size < 100_000:
+                    raise RuntimeError("O instalador baixado parece incompleto ou inválido.")
+
+                job_manager.update(job.id, status="done", progress=100.0, message="Iniciando atualização silenciosa...")
+                subprocess.Popen([str(dest), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+
+                def _exit_soon_exe() -> None:
+                    time.sleep(0.8)
+                    os._exit(0)
+
+                threading.Thread(target=_exit_soon_exe, daemon=True).start()
         except Exception as exc:
             dest.unlink(missing_ok=True)
             job_manager.update(
                 job.id,
                 status="error",
-                message="Falha ao baixar atualização.",
+                message="Falha ao atualizar o aplicativo.",
                 error=str(exc),
             )
 
@@ -2270,6 +2359,7 @@ def api_file_stem_zip(folder: str) -> FileResponse:
 
 # ==================== SERVIDOR COMPARTILHADO (SUPABASE) ====================
 _COMMUNITY_MAX_BYTES = 52428800  # 50 MB limit (Supabase Free Storage)
+_COMMUNITY_QUOTA_BYTES = 1024 * 1024 * 1024  # 1 GB (1.024 MB) free Storage quota
 _COMMUNITY_BUCKET = "musique-shared"
 
 
@@ -2336,7 +2426,33 @@ def api_community_tracks(q: str = "", kind: str = "") -> dict:
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             tracks = json.loads(resp.read().decode("utf-8"))
-        return {"tracks": tracks if isinstance(tracks, list) else []}
+        tracks_list = tracks if isinstance(tracks, list) else []
+
+        # Calculate total storage used across all shared tracks
+        if not clean_q and kind not in {"mp3", "stems_zip"} and len(tracks_list) < 60:
+            used_bytes = sum(int(t.get("size_bytes") or 0) for t in tracks_list)
+        else:
+            used_bytes = sum(int(t.get("size_bytes") or 0) for t in tracks_list)
+            try:
+                q_req = urllib.request.Request(
+                    f"{SUPABASE_URL}/rest/v1/shared_tracks?select=size_bytes&limit=1000",
+                    headers=_supabase_headers(),
+                )
+                with urllib.request.urlopen(q_req, timeout=10) as q_resp:
+                    all_rows = json.loads(q_resp.read().decode("utf-8"))
+                if isinstance(all_rows, list):
+                    used_bytes = sum(int(r.get("size_bytes") or 0) for r in all_rows)
+            except Exception:
+                pass
+
+        return {
+            "tracks": tracks_list,
+            "storage": {
+                "used_bytes": used_bytes,
+                "quota_bytes": _COMMUNITY_QUOTA_BYTES,
+                "free_bytes": max(0, _COMMUNITY_QUOTA_BYTES - used_bytes),
+            },
+        }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Erro ao conectar ao servidor compartilhado: {exc}") from exc
 
@@ -2383,8 +2499,51 @@ def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict
         raise HTTPException(status_code=502, detail=f"Falha ao enviar para o servidor compartilhado: {exc}") from exc
 
 
+def _compress_stem_for_cloud(src: Path, dst: Path, bitrate: str, ffmpeg_path: str | None) -> Path:
+    """Compress a stem to lightweight MP3 (128k or 96k) for community ZIP sharing, with safe copy fallback."""
+    if not ffmpeg_path:
+        target = dst.with_suffix(src.suffix.lower())
+        shutil.copy2(str(src), str(target))
+        return target
+    mp3_dst = dst.with_suffix(".mp3")
+    cmd = [
+        ffmpeg_path, "-y", "-threads", "0", "-i", str(src),
+        "-codec:a", "libmp3lame", "-b:a", bitrate, "-ac", "2", "-ar", "44100",
+        str(mp3_dst),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode == 0 and mp3_dst.is_file() and mp3_dst.stat().st_size > 0:
+        return mp3_dst
+    target = dst.with_suffix(src.suffix.lower())
+    shutil.copy2(str(src), str(target))
+    return target
+
+
+def _normalize_daw_state_for_pack(daw_state: dict | None, filename_map: dict[str, str]) -> dict | None:
+    if not isinstance(daw_state, dict):
+        return None
+    cleaned = dict(daw_state)
+    tracks = daw_state.get("tracks")
+    if isinstance(tracks, list):
+        norm_tracks = []
+        for t in tracks:
+            if not isinstance(t, dict):
+                continue
+            nt = dict(t)
+            orig_fn = str(t.get("filename") or "")
+            if orig_fn in filename_map:
+                nt["filename"] = filename_map[orig_fn]
+            elif orig_fn:
+                nt["filename"] = Path(orig_fn).with_suffix(".mp3").name
+            norm_tracks.append(nt)
+        cleaned["tracks"] = norm_tracks
+    return cleaned
+
+
 @app.post("/api/community/share-stems")
 def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
+    from concurrent.futures import ThreadPoolExecutor
+
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
     except ValueError as exc:
@@ -2392,36 +2551,93 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
     if not folder_path.is_dir():
         raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
 
-    files_to_zip = [
+    audio_files = [
         p for p in sorted(folder_path.iterdir())
-        if p.is_file() and (p.suffix.lower() in {".mp3", ".wav"} or p.name in {"meta.json", ".key.json", ".bpm.json"})
+        if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
     ]
-    if not any(p.suffix.lower() in {".mp3", ".wav"} for p in files_to_zip):
+    if not audio_files:
         raise HTTPException(status_code=404, detail="Nenhuma faixa encontrada nessa pasta.")
 
+    meta: dict = {}
+    meta_path = folder_path / "meta.json"
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+
+    ffmpeg_path = get_ffmpeg_path()
+    pack_dir = TEMP_DIR / f"pack_{uuid.uuid4().hex[:8]}"
     tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
     tmp_zip_path = Path(tmp_zip.name)
     tmp_zip.close()
+
+    def _build_pack(bitrate: str) -> tuple[int, dict[str, str], dict]:
+        if pack_dir.exists():
+            shutil.rmtree(pack_dir, ignore_errors=True)
+        pack_dir.mkdir(parents=True, exist_ok=True)
+        fn_map: dict[str, str] = {}
+
+        def _do_one(src: Path) -> tuple[str, Path]:
+            out = _compress_stem_for_cloud(src, pack_dir / src.stem, bitrate, ffmpeg_path)
+            return src.name, out
+
+        with ThreadPoolExecutor(max_workers=min(4, max(1, len(audio_files)))) as pool:
+            packed_list = list(pool.map(_do_one, audio_files))
+
+        meta_out = dict(meta)
+        orig_stems_by_fn = {str(s.get("filename") or ""): s for s in (meta.get("stems") or []) if isinstance(s, dict)}
+        new_stems_meta = []
+        for orig_name, packed_path in packed_list:
+            fn_map[orig_name] = packed_path.name
+            prev_s = orig_stems_by_fn.get(orig_name, {})
+            new_stems_meta.append({
+                "key": prev_s.get("key") or packed_path.stem.lower(),
+                "label": prev_s.get("label") or packed_path.stem.capitalize(),
+                "filename": packed_path.name,
+                "size_bytes": packed_path.stat().st_size,
+            })
+        meta_out["format"] = "mp3" if all(p.suffix.lower() == ".mp3" for _, p in packed_list) else str(meta.get("format") or "mp3")
+        meta_out["stems"] = new_stems_meta
+
+        daw_state_norm = _normalize_daw_state_for_pack(payload.daw_state, fn_map)
+        if daw_state_norm is not None:
+            meta_out["daw_state"] = daw_state_norm
+            (pack_dir / "daw_state.json").write_text(json.dumps(daw_state_norm, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        (pack_dir / "meta.json").write_text(json.dumps(meta_out, ensure_ascii=False, indent=2), encoding="utf-8")
+        for extra_name in (".key.json", ".bpm.json"):
+            extra_f = folder_path / extra_name
+            if extra_f.is_file():
+                shutil.copy2(str(extra_f), str(pack_dir / extra_name))
+
+        with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for f in sorted(pack_dir.iterdir()):
+                if f.is_file():
+                    zf.write(f, arcname=f.name)
+        return tmp_zip_path.stat().st_size, fn_map, meta_out
+
     try:
-        with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_STORED) as zf:
-            for f in files_to_zip:
-                zf.write(f, arcname=f.name)
-        size = tmp_zip_path.stat().st_size
+        # Compress to lightweight MP3 128k first; if still > 50 MB (very long track), retry at 96k
+        size, _, meta_out = _build_pack("128k")
+        if size > _COMMUNITY_MAX_BYTES and ffmpeg_path:
+            size, _, meta_out = _build_pack("96k")
+
         if size <= 0 or size > _COMMUNITY_MAX_BYTES:
             raise HTTPException(
                 status_code=400,
-                detail=f"O pacote de faixas tem {size / (1024*1024):.1f} MB (limite do servidor grátis: 50 MB). Dica: separe em MP3 para ficar menor!",
+                detail=f"Mesmo comprimido em ZIP + MP3, o pacote ficou com {size / (1024*1024):.1f} MB (limite: 50 MB).",
             )
 
-        meta: dict = {}
-        meta_path = folder_path / "meta.json"
-        if meta_path.is_file():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                meta = {}
-        key_data = api_file_stem_key(payload.folder, force=False)
-        key_label = key_data["key"]["label"] if key_data.get("key") else ""
+        # Prefer author's manual key from DAW state if available
+        key_label = ""
+        daw_key = (meta_out.get("daw_state") or {}).get("key_info") if isinstance(meta_out.get("daw_state"), dict) else None
+        if isinstance(daw_key, dict) and daw_key.get("label"):
+            key_label = str(daw_key["label"])
+        else:
+            key_data = api_file_stem_key(payload.folder, force=False)
+            key_label = key_data["key"]["label"] if key_data.get("key") else ""
+
         bpm_val = None
         bpm_file = folder_path / ".bpm.json"
         if bpm_file.is_file():
@@ -2446,13 +2662,14 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
             "public_url": public_url,
             "size_bytes": size,
         })
-        return {"ok": True, "track": row}
+        return {"ok": True, "track": row, "zip_bytes": size}
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Falha ao compartilhar faixas: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Falha ao compartilhar sessão DAW: {exc}") from exc
     finally:
         _remove_file_quiet(tmp_zip_path)
+        shutil.rmtree(pack_dir, ignore_errors=True)
 
 
 @app.post("/api/community/import/{track_id}")
@@ -2502,10 +2719,20 @@ def api_community_import(track_id: str) -> dict:
                 _remove_file_quiet(tmp_zip)
 
             meta_path = dest_dir / "meta.json"
+            daw_state_file = dest_dir / "daw_state.json"
+            loaded_daw_state = None
+            if daw_state_file.is_file():
+                try:
+                    loaded_daw_state = json.loads(daw_state_file.read_text(encoding="utf-8"))
+                except Exception:
+                    loaded_daw_state = None
+
             if meta_path.is_file():
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
                 meta["folder"] = folder_name
                 meta["source_name"] = title
+                if loaded_daw_state is not None and not meta.get("daw_state"):
+                    meta["daw_state"] = loaded_daw_state
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
             else:
                 stems = [
@@ -2526,6 +2753,8 @@ def api_community_import(track_id: str) -> dict:
                     "created_at": time.time(),
                     "stems": stems,
                 }
+                if loaded_daw_state is not None:
+                    meta["daw_state"] = loaded_daw_state
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
             return {"ok": True, "kind": "stems_zip", "stems": meta}
         else:

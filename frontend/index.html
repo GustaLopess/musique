@@ -9,16 +9,16 @@
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.1.1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.1.1" />
-  <link rel="stylesheet" href="/static/styles.css?v=3.1.1" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.2.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.2.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.2.0" />
 </head>
 <body>
   <!-- Splash Screen de Abertura -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
     <div class="splash-inner">
       <div class="splash-logo-wrap">
-        <img src="/static/icon-192.png?v=3.1.1" alt="Musique" class="splash-logo" width="88" height="88" />
+        <img src="/static/icon-192.png?v=3.2.0" alt="Musique" class="splash-logo" width="88" height="88" />
       </div>
       <h1 class="splash-title">Musique</h1>
       <div class="splash-eq" aria-hidden="true">
@@ -35,7 +35,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=3.1.1" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=3.2.0" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -460,6 +460,7 @@
                   <option value="wav">WAV</option>
                 </select>
                 <button type="button" id="btn-mixer-export" class="btn btn-primary">Exportar Mix</button>
+                <button type="button" id="btn-mixer-share-cloud" class="btn btn-secondary" title="Compactar em ZIP leve + salvar sua mix/EQ/tom e enviar para a Comunidade">Compartilhar DAW</button>
                 <a id="btn-mixer-zip" class="btn btn-secondary" href="#" download>ZIP</a>
                 <button type="button" id="btn-mixer-folder" class="btn btn-secondary">Pasta</button>
                 <button type="button" id="btn-mixer-close" class="btn btn-ghost" title="Fechar sessão">&times;</button>
@@ -641,6 +642,16 @@
               </div>
             </div>
 
+            <div id="community-storage-bar" class="community-storage-box">
+              <div class="community-storage-head">
+                <span id="community-storage-text">Espaço livre na Comunidade: carregando...</span>
+                <span class="version-label">Limite por arquivo: 50 MB</span>
+              </div>
+              <div class="community-storage-track">
+                <div id="community-storage-fill" class="community-storage-fill" style="width: 0%"></div>
+              </div>
+            </div>
+
             <div class="community-toolbar">
               <input type="text" id="community-search" placeholder="Buscar no servidor compartilhado..." autocomplete="off" />
               <div class="filter-pills">
@@ -785,7 +796,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v3.1.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v3.2.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA e DAW em um só lugar.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -834,7 +845,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v3.1.1</h3>
+                  <h3>Novidades da v3.2.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -871,8 +882,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v3.1.1</span>
+            <span class="mode-badge">v3.2.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Compartilhamento DAW em ZIP leve:</strong> ao compartilhar faixas separadas, o app comprime automaticamente para <strong>MP3 128 kbps</strong> dentro de um <code>.zip</code> (com fallback 96k se passar de 50 MB).</li>
+            <li><strong>Salva toda a mixagem na nuvem (<code>daw_state.json</code>):</strong> botão <strong>Compartilhar DAW</strong> envia volumes, pan, mute/solo, Master, velocidade, tom, Loop A–B e as 5 bandas do Equalizador. Quem baixar já abre exatamente igual!</li>
+            <li><strong>Medidor de espaço livre na Comunidade:</strong> mostra em tempo real quanto resta da cota gratuita de 1 GB (1.024 MB) no Supabase.</li>
+            <li><strong>Atualização 100% dentro do app:</strong> baixa um pacote leve (<code>musique-update.zip</code>), aplica internamente sem abrir instalador e reinicia na hora.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v3.1.1</span>
           </div>
           <ul>
             <li><strong>Fim definitivo das janelas pretas do CMD:</strong> patch global automático em todo subprocesso do Windows (FFmpeg, waveforms, detector de tom/BPM, <code>nvidia-smi</code>, <code>yt-dlp</code>, Demucs, BS-RoFormer SW, <code>pip</code> e <code>uv</code>) com <code>CREATE_NO_WINDOW</code> e <code>SW_HIDE</code>.</li>
@@ -994,6 +1016,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=3.1.1"></script>
+  <script src="/static/app.js?v=3.2.0"></script>
 </body>
 </html>

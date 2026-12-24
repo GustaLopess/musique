@@ -705,7 +705,7 @@ async function checkForUpdates(silent = false) {
 
 async function installCloudUpdate() {
   if (!pendingUpdateUrl) return;
-  if (!confirm("Baixar e instalar a nova versão agora? O Musique será fechado e reaberto automaticamente.")) return;
+  if (!confirm("Atualizar o Musique agora? O app será atualizado internamente e reiniciado na hora.")) return;
   const updModal = $("update-alert-modal");
   if (updModal) updModal.classList.add("hidden");
   setBusy(true);
@@ -1248,6 +1248,27 @@ function pollJob(jobId) {
         state.jobStartedAt = 0;
         setBusy(false);
         await loadLibrary();
+        if (job.result && job.result.in_app_restart) {
+          showToastCard({ title: "Atualização concluída!", message: "Reiniciando o Musique...", type: "success", duration: 6000 });
+          let tries = 0;
+          const waitBack = setInterval(async () => {
+            tries += 1;
+            if (tries > 25) {
+              clearInterval(waitBack);
+              return;
+            }
+            try {
+              const r = await fetch("/api/health", { cache: "no-store" });
+              if (r.ok && tries >= 2) {
+                clearInterval(waitBack);
+                window.location.reload();
+              }
+            } catch {
+              // still restarting
+            }
+          }, 700);
+          return;
+        }
         if (job.result && job.result.stems) {
           openMixer(job.result.stems);
           const songTitle = job.result.stems.source_name || "Música";
@@ -1933,6 +1954,18 @@ async function loadCommunity() {
   if (state.communitySearch && state.communitySearch.trim()) params.set("q", state.communitySearch.trim());
   try {
     const data = await apiJson(`/api/community/tracks?${params.toString()}`);
+    if (data.storage) {
+      const used = Number(data.storage.used_bytes || 0);
+      const quota = Number(data.storage.quota_bytes || 1024 * 1024 * 1024);
+      const free = Number(data.storage.free_bytes ?? Math.max(0, quota - used));
+      const pct = quota > 0 ? Math.min(100, (used / quota) * 100) : 0;
+      if ($("community-storage-text")) {
+        $("community-storage-text").textContent = `Espaço livre na Comunidade: ${formatBytes(free)} livres (${formatBytes(used)} / ${formatBytes(quota)} • ${pct.toFixed(1)}% usado)`;
+      }
+      if ($("community-storage-fill")) {
+        $("community-storage-fill").style.width = `${Math.max(pct, used > 0 ? 1 : 0).toFixed(1)}%`;
+      }
+    }
     const tracks = data.tracks || [];
     state.communityTracks = tracks;
     container.innerHTML = "";
@@ -1952,7 +1985,7 @@ async function loadCommunity() {
       meta.className = "community-card-meta";
       const kindBadge = document.createElement("span");
       kindBadge.className = "mode-badge";
-      kindBadge.textContent = tr.kind === "stems_zip" ? `Faixas DAW${tr.stem_mode ? ` (${MODE_SHORT[tr.stem_mode] || tr.stem_mode})` : ""}` : "MP3";
+      kindBadge.textContent = tr.kind === "stems_zip" ? `Sessão DAW (ZIP)${tr.stem_mode ? ` • ${MODE_SHORT[tr.stem_mode] || tr.stem_mode}` : ""}` : "MP3";
       meta.appendChild(kindBadge);
 
       const author = document.createElement("span");
@@ -2000,7 +2033,95 @@ async function loadCommunity() {
   }
 }
 
+function collectCurrentDawState() {
+  return {
+    master: state.mixer.master ?? 1.0,
+    speed: state.mixer.speed ?? 1.0,
+    pitch: state.mixer.pitch ?? 0,
+    eq_enabled: Boolean(state.mixer.eqEnabled),
+    eq_gains: [...(state.mixer.eqGains || [0, 0, 0, 0, 0])],
+    loopA: state.mixer.loopA,
+    loopB: state.mixer.loopB,
+    key_info: state.mixer.keyInfo || null,
+    tracks: state.mixer.tracks.map((t) => ({
+      key: t.key,
+      filename: t.filename,
+      volume: t.volume,
+      pan: t.pan || 0,
+      muted: Boolean(t.muted),
+      solo: Boolean(t.solo),
+    })),
+  };
+}
+
+async function shareCurrentDawToCommunity() {
+  if (!state.mixer.folder || !state.mixer.tracks.length) {
+    showToast("Abra uma faixa na DAW antes de compartilhar.", "error");
+    return;
+  }
+  const btn = $("btn-mixer-share-cloud");
+  const defaultTitle = $("mixer-title")?.textContent?.trim() || state.mixer.folder;
+  const title = prompt("Nome da Sessão DAW na Comunidade (será comprimida em ZIP leve com sua mix/EQ/tom):", defaultTitle);
+  if (!title) return;
+  const author = getCommunityAuthor();
+  const old = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Compactando ZIP...";
+  }
+  try {
+    const res = await apiJson("/api/community/share-stems", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        shared_by: author,
+        title: title.trim(),
+        daw_state: collectCurrentDawState(),
+      }),
+    });
+    const zipBytes = Number(res.zip_bytes || res.track?.size_bytes || 0);
+    showToastCard({
+      title: "Sessão DAW compartilhada!",
+      message: `"${title.trim()}" enviada em ZIP leve (${formatBytes(zipBytes)}) com sua mix e EQ!`,
+      type: "success",
+      duration: 6500,
+    });
+    if (currentTab === "community") loadCommunity();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+}
+
 async function shareDownloadToCommunity(item, btn) {
+  const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const dlNorm = norm(item.title || item.filename.replace(/\.[^.]+$/, ""));
+  const matchingStem = (state.library.stems || []).find((st) => {
+    const sNorm = norm(st.source_name || st.folder);
+    return sNorm && dlNorm && (sNorm === dlNorm || sNorm.includes(dlNorm) || dlNorm.includes(sNorm));
+  });
+  if (matchingStem) {
+    const openDaw = confirm(
+      "Esta música já tem faixas separadas!\n\n" +
+      "OK = Abrir na DAW para compartilhar o pacote ZIPado com sua mix, EQ e tom.\n" +
+      "Cancelar = Enviar apenas o MP3 simples."
+    );
+    if (openDaw) {
+      openMixer(matchingStem);
+      showToastCard({
+        title: "Ajuste e clique em 'Compartilhar DAW'",
+        message: "A sessão será enviada em ZIP leve com todas as suas mudanças!",
+        type: "info",
+        duration: 6500,
+      });
+      return;
+    }
+  }
   const author = getCommunityAuthor();
   const title = prompt("Nome para exibir no servidor compartilhado:", item.title || item.filename);
   if (!title) return;
@@ -2024,19 +2145,40 @@ async function shareDownloadToCommunity(item, btn) {
 }
 
 async function shareStemsToCommunity(item, btn) {
+  const openDaw = confirm(
+    "Para levar suas mudanças de volume, pan, EQ e tom, compartilhe pela DAW!\n\n" +
+    "OK = Abrir na DAW para ajustar e compartilhar em ZIP leve.\n" +
+    "Cancelar = Compartilhar já agora em ZIP leve (128 kbps)."
+  );
+  if (openDaw) {
+    openMixer(item);
+    showToastCard({
+      title: "Clique em 'Compartilhar DAW'",
+      message: "Sua mixagem será salva junto no ZIP leve!",
+      type: "info",
+      duration: 6000,
+    });
+    return;
+  }
   const author = getCommunityAuthor();
-  const title = prompt("Nome do pacote de faixas no servidor compartilhado:", item.source_name || item.folder);
+  const title = prompt("Nome do pacote ZIP na Comunidade:", item.source_name || item.folder);
   if (!title) return;
   const old = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "Enviando...";
+  btn.textContent = "Compactando ZIP...";
   try {
-    await apiJson("/api/community/share-stems", {
+    const res = await apiJson("/api/community/share-stems", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ folder: item.folder, shared_by: author, title: title.trim() }),
     });
-    showToastCard({ title: "Faixas compartilhadas!", message: `"${title.trim()}" disponível na aba Nuvem.`, type: "success", duration: 5500 });
+    const zipBytes = Number(res.zip_bytes || res.track?.size_bytes || 0);
+    showToastCard({
+      title: "Sessão DAW compartilhada!",
+      message: `"${title.trim()}" enviada em ZIP leve (${formatBytes(zipBytes)}).`,
+      type: "success",
+      duration: 6000,
+    });
     if (currentTab === "community") loadCommunity();
   } catch (err) {
     showToast(err.message, "error");
@@ -2456,6 +2598,14 @@ function resetMixerFx() {
 function openMixer(stemMeta) {
   closeMixer();
   state.mixer.folder = stemMeta.folder;
+  const savedState = stemMeta.daw_state && typeof stemMeta.daw_state === "object" ? stemMeta.daw_state : null;
+  const savedTracksMap = {};
+  if (savedState && Array.isArray(savedState.tracks)) {
+    for (const st of savedState.tracks) {
+      if (st.key) savedTracksMap[String(st.key).toLowerCase()] = st;
+      if (st.filename) savedTracksMap[String(st.filename).replace(/\.[^.]+$/, "").toLowerCase()] = st;
+    }
+  }
 
   $("mixer-title").textContent = stemMeta.source_name || stemMeta.folder;
   const devInfo = stemMeta.fallback_to_cpu ? " • CPU (fallback)" : stemMeta.device === "cpu" ? " • CPU" : "";
@@ -2464,6 +2614,30 @@ function openMixer(stemMeta) {
   $("time-current").textContent = "0:00";
   $("time-total").textContent = "0:00";
   $("seek-bar").value = "0";
+
+  // Reset or restore global DAW state (master, speed, pitch, EQ, loop)
+  if (savedState) {
+    state.mixer.master = Math.max(0, Math.min(1, Number(savedState.master ?? 1.0)));
+    state.mixer.speed = Math.max(0.5, Math.min(2.0, Number(savedState.speed ?? 1.0)));
+    state.mixer.pitch = Math.max(-12, Math.min(12, Math.round(Number(savedState.pitch ?? 0))));
+    state.mixer.eqEnabled = savedState.eq_enabled !== false;
+    state.mixer.eqGains = Array.isArray(savedState.eq_gains) && savedState.eq_gains.length === 5
+      ? savedState.eq_gains.map((g) => Math.max(-12, Math.min(12, Number(g) || 0)))
+      : [0, 0, 0, 0, 0];
+    state.mixer.loopA = typeof savedState.loopA === "number" ? savedState.loopA : null;
+    state.mixer.loopB = typeof savedState.loopB === "number" ? savedState.loopB : null;
+  } else {
+    state.mixer.master = 1.0;
+    state.mixer.speed = 1.0;
+    state.mixer.pitch = 0;
+  }
+  if ($("mixer-master")) { $("mixer-master").value = String(state.mixer.master); }
+  if ($("mixer-master-val")) $("mixer-master-val").textContent = `${Math.round(state.mixer.master * 100)}%`;
+  if ($("mixer-speed")) $("mixer-speed").value = String(state.mixer.speed);
+  if ($("mixer-speed-val")) $("mixer-speed-val").textContent = `${state.mixer.speed.toFixed(2)}x`;
+  if ($("mixer-pitch")) $("mixer-pitch").value = String(state.mixer.pitch);
+  if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = `${state.mixer.pitch > 0 ? "+" : ""}${state.mixer.pitch} st`;
+  updateLoopButtons();
 
   const container = $("mixer-tracks");
   container.innerHTML = "";
@@ -2511,32 +2685,40 @@ function openMixer(stemMeta) {
     soloBtn.title = "Ouvir só esta faixa (Solo)";
     msBtns.append(muteBtn, soloBtn);
 
+    const savedTr = savedTracksMap[String(stem.key || "").toLowerCase()]
+      || savedTracksMap[String(stem.filename || "").replace(/\.[^.]+$/, "").toLowerCase()]
+      || null;
+    const initVol = savedTr ? Math.max(0, Math.min(1, Number(savedTr.volume ?? 0.5))) : 0.5;
+    const initPan = savedTr ? Math.max(-1, Math.min(1, Number(savedTr.pan ?? 0))) : 0;
+    const initMuted = savedTr ? Boolean(savedTr.muted) : false;
+    const initSolo = savedTr ? Boolean(savedTr.solo) : false;
+
     const slider = document.createElement("input");
     slider.type = "range";
     slider.min = "0";
     slider.max = "1";
     slider.step = "0.01";
-    slider.value = "0.5";
+    slider.value = String(initVol);
 
     const pctEl = document.createElement("span");
     pctEl.className = "vol-pct";
-    pctEl.textContent = "50%";
+    pctEl.textContent = `${Math.round(initVol * 100)}%`;
 
     const dbEl = document.createElement("span");
     dbEl.className = "db-readout";
-    dbEl.textContent = volumeToDb(0.5);
+    dbEl.textContent = volumeToDb(initVol);
 
     const panWrap = document.createElement("label");
     panWrap.className = "pan-wrap";
     panWrap.title = "Pan Stereo (Esquerda / Centro / Direita)";
     const panText = document.createElement("span");
-    panText.textContent = "C";
+    panText.textContent = Math.abs(initPan) < 0.04 ? "C" : (initPan < 0 ? `L${Math.round(-initPan * 100)}` : `R${Math.round(initPan * 100)}`);
     const panSlider = document.createElement("input");
     panSlider.type = "range";
     panSlider.min = "-1";
     panSlider.max = "1";
     panSlider.step = "0.05";
-    panSlider.value = "0";
+    panSlider.value = String(initPan);
     panWrap.append(panSlider, panText);
 
     const vuMeter = document.createElement("div");
@@ -2588,10 +2770,10 @@ function openMixer(stemMeta) {
       label: stem.label,
       filename: stem.filename,
       audio,
-      volume: 0.5,
-      pan: 0,
-      muted: false,
-      solo: false,
+      volume: initVol,
+      pan: initPan,
+      muted: initMuted,
+      solo: initSolo,
       gainNode,
       panNode,
       analyser,
@@ -2697,7 +2879,19 @@ function openMixer(stemMeta) {
   applyEqSettings();
   buildDawRuler(0);
   loadMixerBpm(stemMeta.folder);
-  loadMixerKey(stemMeta.folder);
+  if (savedState && savedState.key_info && savedState.key_info.label) {
+    state.mixer.keyInfo = savedState.key_info;
+    if ($("mixer-key")) {
+      $("mixer-key").textContent = `Tom: ${savedState.key_info.label}`;
+      $("mixer-key").classList.remove("hidden");
+    }
+    if ($("manual-key-select") && savedState.key_info.root != null) {
+      $("manual-key-select").value = `${savedState.key_info.root}:${savedState.key_info.mode || "major"}`;
+    }
+    updateTransposedKeyBadge();
+  } else {
+    loadMixerKey(stemMeta.folder);
+  }
   if ($("daw-empty-state")) $("daw-empty-state").classList.add("hidden");
   if ($("daw-project-select")) $("daw-project-select").value = stemMeta.folder;
   $("mixer-panel").classList.remove("hidden");
@@ -2706,6 +2900,14 @@ function openMixer(stemMeta) {
     drawEqCurve();
     syncAllRangeFills($("mixer-panel") || document);
   });
+  if (savedState) {
+    showToastCard({
+      title: "Sessão DAW restaurada!",
+      message: "Volumes, pan, EQ e tom do autor aplicados.",
+      type: "success",
+      duration: 4500,
+    });
+  }
 }
 
 function toggleMixerPlay() {
@@ -3226,6 +3428,7 @@ function bindEvents() {
   $("btn-stop").addEventListener("click", stopAndResetMixer);
   $("btn-mixer-close").addEventListener("click", closeMixer);
   $("btn-mixer-export").addEventListener("click", exportMixerMix);
+  if ($("btn-mixer-share-cloud")) $("btn-mixer-share-cloud").addEventListener("click", shareCurrentDawToCommunity);
   $("btn-mixer-folder").addEventListener("click", () => {
     if (state.mixer.folder) openFolder("stems", state.mixer.folder);
   });
