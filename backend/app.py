@@ -47,7 +47,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.4.0")
+app = FastAPI(title="Musique", version="2.5.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -84,6 +84,8 @@ STEM_MODE_LITERAL = Literal[
     "4stems",
     "4stems_ft",
     "4stems_mdx",
+    "roformer_vocals",
+    "melband_vocals",
     "2stems",
     "2stems_guitar",
     "2stems_piano",
@@ -103,15 +105,17 @@ class DownloadRequest(BaseModel):
     embed_metadata: bool = True
     expand_playlist: bool = True
     separate: bool = False
-    stem_mode: STEM_MODE_LITERAL = "6stems"
+    stem_mode: STEM_MODE_LITERAL = "4stems_ft"
     stem_format: Literal["mp3", "wav"] = "mp3"
+    stem_quality: Literal["fast", "high", "max"] = "high"
     device: Literal["auto", "cpu", "cuda"] = "auto"
 
 
 class SeparateExistingRequest(BaseModel):
     filename: str
-    stem_mode: STEM_MODE_LITERAL = "6stems"
+    stem_mode: STEM_MODE_LITERAL = "4stems_ft"
     stem_format: Literal["mp3", "wav"] = "mp3"
+    stem_quality: Literal["fast", "high", "max"] = "high"
     device: Literal["auto", "cpu", "cuda"] = "auto"
 
 
@@ -323,9 +327,11 @@ def _ai_status() -> dict:
     # Default python site-packages
     torch_spec = importlib.util.find_spec("torch")
     demucs_spec = importlib.util.find_spec("demucs")
+    roformer_spec = importlib.util.find_spec("audio_separator")
 
     has_torch = torch_spec is not None
     has_demucs = demucs_spec is not None
+    has_roformer = roformer_spec is not None
     torch_version: str | None = None
     cuda_build: str | None = None
     location = "default"
@@ -338,6 +344,8 @@ def _ai_status() -> dict:
             torch_version, cuda_build = _parse_torch_version_file(root / "torch")
         if (root / "demucs" / "__init__.py").is_file():
             has_demucs = True
+        if (root / "audio_separator" / "__init__.py").is_file():
+            has_roformer = True
 
     if torch_version is None and torch_spec and torch_spec.origin:
         torch_version, cuda_build = _parse_torch_version_file(Path(torch_spec.origin).parent)
@@ -351,6 +359,7 @@ def _ai_status() -> dict:
         "installed": has_torch and has_demucs,
         "torch": has_torch,
         "demucs": has_demucs,
+        "has_roformer": has_roformer,
         "torch_version": torch_version,
         "cuda_build": cuda_build,
         "engine_type": engine_type,  # "cuda" | "cpu" | "none"
@@ -802,6 +811,60 @@ def _is_safe_ai_entry(name: str) -> bool:
     if low in {"torch", "torchaudio", "demucs", "functorch", "torchgen", "torch_cache", ".musique_ai_managed"}:
         return True
     return any(low.startswith(f"{pfx}-") or low.startswith(f"{pfx}_") or low.startswith(f"{pfx}.") for pfx in _AI_PACKAGE_PREFIXES)
+
+
+@app.post("/api/ai/install-roformer")
+def api_ai_install_roformer() -> dict:
+    """Install audio-separator (BS-RoFormer / Mel-Band RoFormer) for studio vocal separation."""
+    current = _ai_status()
+    if current.get("has_roformer"):
+        raise HTTPException(status_code=409, detail="O motor Estúdio (BS-RoFormer) já está instalado!")
+
+    ai_dir = get_ai_dir()
+    pkg = "audio-separator[gpu]" if current.get("has_cuda") else "audio-separator[cpu]"
+    job = job_manager.create_job("install_ai")
+
+    def _worker() -> None:
+        try:
+            job_manager.update(
+                job.id,
+                status="downloading",
+                progress=10.0,
+                message=f"Instalando {pkg} (BS-RoFormer / Mel-Band RoFormer)...",
+            )
+            cmd = [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--no-cache-dir",
+                "--no-compile",
+                "--prefer-binary",
+                "--progress-bar",
+                "off",
+                *(["--target", str(ai_dir)] if ai_dir is not None else []),
+                pkg,
+            ]
+            rc, tail = _run_pip_with_progress(cmd, job.id, 12.0, 96.0, "BS-RoFormer")
+            if rc != 0:
+                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
+            job_manager.update(
+                job.id,
+                status="done",
+                progress=100.0,
+                message="Motor Estúdio (BS-RoFormer) instalado!",
+                result={"ai": _ai_status()},
+            )
+        except Exception as exc:
+            job_manager.update(
+                job.id,
+                status="error",
+                message="Falha ao instalar BS-RoFormer.",
+                error=str(exc),
+            )
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {"job_id": job.id}
 
 
 @app.post("/api/ai/uninstall")
@@ -1374,6 +1437,7 @@ def api_download(payload: DownloadRequest) -> dict:
                 output_format=payload.stem_format,
                 progress_cb=_sep_cb,
                 device=payload.device,
+                quality=payload.stem_quality,
             )
 
             final_msg = "MP3 baixado e faixas separadas!"
@@ -1400,7 +1464,14 @@ def api_download(payload: DownloadRequest) -> dict:
 
 @app.post("/api/separate/existing")
 def api_separate_existing(payload: SeparateExistingRequest) -> dict:
-    if not _ai_status()["installed"]:
+    ai = _ai_status()
+    is_roformer = payload.stem_mode in {"roformer_vocals", "melband_vocals"}
+    if is_roformer and not ai.get("has_roformer"):
+        raise HTTPException(
+            status_code=400,
+            detail="O motor Estúdio (BS-RoFormer) ainda não foi instalado. Clique em 'Instalar BS-RoFormer (Estúdio)' na aba Versão.",
+        )
+    if not is_roformer and not ai["installed"]:
         raise HTTPException(
             status_code=400,
             detail="O motor de IA (Demucs) ainda não foi instalado. Clique em 'Instalar Motor de IA' na aba Versão.",
@@ -1433,6 +1504,7 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
                 output_format=payload.stem_format,
                 progress_cb=_sep_cb,
                 device=payload.device,
+                quality=payload.stem_quality,
             )
             msg = "Faixas separadas com sucesso!"
             if sep_result.get("fallback_to_cpu"):
@@ -1459,11 +1531,19 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
 @app.post("/api/separate/local")
 async def api_separate_local(
     file: UploadFile = File(...),
-    stem_mode: str = Form("6stems"),
+    stem_mode: str = Form("4stems_ft"),
     stem_format: str = Form("mp3"),
+    stem_quality: str = Form("high"),
     device: str = Form("auto"),
 ) -> dict:
-    if not _ai_status()["installed"]:
+    ai = _ai_status()
+    is_roformer = stem_mode in {"roformer_vocals", "melband_vocals"}
+    if is_roformer and not ai.get("has_roformer"):
+        raise HTTPException(
+            status_code=400,
+            detail="O motor Estúdio (BS-RoFormer) ainda não foi instalado. Clique em 'Instalar BS-RoFormer (Estúdio)' na aba Versão.",
+        )
+    if not is_roformer and not ai["installed"]:
         raise HTTPException(
             status_code=400,
             detail="O motor de IA (Demucs) ainda não foi instalado. Clique em 'Instalar Motor de IA' na aba Versão.",
@@ -1513,6 +1593,7 @@ async def api_separate_local(
                 output_format=stem_format,
                 progress_cb=_sep_cb,
                 device=device,
+                quality=stem_quality,
             )
             msg = "Faixas separadas com sucesso!"
             if sep_result.get("fallback_to_cpu"):

@@ -168,15 +168,25 @@
                 <div class="field-group">
                   <label for="yt-stem-mode">Quantidade de faixas</label>
                   <select id="yt-stem-mode">
-                    <option value="6stems" selected>6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
+                    <option value="4stems_ft" selected>4 Faixas Pro — Mais limpo (htdemucs_ft)</option>
+                    <option value="roformer_vocals">Estúdio: Voz + Instrumental (BS-RoFormer)</option>
+                    <option value="melband_vocals">Estúdio: Voz + Instrumental (Mel-Band RoFormer)</option>
+                    <option value="6stems">6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
                     <option value="4stems">4 Faixas (Voz, Bateria, Baixo, Outros)</option>
-                    <option value="4stems_ft">4 Faixas Pro — Alta precisão (htdemucs_ft)</option>
                     <option value="4stems_mdx">4 Faixas MDX Extra (alternativo)</option>
-                    <option value="2stems">2 Faixas (Voz + Instrumental)</option>
+                    <option value="2stems">2 Faixas (Voz + Instrumental — Demucs)</option>
                     <option value="2stems_guitar">2 Faixas (Guitarra/Violão + Restante)</option>
                     <option value="2stems_piano">2 Faixas (Teclado/Piano + Restante)</option>
                     <option value="2stems_drums">2 Faixas (Bateria + Play-along)</option>
                     <option value="2stems_bass">2 Faixas (Baixo + Play-along)</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="yt-stem-quality">Qualidade (Demucs)</label>
+                  <select id="yt-stem-quality">
+                    <option value="fast">Rápida (shifts=1)</option>
+                    <option value="high" selected>Alta (shifts=2, overlap=0.5)</option>
+                    <option value="max">Máxima (shifts=4, mais lenta)</option>
                   </select>
                 </div>
                 <div class="field-group">
@@ -281,15 +291,25 @@
             <div class="field-group">
               <label for="local-stem-mode">Quantidade de faixas</label>
               <select id="local-stem-mode">
-                <option value="6stems" selected>6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
+                <option value="4stems_ft" selected>4 Faixas Pro — Mais limpo (htdemucs_ft)</option>
+                <option value="roformer_vocals">Estúdio: Voz + Instrumental (BS-RoFormer)</option>
+                <option value="melband_vocals">Estúdio: Voz + Instrumental (Mel-Band RoFormer)</option>
+                <option value="6stems">6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
                 <option value="4stems">4 Faixas (Voz, Bateria, Baixo, Outros)</option>
-                <option value="4stems_ft">4 Faixas Pro — Alta precisão (htdemucs_ft)</option>
                 <option value="4stems_mdx">4 Faixas MDX Extra (alternativo)</option>
-                <option value="2stems">2 Faixas (Voz + Instrumental)</option>
+                <option value="2stems">2 Faixas (Voz + Instrumental — Demucs)</option>
                 <option value="2stems_guitar">2 Faixas (Guitarra/Violão + Restante)</option>
                 <option value="2stems_piano">2 Faixas (Teclado/Piano + Restante)</option>
                 <option value="2stems_drums">2 Faixas (Bateria + Play-along)</option>
                 <option value="2stems_bass">2 Faixas (Baixo + Play-along)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="local-stem-quality">Qualidade (Demucs)</label>
+              <select id="local-stem-quality">
+                <option value="fast">Rápida (shifts=1)</option>
+                <option value="high" selected>Alta (shifts=2, overlap=0.5)</option>
+                <option value="max">Máxima (shifts=4, mais lenta)</option>
               </select>
             </div>
             <div class="field-group">
@@ -321,7 +341,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.4.0</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.5.0</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -400,6 +420,7 @@
               <div class="ai-check-row">
                 <span id="ai-check-cpu" class="check-pill">○ CPU</span>
                 <span id="ai-check-cuda" class="check-pill">○ GPU (CUDA)</span>
+                <span id="ai-check-roformer" class="check-pill">○ Estúdio (RoFormer)</span>
               </div>
             </div>
 
@@ -423,6 +444,9 @@
               <button type="button" id="btn-install-ai-cuda" class="btn btn-primary">
                 Instalar Motor GPU NVIDIA (CUDA, ~5 GB)
               </button>
+              <button type="button" id="btn-install-roformer" class="btn btn-secondary">
+                Instalar BS-RoFormer (Estúdio)
+              </button>
               <button type="button" id="btn-uninstall-ai" class="btn btn-danger hidden">
                 Desinstalar Motor de IA
               </button>
@@ -433,8 +457,17 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.4.0</span>
+                <span class="mode-badge">v2.5.0</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Qualidade de separação Demucs aprimorada:</strong> novo seletor de <code>--shifts</code> e <code>--overlap</code> (Rápida / Alta / Máxima) e <code>htdemucs_ft</code> como padrão mais limpo.</li>
+                <li><strong>Modo Estúdio (BS-RoFormer e Mel-Band RoFormer):</strong> separação gratuita nível estúdio para Voz + Instrumental via <code>audio-separator</code> opcional (instalável na aba <strong>Versão</strong>).</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.4.0</span>
               </div>
               <ul>
                 <li><strong>Instalação turbo de CUDA com <code>uv</code>:</strong> download e extração paralela até 5–10× mais rápida (com fallback automático para <code>pip --no-compile --prefer-binary</code>).</li>

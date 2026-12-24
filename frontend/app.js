@@ -19,6 +19,8 @@ const MODE_SHORT = {
   "4stems": "4 Faixas",
   "4stems_ft": "4 Faixas Pro",
   "4stems_mdx": "4 Faixas MDX",
+  "roformer_vocals": "Estúdio BS-RoFormer",
+  "melband_vocals": "Estúdio Mel-Band",
   "2stems": "2 Faixas (Voz)",
   "2stems_guitar": "2 Faixas (Guitarra/Violão)",
   "2stems_piano": "2 Faixas (Piano)",
@@ -27,9 +29,11 @@ const MODE_SHORT = {
 };
 
 const STEM_MODE_OPTIONS = [
+  ["4stems_ft", "4 Faixas Pro (Mais limpo)"],
+  ["roformer_vocals", "Estúdio: Voz (BS-RoFormer)"],
+  ["melband_vocals", "Estúdio: Voz (Mel-Band)"],
   ["6stems", "6 Faixas (c/ Violão/Piano)"],
   ["4stems", "4 Faixas"],
-  ["4stems_ft", "4 Faixas Pro"],
   ["4stems_mdx", "4 Faixas MDX"],
   ["2stems", "2 Faixas (Voz)"],
   ["2stems_guitar", "2 Faixas (Guitarra/Violão)"],
@@ -215,6 +219,35 @@ function syncAiButtons() {
   if (btnUninstall) {
     btnUninstall.classList.toggle("hidden", !ai.installed);
     btnUninstall.disabled = busy;
+  }
+  const rofPill = $("ai-check-roformer");
+  const btnRof = $("btn-install-roformer");
+  const hasRof = Boolean(ai.has_roformer);
+  if (rofPill) {
+    rofPill.classList.toggle("checked", hasRof);
+    rofPill.textContent = hasRof ? "✓ Estúdio (RoFormer)" : "○ Estúdio (RoFormer)";
+  }
+  if (btnRof) {
+    if (hasRof) {
+      btnRof.disabled = true;
+      btnRof.textContent = "✓ BS-RoFormer já instalado";
+    } else {
+      btnRof.disabled = busy;
+      btnRof.textContent = "Instalar BS-RoFormer (Estúdio)";
+    }
+  }
+}
+
+async function installRoformerEngine() {
+  setBusy(true);
+  updateProgressUI({ message: "Instalando motor Estúdio (BS-RoFormer)...", progress: 5, status: "downloading" });
+  try {
+    const { job_id } = await apiJson("/api/ai/install-roformer", { method: "POST" });
+    pollJob(job_id);
+  } catch (err) {
+    setBusy(false);
+    updateProgressUI({ message: "Erro ao instalar BS-RoFormer", progress: 0, status: "error", error: err.message });
+    showToast(err.message, "error");
   }
 }
 
@@ -770,6 +803,7 @@ async function startYouTubeDownload() {
     separate,
     stem_mode: $("yt-stem-mode").value,
     stem_format: $("yt-stem-format").value,
+    stem_quality: $("yt-stem-quality")?.value || "high",
     device: $("yt-device").value,
   };
 
@@ -808,6 +842,7 @@ async function startLocalSeparation() {
   form.append("file", state.selectedLocalFile);
   form.append("stem_mode", $("local-stem-mode").value);
   form.append("stem_format", $("local-stem-format").value);
+  form.append("stem_quality", $("local-stem-quality")?.value || "high");
   form.append("device", $("local-device").value);
 
   setBusy(true);
@@ -836,6 +871,7 @@ async function separateExisting(filename, mode) {
         filename,
         stem_mode: mode,
         stem_format: $("yt-stem-format").value || "mp3",
+        stem_quality: $("yt-stem-quality")?.value || "high",
         device: $("yt-device").value || "auto",
       }),
     });
@@ -1862,6 +1898,9 @@ function bindEvents() {
   if ($("btn-pwa-install")) $("btn-pwa-install").addEventListener("click", promptPwaInstall);
   if ($("btn-copy-mobile-url")) {
     $("btn-copy-mobile-url").addEventListener("click", () => copyText($("mobile-lan-url")?.textContent, "Link para celular"));
+  }
+  if ($("btn-install-roformer")) {
+    $("btn-install-roformer").addEventListener("click", installRoformerEngine);
   }
   if ($("btn-uninstall-ai")) {
     $("btn-uninstall-ai").addEventListener("click", uninstallAiEngine);
