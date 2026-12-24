@@ -1412,13 +1412,25 @@ function renderDownloads(items) {
       mediaEl.type = "button";
       mediaEl.className = "btn btn-secondary btn-sm";
       mediaEl.innerHTML = "&#9654; Ouvir no Player";
-      mediaEl.addEventListener("click", () =>
+      mediaEl.addEventListener("click", () => {
+        const mp3Items = filtered.filter((it) => {
+          const mp4 = (it.type || "").toLowerCase() === "mp4" || it.filename.toLowerCase().endsWith(".mp4");
+          return !mp4;
+        });
+        const queue = mp3Items.map((it) => ({
+          src: `/api/files/download/${encodeSegment(it.filename)}`,
+          title: it.title || it.filename,
+          subtitle: `Download • ${formatBytes(it.size_bytes)}`,
+        }));
+        const idx = mp3Items.findIndex((it) => it.filename === item.filename);
         playInSpotifyBar(
           `/api/files/download/${encodeSegment(item.filename)}`,
           item.title,
-          `Download • ${formatBytes(item.size_bytes)}`
-        )
-      );
+          `Download • ${formatBytes(item.size_bytes)}`,
+          queue,
+          idx >= 0 ? idx : 0
+        );
+      });
     }
 
     const actions = document.createElement("div");
@@ -1845,10 +1857,11 @@ function createRealtimePitchShifter(ctx) {
   fade1Src.connect(wet1.gain);
   fade2Src.connect(wet2.gain);
 
-  mod1.start();
-  mod2.start();
-  fade1Src.start();
-  fade2Src.start();
+  const t0 = ctx.currentTime + 0.01;
+  mod1.start(t0);
+  mod2.start(t0);
+  fade1Src.start(t0);
+  fade2Src.start(t0);
 
   return {
     input,
@@ -1859,18 +1872,29 @@ function createRealtimePitchShifter(ctx) {
       if (Math.abs(s) < 0.05) {
         dryGain.gain.setTargetAtTime(1, now, 0.02);
         wetGain.gain.setTargetAtTime(0, now, 0.02);
-        modGain1.gain.setTargetAtTime(0, now, 0.02);
-        modGain2.gain.setTargetAtTime(0, now, 0.02);
+        modGain1.gain.setValueAtTime(0, now);
+        modGain2.gain.setValueAtTime(0, now);
+        delay1.delayTime.setValueAtTime(0, now);
+        delay2.delayTime.setValueAtTime(0, now);
         return;
       }
       const ratio = Math.pow(2, s / 12);
-      // Sawtooth rate scales delay slope: negative for pitch up, positive for pitch down
-      const slope = 1.0 - ratio;
-      mod1.playbackRate.setValueAtTime(Math.abs(slope), now);
-      mod2.playbackRate.setValueAtTime(Math.abs(slope), now);
-      const sign = slope >= 0 ? 1 : -1;
-      modGain1.gain.setTargetAtTime(sign, now, 0.015);
-      modGain2.gain.setTargetAtTime(sign, now, 0.015);
+      // Pitch UP (ratio > 1): delay ramps bufferTime -> 0 (base = bufferTime, sign = -1, rate = ratio - 1)
+      // Pitch DOWN (ratio < 1): delay ramps 0 -> bufferTime (base = 0, sign = +1, rate = 1 - ratio)
+      // Keeps delayTime strictly >= 0 at all times and locks fade windows to the sawtooth rate.
+      const isUp = s > 0;
+      const rate = Math.max(0.001, Math.abs(1.0 - ratio));
+      const baseDelay = isUp ? bufferTime : 0;
+      const sign = isUp ? -1 : 1;
+
+      mod1.playbackRate.setValueAtTime(rate, now);
+      mod2.playbackRate.setValueAtTime(rate, now);
+      fade1Src.playbackRate.setValueAtTime(rate, now);
+      fade2Src.playbackRate.setValueAtTime(rate, now);
+      delay1.delayTime.setValueAtTime(baseDelay, now);
+      delay2.delayTime.setValueAtTime(baseDelay, now);
+      modGain1.gain.setValueAtTime(sign, now);
+      modGain2.gain.setValueAtTime(sign, now);
       dryGain.gain.setTargetAtTime(0, now, 0.02);
       wetGain.gain.setTargetAtTime(1, now, 0.02);
     },
@@ -2223,9 +2247,22 @@ async function loadCommunity() {
         listenBtn.type = "button";
         listenBtn.className = "btn btn-secondary btn-sm";
         listenBtn.innerHTML = "&#9654; Ouvir no Player";
-        listenBtn.addEventListener("click", () =>
-          playInSpotifyBar(tr.public_url, tr.title || "Música", `Nuvem • por ${tr.shared_by || "Comunidade"}`)
-        );
+        listenBtn.addEventListener("click", () => {
+          const mp3Tracks = tracks.filter((t) => t.kind === "mp3" && t.public_url);
+          const queue = mp3Tracks.map((t) => ({
+            src: t.public_url,
+            title: t.title || "Música",
+            subtitle: `Nuvem • por ${t.shared_by || "Comunidade"}`,
+          }));
+          const idx = mp3Tracks.findIndex((t) => t.id === tr.id);
+          playInSpotifyBar(
+            tr.public_url,
+            tr.title || "Música",
+            `Nuvem • por ${tr.shared_by || "Comunidade"}`,
+            queue,
+            idx >= 0 ? idx : 0
+          );
+        });
         card.appendChild(listenBtn);
       }
 
@@ -2254,19 +2291,48 @@ async function loadCommunity() {
 }
 
 /* ---------- Player Flutuante Estilo Spotify ---------- */
-function playInSpotifyBar(src, title, subtitle) {
+let spQueue = [];
+let spIndex = -1;
+const SP_ICON_PLAY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>';
+const SP_ICON_PAUSE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4.5" height="15" rx="1.2"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.2"/></svg>';
+const SP_ICON_VOL = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.9 9.9 0 0 1 0 14"/></svg>';
+const SP_ICON_MUTE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+
+function updateSpNavState() {
+  const hasMulti = spQueue.length > 1;
+  if ($("sp-next")) $("sp-next").disabled = !hasMulti;
+  if ($("sp-prev")) $("sp-prev").disabled = spQueue.length === 0;
+}
+
+function playInSpotifyBar(src, title, subtitle, queue = null, index = -1) {
   const bar = $("spotify-player");
   const audio = $("sp-audio");
   if (!bar || !audio) return;
+  if (Array.isArray(queue) && queue.length) {
+    spQueue = queue;
+    spIndex = index >= 0 ? index : queue.findIndex((q) => q.src === src);
+    if (spIndex < 0) spIndex = 0;
+  } else if (queue === null) {
+    spQueue = [{ src, title: title || "Música", subtitle: subtitle || "Musique" }];
+    spIndex = 0;
+  }
   if (state.mixer.playing) stopMixerAudio();
   if (ambient.playing) stopAmbient(false);
   if (activeInlineAudio && activeInlineAudio !== audio) activeInlineAudio.pause();
   activeInlineAudio = audio;
-  if (audio.src !== new URL(src, window.location.href).href) {
+  const abs = new URL(src, window.location.href).href;
+  if (audio.src !== abs) {
     audio.src = src;
   }
   if ($("sp-title")) $("sp-title").textContent = title || "Música";
   if ($("sp-sub")) $("sp-sub").textContent = subtitle || "Musique";
+  if ($("sp-seek")) {
+    $("sp-seek").value = "0";
+    syncRangeFill($("sp-seek"));
+  }
+  if ($("sp-cur")) $("sp-cur").textContent = "0:00";
+  if ($("sp-vol")) syncRangeFill($("sp-vol"));
+  updateSpNavState();
   bar.classList.remove("hidden");
   document.body.classList.add("has-spotify-player");
   audio.play().catch(() => {});
@@ -2594,10 +2660,11 @@ function updateTransposedKeyBadge() {
 
 async function loadMixerKey(folder, force = false) {
   const el = $("mixer-key");
-  if (!el) return;
   state.mixer.keyInfo = null;
-  el.textContent = "Tom: ...";
-  el.classList.remove("hidden");
+  if (el) {
+    el.textContent = "Tom: ...";
+    el.classList.remove("hidden");
+  }
   updateTransposedKeyBadge();
   if ($("manual-key-select")) $("manual-key-select").value = "";
   try {
@@ -2605,22 +2672,24 @@ async function loadMixerKey(folder, force = false) {
     const data = await apiJson(url);
     if (data && data.key && data.key.label) {
       state.mixer.keyInfo = data.key;
-      const conf = data.key.confidence ? ` • ${data.key.confidence}%` : "";
-      el.textContent = `Tom: ${data.key.label}${conf}`;
-      const tips = [];
-      if (data.key.relative_label) tips.push(`Tom relativo: ${data.key.relative_label}`);
-      if (data.key.tuning_cents) tips.push(`Afinação: ${data.key.tuning_cents > 0 ? "+" : ""}${data.key.tuning_cents} cents`);
-      el.title = tips.join(" | ");
+      if (el) {
+        const conf = data.key.confidence ? ` • ${data.key.confidence}%` : "";
+        el.textContent = `Tom: ${data.key.label}${conf}`;
+        const tips = [];
+        if (data.key.relative_label) tips.push(`Tom relativo: ${data.key.relative_label}`);
+        if (data.key.tuning_cents) tips.push(`Afinação: ${data.key.tuning_cents > 0 ? "+" : ""}${data.key.tuning_cents} cents`);
+        el.title = tips.join(" | ");
+      }
       if ($("manual-key-select")) {
         $("manual-key-select").value = `${data.key.root}:${data.key.mode}`;
       }
       updateTransposedKeyBadge();
       if (force) showToast(`Tom recalculado: ${data.key.label}`, "success");
-    } else {
+    } else if (el) {
       el.classList.add("hidden");
     }
   } catch {
-    el.classList.add("hidden");
+    if (el) el.classList.add("hidden");
   }
 }
 
@@ -3882,9 +3951,10 @@ function bindEvents() {
     chip.addEventListener("click", () => applyPalette(chip.dataset.palette));
   });
 
-  // Player Flutuante Estilo Spotify
+  // Player Flutuante Estilo Spotify (Ilha Flutuante)
   const spAudio = $("sp-audio");
   if (spAudio) {
+    let lastSpVol = 0.9;
     const syncSp = () => {
       const dur = Number.isFinite(spAudio.duration) ? spAudio.duration : 0;
       const cur = Number.isFinite(spAudio.currentTime) ? spAudio.currentTime : 0;
@@ -3896,23 +3966,93 @@ function bindEvents() {
       if ($("sp-cur")) $("sp-cur").textContent = formatTime(cur);
       if ($("sp-dur")) $("sp-dur").textContent = formatTime(dur);
     };
+    const syncSpMute = () => {
+      const isMuted = spAudio.muted || spAudio.volume <= 0.001;
+      if ($("sp-mute")) {
+        $("sp-mute").innerHTML = isMuted ? SP_ICON_MUTE : SP_ICON_VOL;
+        $("sp-mute").setAttribute("aria-pressed", isMuted ? "true" : "false");
+      }
+    };
+    const playSpAt = (idx) => {
+      if (!spQueue.length) return;
+      const wrapped = ((idx % spQueue.length) + spQueue.length) % spQueue.length;
+      const item = spQueue[wrapped];
+      if (!item) return;
+      spIndex = wrapped;
+      playInSpotifyBar(item.src, item.title, item.subtitle, spQueue, spIndex);
+    };
+
     spAudio.addEventListener("timeupdate", syncSp);
     spAudio.addEventListener("loadedmetadata", syncSp);
-    spAudio.addEventListener("play", () => { if ($("sp-play")) $("sp-play").innerHTML = "&#10074;&#10074;"; });
-    spAudio.addEventListener("pause", () => { if ($("sp-play")) $("sp-play").innerHTML = "&#9654;"; });
+    spAudio.addEventListener("play", () => { if ($("sp-play")) $("sp-play").innerHTML = SP_ICON_PAUSE; });
+    spAudio.addEventListener("pause", () => { if ($("sp-play")) $("sp-play").innerHTML = SP_ICON_PLAY; });
+    spAudio.addEventListener("ended", () => {
+      if (!spAudio.loop && spQueue.length > 1 && spIndex >= 0) {
+        playSpAt(spIndex + 1);
+      }
+    });
     if ($("sp-play")) $("sp-play").addEventListener("click", () => { spAudio.paused ? spAudio.play().catch(() => {}) : spAudio.pause(); });
-    if ($("sp-back10")) $("sp-back10").addEventListener("click", () => { spAudio.currentTime = Math.max(0, spAudio.currentTime - 10); });
-    if ($("sp-fwd10")) $("sp-fwd10").addEventListener("click", () => { spAudio.currentTime = Math.min(spAudio.duration || 0, spAudio.currentTime + 10); });
+    if ($("sp-prev")) {
+      $("sp-prev").addEventListener("click", () => {
+        if (spAudio.currentTime > 3 || spQueue.length <= 1) {
+          spAudio.currentTime = 0;
+        } else {
+          playSpAt(spIndex - 1);
+        }
+      });
+    }
+    if ($("sp-next")) {
+      $("sp-next").addEventListener("click", () => {
+        if (spQueue.length > 1) playSpAt(spIndex + 1);
+      });
+    }
+    if ($("sp-loop")) {
+      $("sp-loop").addEventListener("click", () => {
+        spAudio.loop = !spAudio.loop;
+        $("sp-loop").classList.toggle("is-active", spAudio.loop);
+        $("sp-loop").setAttribute("aria-pressed", spAudio.loop ? "true" : "false");
+      });
+    }
     if ($("sp-seek")) $("sp-seek").addEventListener("input", (e) => { if (Number.isFinite(spAudio.duration)) spAudio.currentTime = Number(e.target.value); syncRangeFill(e.target); });
-    if ($("sp-vol")) $("sp-vol").addEventListener("input", (e) => { spAudio.volume = Number(e.target.value); syncRangeFill(e.target); });
+    if ($("sp-vol")) {
+      syncRangeFill($("sp-vol"));
+      $("sp-vol").addEventListener("input", (e) => {
+        const v = Number(e.target.value);
+        spAudio.volume = v;
+        if (v > 0.001) {
+          lastSpVol = v;
+          spAudio.muted = false;
+        }
+        syncRangeFill(e.target);
+        syncSpMute();
+      });
+    }
+    if ($("sp-mute")) {
+      $("sp-mute").addEventListener("click", () => {
+        if (spAudio.muted || spAudio.volume <= 0.001) {
+          spAudio.muted = false;
+          const v = lastSpVol > 0.05 ? lastSpVol : 0.9;
+          spAudio.volume = v;
+          if ($("sp-vol")) { $("sp-vol").value = String(v); syncRangeFill($("sp-vol")); }
+        } else {
+          lastSpVol = spAudio.volume;
+          spAudio.muted = true;
+          if ($("sp-vol")) { $("sp-vol").value = "0"; syncRangeFill($("sp-vol")); }
+        }
+        syncSpMute();
+      });
+    }
     if ($("sp-close")) {
       $("sp-close").addEventListener("click", () => {
         spAudio.pause();
         spAudio.src = "";
+        spQueue = [];
+        spIndex = -1;
         if ($("spotify-player")) $("spotify-player").classList.add("hidden");
         document.body.classList.remove("has-spotify-player");
       });
     }
+    syncSpMute();
   }
   $("btn-fx-reset").addEventListener("click", resetMixerFx);
 
