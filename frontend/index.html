@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
   <link rel="icon" type="image/png" href="/static/favicon.png" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.12.1" />
 </head>
 <body>
   <div class="app-shell">
@@ -341,7 +341,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.12.0</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.12.1</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -481,8 +481,16 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.12.0</span>
+                <span class="mode-badge">v2.12.1</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Correção de cache após atualização:</strong> adiciona versionamento nos scripts (<code>?v=2.12.1</code>) e <code>Cache-Control: no-store</code> para evitar que o app carregue JS antigo após atualizar e deixe de mostrar motores/repositório.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.12.0</span>
               </div>
               <ul>
                 <li><strong>Interface oficial mais clean:</strong> topo minimalista sem badges de FFmpeg, GPU ou botões técnicos extras.</li>
@@ -775,6 +783,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2.12.1"></script>
 </body>
 </html>

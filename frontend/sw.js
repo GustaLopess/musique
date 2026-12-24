@@ -1,4 +1,4 @@
-const CACHE_NAME = "musique-shell-v2.12.0";
+const CACHE_NAME = "musique-shell-v2.12.1";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
@@ -31,7 +31,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: "no-store" })
       .then((res) => {
         if (res && res.status === 200) {
           const clone = res.clone();
