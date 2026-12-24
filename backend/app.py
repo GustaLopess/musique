@@ -46,7 +46,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.3.1")
+app = FastAPI(title="Musique", version="2.3.2")
 
 app.add_middleware(
     CORSMiddleware,
@@ -418,6 +418,92 @@ class InstallAiRequest(BaseModel):
     force: bool = False
 
 
+def _run_pip_with_progress(
+    cmd: list[str],
+    job_id: str,
+    start_pct: float,
+    end_pct: float,
+    stage_label: str,
+) -> tuple[int, list[str]]:
+    """Run pip streaming stdout line-by-line so the UI progress bar updates in real time."""
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+
+    lines: list[str] = []
+    pct = start_pct
+    span = max(1.0, end_pct - start_pct)
+    download_count = 0
+    assert proc.stdout is not None
+
+    for raw in proc.stdout:
+        line = raw.strip()
+        if not line:
+            continue
+        lines.append(line)
+        if len(lines) > 60:
+            lines.pop(0)
+        low = line.lower()
+
+        if low.startswith("collecting "):
+            pkg = line[11:].split()[0].split(">")[0].split("=")[0]
+            pct = min(end_pct - span * 0.65, pct + span * 0.04)
+            job_manager.update(
+                job_id,
+                status="downloading",
+                progress=round(pct, 1),
+                message=f"{stage_label}: preparando {pkg}...",
+            )
+        elif low.startswith("downloading "):
+            download_count += 1
+            detail = line[12:]
+            if len(detail) > 68:
+                detail = detail[:65] + "..."
+            pct = min(start_pct + span * 0.72, start_pct + span * (0.15 + min(0.57, download_count * 0.06)))
+            job_manager.update(
+                job_id,
+                status="downloading",
+                progress=round(pct, 1),
+                message=f"{stage_label}: baixando {detail}",
+            )
+        elif low.startswith("using cached "):
+            pct = min(start_pct + span * 0.72, pct + span * 0.05)
+            job_manager.update(
+                job_id,
+                status="downloading",
+                progress=round(pct, 1),
+                message=f"{stage_label}: usando cache local...",
+            )
+        elif "installing collected packages" in low:
+            pct = start_pct + span * 0.85
+            job_manager.update(
+                job_id,
+                status="downloading",
+                progress=round(pct, 1),
+                message=f"{stage_label}: extraindo e instalando pacotes (pode levar 1–3 min)...",
+            )
+        elif "successfully installed" in low:
+            pct = end_pct
+            job_manager.update(
+                job_id,
+                status="downloading",
+                progress=round(pct, 1),
+                message=f"{stage_label}: concluído!",
+            )
+
+    return proc.wait(), lines
+
+
 @app.post("/api/ai/install")
 def api_ai_install(payload: InstallAiRequest) -> dict:
     # Optional custom AI directory update
@@ -504,8 +590,8 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
             job_manager.update(
                 job.id,
                 status="downloading",
-                progress=20.0,
-                message=f"Baixando e instalando PyTorch ({label}) em {drive_label}... aguarde.",
+                progress=12.0,
+                message=f"Baixando e instalando PyTorch ({label}) em {drive_label}...",
             )
 
             torch_cmd = [
@@ -514,27 +600,22 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                 "pip",
                 "install",
                 "--no-cache-dir",
+                "--progress-bar",
+                "off",
                 *target_args,
                 "torch",
                 "torchaudio",
                 "--index-url",
                 index_url,
             ]
-            proc = subprocess.run(
-                torch_cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
-            )
-            if proc.returncode != 0:
-                raise RuntimeError((proc.stderr or proc.stdout)[-500:])
+            rc, tail = _run_pip_with_progress(torch_cmd, job.id, 12.0, 74.0, f"PyTorch {label}")
+            if rc != 0:
+                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
 
             job_manager.update(
                 job.id,
                 status="downloading",
-                progress=78.0,
+                progress=75.0,
                 message=f"Instalando Demucs em {drive_label}...",
             )
             demucs_cmd = [
@@ -543,19 +624,14 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                 "pip",
                 "install",
                 "--no-cache-dir",
+                "--progress-bar",
+                "off",
                 *(["--target", str(ai_dir)] if ai_dir is not None else []),
                 "demucs>=4.0.1",
             ]
-            proc2 = subprocess.run(
-                demucs_cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
-            )
-            if proc2.returncode != 0:
-                raise RuntimeError((proc2.stderr or proc2.stdout)[-500:])
+            rc2, tail2 = _run_pip_with_progress(demucs_cmd, job.id, 75.0, 98.0, "Demucs")
+            if rc2 != 0:
+                raise RuntimeError(" | ".join(tail2[-8:])[-500:] or f"pip retornou código {rc2}")
 
             if ai_dir is not None:
                 (ai_dir / "torch_cache").mkdir(parents=True, exist_ok=True)
