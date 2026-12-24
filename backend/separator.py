@@ -218,24 +218,43 @@ def _separate_with_audio_separator(
     env: dict[str, str],
     progress_cb: ProgressCallback | None = None,
 ) -> dict:
-    """Run BS-RoFormer SW via audio-separator (optimized FP16 autocast + gentle CPU priority)."""
+    """Run BS-RoFormer SW via audio-separator with stereo WAV prep and safe fallbacks."""
     model_dir = Path(env.get("TORCH_HOME") or (TEMP_DIR / "models")) / "audio_separator"
     model_dir.mkdir(parents=True, exist_ok=True)
 
+    # Pre-convert to stereo 44.1kHz WAV (prevents RoFormer mono/codec assertion crashes)
+    sep_input = input_path
+    if ffmpeg_path:
+        stereo_wav = tmp_out / "_input_stereo.wav"
+        prep = subprocess.run(
+            [ffmpeg_path, "-y", "-i", str(input_path), "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(stereo_wav)],
+            capture_output=True,
+            check=False,
+        )
+        if prep.returncode == 0 and stereo_wav.is_file():
+            sep_input = stereo_wav
+
     base_cmd = _find_audio_separator_cmd()
-    cmd = [
-        *base_cmd,
-        str(input_path),
-        "--model_filename",
-        model_filename,
-        "--output_dir",
-        str(tmp_out),
-        "--output_format",
-        "WAV",
-        "--model_file_dir",
-        str(model_dir),
-        "--use_autocast",
-    ]
+    model_candidates = [model_filename]
+    if model_filename == "BS-Roformer-SW.ckpt":
+        model_candidates.append("BS-Rofo-SW-Fixed.ckpt")
+
+    def _build_cmd(m_name: str, use_autocast: bool) -> list[str]:
+        args = [
+            *base_cmd,
+            str(sep_input),
+            "--model_filename",
+            m_name,
+            "--output_dir",
+            str(tmp_out),
+            "--output_format",
+            "WAV",
+            "--model_file_dir",
+            str(model_dir),
+        ]
+        if use_autocast:
+            args.append("--use_autocast")
+        return args
 
     if progress_cb:
         progress_cb(6.0, f"Iniciando {mode_label} (modo otimizado)...")
@@ -259,7 +278,7 @@ def _separate_with_audio_separator(
             if not stripped:
                 continue
             lines.append(stripped)
-            if len(lines) > 40:
+            if len(lines) > 50:
                 lines.pop(0)
             low = stripped.lower()
             match = _PCT_RE.search(stripped)
@@ -272,23 +291,27 @@ def _separate_with_audio_separator(
                     progress_cb(mapped, f"{lbl} {p}%")
         return proc.wait(), lines
 
-    rc, tail_lines = _run_sep(cmd)
-    # Retry cleanly without --use_autocast if the installed audio-separator/CPU rejects it
-    if rc != 0 and "--use_autocast" in cmd:
+    rc = 1
+    tail_lines: list[str] = []
+    for m_name in model_candidates:
+        rc, tail_lines = _run_sep(_build_cmd(m_name, use_autocast=True))
+        if rc == 0:
+            break
         joined = " ".join(tail_lines).lower()
-        if "autocast" in joined or "unrecognized" in joined or "cuda" in joined or "device" in joined:
+        # Retry same model without --use_autocast if flag/device rejected it
+        if any(tok in joined for tok in ("autocast", "unrecognized", "cuda", "device", "dtype", "half")):
             if progress_cb:
-                progress_cb(8.0, "Reexecutando BS-RoFormer SW em modo de compatibilidade...")
-            cmd_compat = [c for c in cmd if c != "--use_autocast"]
-            rc, tail_lines = _run_sep(cmd_compat)
+                progress_cb(8.0, f"Reexecutando {m_name} em modo de compatibilidade...")
+            rc, tail_lines = _run_sep(_build_cmd(m_name, use_autocast=False))
+            if rc == 0:
+                break
+        # Otherwise loop tries BS-Rofo-SW-Fixed.ckpt next if available
 
     if rc != 0:
-        excerpt = " | ".join(tail_lines[-8:]) or f"código {rc}"
-        raise RuntimeError(
-            f"Erro ao executar BS-RoFormer SW: {excerpt}"
-        )
+        excerpt = " | ".join(tail_lines[-10:]) or f"código {rc}"
+        raise RuntimeError(f"Erro ao executar BS-RoFormer SW: {excerpt}")
 
-    wav_files = sorted(tmp_out.glob("*.wav"))
+    wav_files = [p for p in sorted(tmp_out.glob("*.wav")) if p.name != "_input_stereo.wav"]
     if not wav_files:
         raise RuntimeError("Nenhuma faixa foi gerada pelo modelo Estúdio (RoFormer).")
 
