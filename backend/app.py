@@ -47,7 +47,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.9.0")
+app = FastAPI(title="Musique", version="2.10.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -84,9 +84,7 @@ STEM_MODE_LITERAL = Literal[
     "4stems",
     "4stems_ft",
     "4stems_mdx",
-    "roformer_6stems",
-    "roformer_vocals",
-    "melband_vocals",
+    "bs_roformer_sw",
     "2stems",
     "2stems_guitar",
     "2stems_piano",
@@ -1650,7 +1648,7 @@ def api_download(payload: DownloadRequest) -> dict:
 @app.post("/api/separate/existing")
 def api_separate_existing(payload: SeparateExistingRequest) -> dict:
     ai = _ai_status()
-    is_roformer = payload.stem_mode in {"roformer_vocals", "melband_vocals", "roformer_6stems"}
+    is_roformer = payload.stem_mode == "bs_roformer_sw"
     if is_roformer and not ai.get("has_roformer"):
         raise HTTPException(
             status_code=400,
@@ -1722,7 +1720,7 @@ async def api_separate_local(
     device: str = Form("auto"),
 ) -> dict:
     ai = _ai_status()
-    is_roformer = stem_mode in {"roformer_vocals", "melband_vocals", "roformer_6stems"}
+    is_roformer = stem_mode == "bs_roformer_sw"
     if is_roformer and not ai.get("has_roformer"):
         raise HTTPException(
             status_code=400,

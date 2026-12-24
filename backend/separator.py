@@ -47,23 +47,11 @@ STEM_MODES: dict[str, dict] = {
         "extra_args": [],
         "label": "4 Faixas MDX Extra (alternativo)",
     },
-    "roformer_6stems": {
-        "engine": "hybrid_roformer_6s",
-        "model": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
-        "extra_args": [],
-        "label": "Estúdio 6 Faixas (BS-RoFormer Voz + Demucs 6s)",
-    },
-    "roformer_vocals": {
+    "bs_roformer_sw": {
         "engine": "audio_separator",
-        "model": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+        "model": "BS-Roformer-SW.ckpt",
         "extra_args": [],
-        "label": "Estúdio: Voz + Instrumental (BS-RoFormer)",
-    },
-    "melband_vocals": {
-        "engine": "audio_separator",
-        "model": "vocals_mel_band_roformer.ckpt",
-        "extra_args": [],
-        "label": "Estúdio: Voz + Instrumental (Mel-Band RoFormer)",
+        "label": "BS-RoFormer SW (6 Faixas Multi — Estúdio)",
     },
     "2stems": {
         "engine": "demucs",
@@ -289,14 +277,27 @@ def _separate_with_audio_separator(
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     stems_meta: list[dict] = []
-    for idx, wav_file in enumerate(wav_files, start=1):
-        low_name = wav_file.stem.lower()
-        if "instrumental" in low_name or "no_vocal" in low_name or "accompaniment" in low_name:
-            stem_key = "no_vocals"
-        elif "vocal" in low_name:
-            stem_key = "vocals"
-        else:
-            stem_key = sanitize_filename(wav_file.stem.lower(), max_length=30)
+
+    def _map_stem_key(raw_stem: str) -> str:
+        low_name = raw_stem.lower()
+        if "no_vocal" in low_name or "instrumental" in low_name or "accompaniment" in low_name:
+            return "no_vocals"
+        if "vocal" in low_name:
+            return "vocals"
+        if "drum" in low_name:
+            return "drums"
+        if "bass" in low_name:
+            return "bass"
+        if "guitar" in low_name:
+            return "guitar"
+        if "piano" in low_name:
+            return "piano"
+        if "other" in low_name:
+            return "other"
+        return sanitize_filename(low_name, max_length=30)
+
+    def _export_one(wav_file: Path) -> dict:
+        stem_key = _map_stem_key(wav_file.stem)
         label = STEM_LABELS_PT.get(stem_key, wav_file.stem.capitalize())
         if output_format == "mp3" and ffmpeg_path:
             out_name = f"{stem_key}.mp3"
@@ -306,16 +307,18 @@ def _separate_with_audio_separator(
             out_name = f"{stem_key}.wav"
             out_path = dest_dir / out_name
             shutil.move(str(wav_file), str(out_path))
-        stems_meta.append(
-            {
-                "key": stem_key,
-                "label": label,
-                "filename": out_name,
-                "size_bytes": out_path.stat().st_size,
-            }
-        )
-        if progress_cb:
-            progress_cb(88.0 + (idx / len(wav_files)) * 10.0, f"Salvando faixa: {label}...")
+        return {
+            "key": stem_key,
+            "label": label,
+            "filename": out_name,
+            "size_bytes": out_path.stat().st_size,
+        }
+
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(wav_files)))) as pool:
+        for idx, entry in enumerate(pool.map(_export_one, wav_files), start=1):
+            stems_meta.append(entry)
+            if progress_cb:
+                progress_cb(88.0 + (idx / len(wav_files)) * 10.0, f"Salvando faixa: {entry['label']}...")
 
     def _order_key(item: dict) -> tuple[int, str]:
         k = item["key"]

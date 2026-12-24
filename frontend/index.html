@@ -191,10 +191,8 @@
                 <div class="field-group">
                   <label for="yt-stem-mode">Quantidade de faixas</label>
                   <select id="yt-stem-mode">
-                    <option value="roformer_6stems">Estúdio 6 Faixas (BS-RoFormer Voz + Demucs 6s)</option>
+                    <option value="bs_roformer_sw">BS-RoFormer SW (6 Faixas Multi — Estúdio)</option>
                     <option value="4stems_ft" selected>4 Faixas Pro — Mais limpo (htdemucs_ft)</option>
-                    <option value="roformer_vocals">Estúdio: Voz + Instrumental (BS-RoFormer)</option>
-                    <option value="melband_vocals">Estúdio: Voz + Instrumental (Mel-Band RoFormer)</option>
                     <option value="6stems">6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
                     <option value="4stems">4 Faixas (Voz, Bateria, Baixo, Outros)</option>
                     <option value="4stems_mdx">4 Faixas MDX Extra (alternativo)</option>
@@ -315,10 +313,8 @@
             <div class="field-group">
               <label for="local-stem-mode">Quantidade de faixas</label>
               <select id="local-stem-mode">
-                <option value="roformer_6stems">Estúdio 6 Faixas (BS-RoFormer Voz + Demucs 6s)</option>
+                <option value="bs_roformer_sw">BS-RoFormer SW (6 Faixas Multi — Estúdio)</option>
                 <option value="4stems_ft" selected>4 Faixas Pro — Mais limpo (htdemucs_ft)</option>
-                <option value="roformer_vocals">Estúdio: Voz + Instrumental (BS-RoFormer)</option>
-                <option value="melband_vocals">Estúdio: Voz + Instrumental (Mel-Band RoFormer)</option>
                 <option value="6stems">6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
                 <option value="4stems">4 Faixas (Voz, Bateria, Baixo, Outros)</option>
                 <option value="4stems_mdx">4 Faixas MDX Extra (alternativo)</option>
@@ -366,7 +362,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.9.0</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.10.0</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -482,8 +478,16 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.9.0</span>
+                <span class="mode-badge">v2.10.0</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>BS-RoFormer SW (6 Faixas Multi — Estúdio):</strong> substitui as opções antigas de RoFormer pelo modelo nativo <code>BS-Roformer-SW.ckpt</code>, separando Voz, Bateria, Baixo, Guitarra/Violão, Piano e Outros em um único passe otimizado (FP16 + prioridade suave).</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.9.0</span>
               </div>
               <ul>
                 <li><strong>Estúdio 6 Faixas (BS-RoFormer + Demucs 6s):</strong> separa a voz limpa com BS-RoFormer primeiro e divide o instrumental sem voz em Bateria, Baixo, Piano, Guitarra/Violão e Outros.</li>
