@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.2.0")
+app = FastAPI(title="Musique", version="4.3.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -247,7 +247,7 @@ _FFMPEG_RUBBERBAND_CACHE: dict[str, bool] = {}
 
 
 def _ffmpeg_has_rubberband(ffmpeg_path: str | None) -> bool:
-    """Detect once per ffmpeg binary whether the studio-grade rubberband filter is compiled in."""
+    """Probe once per ffmpeg binary whether rubberband runs cleanly with formant=preserved."""
     if not ffmpeg_path:
         return False
     if ffmpeg_path in _FFMPEG_RUBBERBAND_CACHE:
@@ -255,7 +255,22 @@ def _ffmpeg_has_rubberband(ffmpeg_path: str | None) -> bool:
     has_rb = False
     try:
         res = subprocess.run(
-            [ffmpeg_path, "-hide_banner", "-filters"],
+            [
+                ffmpeg_path,
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=44100:cl=stereo",
+                "-t",
+                "0.05",
+                "-af",
+                "rubberband=pitch=1.059463:formant=preserved",
+                "-f",
+                "null",
+                "-",
+            ],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -263,27 +278,32 @@ def _ffmpeg_has_rubberband(ffmpeg_path: str | None) -> bool:
             timeout=8,
             check=False,
         )
-        out = (res.stdout or "") + "\n" + (res.stderr or "")
-        has_rb = " rubberband " in out
+        has_rb = res.returncode == 0
     except Exception:
         has_rb = False
     _FFMPEG_RUBBERBAND_CACHE[ffmpeg_path] = has_rb
     return has_rb
 
 
-def _build_pitch_filters(pitch_semitones: int, speed: float, ffmpeg_path: str | None) -> list[str]:
-    """Build FFmpeg pitch/speed filters preferring Rubber Band for transparent studio quality."""
+def _build_pitch_filters(
+    pitch_semitones: int,
+    speed: float,
+    ffmpeg_path: str | None,
+    force_fallback: bool = False,
+) -> list[str]:
+    """Build FFmpeg pitch/speed filters preferring Rubber Band with universal fallback."""
     pitch = max(-12, min(12, int(pitch_semitones or 0)))
     spd = max(0.5, min(2.0, float(speed or 1.0)))
     filters: list[str] = []
     if pitch != 0:
         pitch_ratio = 2.0 ** (pitch / 12.0)
-        if _ffmpeg_has_rubberband(ffmpeg_path):
-            rb = f"rubberband=pitch={pitch_ratio:.6f}:formant=preserved:transients=crisp:pitchq=quality"
+        if not force_fallback and _ffmpeg_has_rubberband(ffmpeg_path):
+            rb = f"rubberband=pitch={pitch_ratio:.6f}:formant=preserved"
             if abs(spd - 1.0) > 0.005:
                 rb += f":tempo={spd:.6f}"
             filters.append(rb)
         else:
+            filters.append("aresample=44100")
             filters.append(f"asetrate=44100*{pitch_ratio:.6f}")
             filters.append("aresample=44100")
             filters.extend(_build_atempo_chain(spd / pitch_ratio))
@@ -295,7 +315,7 @@ def _build_pitch_filters(pitch_semitones: int, speed: float, ffmpeg_path: str | 
 def _pitch_cache_dir(folder: str, semitones: int) -> Path:
     digest = hashlib.md5(folder.encode("utf-8", errors="replace")).hexdigest()[:10]
     safe_folder = sanitize_filename(folder, max_length=48)
-    return TEMP_DIR / "pitch_cache" / f"{safe_folder}_{digest}" / f"{int(semitones):+d}st"
+    return TEMP_DIR / "pitch_cache_v2" / f"{safe_folder}_{digest}" / f"{int(semitones):+d}st"
 
 
 def _get_stem_display_name(folder_path: Path, fallback: str) -> str:
@@ -2787,6 +2807,8 @@ def api_mixer_pitch_stems(payload: MixerPitchStemsRequest) -> dict:
     has_rb = _ffmpeg_has_rubberband(ffmpeg_path)
     pf = _build_pitch_filters(semitones, 1.0, ffmpeg_path)
     af_str = ",".join(pf)
+    fallback_af_str = ",".join(_build_pitch_filters(semitones, 1.0, ffmpeg_path, force_fallback=True))
+    engine_used = {"name": "rubberband" if has_rb else "ffmpeg"}
 
     def _render_one(src: Path) -> tuple[str, str]:
         out_name = f"{src.stem}.mp3"
@@ -2805,11 +2827,27 @@ def api_mixer_pitch_stems(payload: MixerPitchStemsRequest) -> dict:
             "libmp3lame",
             "-b:a",
             "192k",
-            "-q:a",
-            "4",
             str(tmp_path),
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        if (proc.returncode != 0 or not tmp_path.is_file() or tmp_path.stat().st_size < 1024) and has_rb:
+            _remove_file_quiet(tmp_path)
+            fb_cmd = [
+                ffmpeg_path,
+                "-y",
+                "-i",
+                str(src),
+                "-af",
+                fallback_af_str,
+                "-codec:a",
+                "libmp3lame",
+                "-b:a",
+                "192k",
+                str(tmp_path),
+            ]
+            proc = subprocess.run(fb_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+            if proc.returncode == 0 and tmp_path.is_file():
+                engine_used["name"] = "ffmpeg"
         if proc.returncode != 0 or not tmp_path.is_file():
             _remove_file_quiet(tmp_path)
             raise RuntimeError(f"Erro ao processar {src.name}: {proc.stderr[-220:]}")
@@ -2827,7 +2865,7 @@ def api_mixer_pitch_stems(payload: MixerPitchStemsRequest) -> dict:
     return {
         "ok": True,
         "semitones": semitones,
-        "engine": "rubberband" if has_rb else "ffmpeg",
+        "engine": engine_used["name"],
         "files": files_map,
     }
 

@@ -9,14 +9,14 @@
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.2.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.2.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.2.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.3.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.3.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.3.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.2.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.3.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -26,7 +26,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.2.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.3.0" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -422,7 +422,6 @@
 
               <div class="mixer-actions">
                 <button type="button" id="btn-daw-export-open" class="btn btn-primary" title="Exportar projeto REAPER, Mix MP3/WAV ou ZIP">Exportar</button>
-                <button type="button" id="btn-mixer-share-cloud" class="btn btn-secondary" title="Compactar em ZIP leve + salvar sua mix/EQ/tom na Comunidade">Compartilhar DAW</button>
                 <button type="button" id="btn-mixer-folder" class="btn btn-secondary">Pasta</button>
                 <button type="button" id="btn-mixer-close" class="btn btn-ghost" title="Fechar sessão">&times;</button>
               </div>
@@ -486,8 +485,6 @@
                 </div>
               </div>
               <div class="fx-actions">
-                <button type="button" id="btn-mute-all" class="btn btn-secondary btn-sm">Mutar todas</button>
-                <button type="button" id="btn-unmute-all" class="btn btn-secondary btn-sm">Ativar todas</button>
                 <button type="button" id="btn-fx-reset" class="btn btn-ghost btn-sm">Resetar</button>
               </div>
               <span class="shortcut-hint">Espaço • 1–6 (M) • Shift+1–6 (S) • &larr;/&rarr; (&plusmn;5s)</span>
@@ -562,13 +559,15 @@
           <div class="panel community-panel">
             <div class="community-head">
               <div>
-                <span class="eyebrow">SERVIDOR COMPARTILHADO • NUVEM PERMANENTE</span>
-                <h2>Biblioteca da Comunidade</h2>
-                <p class="muted-sm">Compartilhe músicas MP3 e Sessões DAW em ZIP leve (até 50 MB por arquivo).</p>
+                <h2>Comunidade</h2>
+                <p class="muted-sm">Envie e baixe músicas MP3 e Sessões DAW em ZIP leve (até 50 MB por arquivo).</p>
               </div>
-              <div class="community-author-wrap">
-                <label for="community-author" class="version-label">Seu apelido <span class="req-star">*</span></label>
-                <input type="text" id="community-author" placeholder="Obrigatório para postar" maxlength="40" autocomplete="off" />
+              <div class="community-head-right">
+                <div class="community-author-wrap">
+                  <label for="community-author" class="version-label">Seu apelido <span class="req-star">*</span></label>
+                  <input type="text" id="community-author" placeholder="Obrigatório para postar" maxlength="40" autocomplete="off" />
+                </div>
+                <button type="button" id="btn-community-upload-open" class="btn btn-primary">Compartilhar na Comunidade</button>
               </div>
             </div>
 
@@ -602,19 +601,17 @@
         <section id="tab-settings" class="tab-content" role="tabpanel">
           <div class="panel settings-panel">
             <div class="settings-head">
-              <span class="eyebrow">CONFIGURAÇÕES</span>
-              <h2>Ajustes do Aplicativo</h2>
+              <h2>Configurações</h2>
             </div>
 
-            <!-- Temas Coesos (Preto & Branco + Variações) -->
+            <!-- Aparência, Checklist e Paletas -->
             <div class="theme-settings-card">
               <div class="theme-settings-head">
                 <div>
-                  <span class="eyebrow">TEMAS E PALETAS</span>
-                  <p class="muted-sm" style="margin-top:4px;">Cores 100% congruentes em botões, sliders, bordas e destaques.</p>
+                  <span class="eyebrow">APARÊNCIA &amp; TEMAS</span>
+                  <p class="muted-sm" style="margin-top:4px;">Títulos, botões, sliders e bordas seguem exatamente o tema ativo.</p>
                 </div>
                 <div class="theme-controls-row">
-                  <button type="button" id="btn-settings-theme" class="btn btn-secondary btn-sm">Mudar para Claro</button>
                   <div class="zoom-controls" title="Zoom da interface (Ctrl +/- / Ctrl 0)">
                     <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" title="Diminuir zoom">&minus;</button>
                     <button type="button" id="btn-zoom-reset" class="btn btn-ghost btn-sm" title="Resetar zoom">100%</button>
@@ -622,6 +619,27 @@
                   </div>
                 </div>
               </div>
+
+              <div class="settings-checklist">
+                <label class="switch-row settings-check-item" for="toggle-light-theme">
+                  <input type="checkbox" id="toggle-light-theme" />
+                  <span class="switch-ui" aria-hidden="true"></span>
+                  <span class="switch-text">
+                    <strong>Modo Claro</strong>
+                    <small>Alterna entre o visual escuro padrão e o modo claro.</small>
+                  </span>
+                </label>
+
+                <label class="switch-row settings-check-item" for="toggle-christmas">
+                  <input type="checkbox" id="toggle-christmas" />
+                  <span class="switch-ui" aria-hidden="true"></span>
+                  <span class="switch-text">
+                    <strong>🎄 Modo Natalino (opcional)</strong>
+                    <small>Paleta festiva (rubi, dourado e pinheiro) com luzinhas sutis e neve leve.</small>
+                  </span>
+                </label>
+              </div>
+
               <div class="theme-palette-grid" role="group" aria-label="Paletas de tema">
                 <button type="button" class="palette-chip" data-palette="mono">
                   <span class="swatch swatch-mono"></span>
@@ -650,44 +668,40 @@
               </div>
             </div>
 
-            <!-- Tema Natalino Opcional -->
-            <div class="toggle-card christmas-toggle-card">
-              <label class="switch-row" for="toggle-christmas">
-                <input type="checkbox" id="toggle-christmas" />
-                <span class="switch-ui" aria-hidden="true"></span>
-                <span class="switch-text">
-                  <strong>🎄 Modo Natalino (opcional)</strong>
-                  <small>Paleta festiva (rubi, dourado e pinheiro) com luzinhas sutis e neve leve.</small>
-                </span>
-              </label>
-            </div>
-
-            <!-- Pasta de Downloads -->
-            <div class="version-hero">
-              <div style="flex:1;min-width:220px;">
-                <span class="eyebrow">PASTA DE DOWNLOADS</span>
-                <p id="settings-downloads-dir" class="muted path-text">Carregando...</p>
-                <span id="settings-downloads-free" class="version-label"></span>
-              </div>
-              <div class="btn-row-wrap">
-                <button type="button" id="btn-copy-dl-dir" class="btn btn-ghost btn-sm">Copiar</button>
-                <button type="button" id="btn-pick-folder" class="btn btn-secondary btn-sm">Escolher Pasta</button>
-                <button type="button" id="btn-clear-cache" class="btn btn-ghost btn-sm">Limpar Cache</button>
-              </div>
-            </div>
-
-            <!-- Motores de IA -->
+            <!-- Motores de IA (Checklist) -->
             <div class="ai-panel-card">
               <div class="ai-panel-head">
                 <div>
                   <span class="eyebrow">MOTORES DE IA (SEPARAÇÃO DE FAIXAS)</span>
                   <h3 id="ai-status-title" style="margin:4px 0;">Verificando...</h3>
-                  <p class="muted">Instale o motor em outro disco se o C: estiver cheio.</p>
+                  <p class="muted-sm">Marque ou instale apenas o que precisar — dá para usar outro disco se o C: estiver cheio.</p>
                 </div>
-                <div class="ai-check-row">
+              </div>
+
+              <div class="ai-checklist">
+                <div class="ai-checklist-row">
                   <span id="ai-check-cpu" class="check-pill">○ CPU</span>
+                  <div class="ai-check-meta">
+                    <strong>Motor CPU leve (~600 MB)</strong>
+                    <small>Funciona em qualquer PC sem placa de vídeo dedicada.</small>
+                  </div>
+                  <button type="button" id="btn-install-ai-cpu" class="btn btn-secondary btn-sm">Instalar CPU</button>
+                </div>
+                <div class="ai-checklist-row">
                   <span id="ai-check-cuda" class="check-pill">○ GPU (CUDA)</span>
-                  <span id="ai-check-roformer" class="check-pill">○ Estúdio (RoFormer)</span>
+                  <div class="ai-check-meta">
+                    <strong>Motor GPU NVIDIA (CUDA)</strong>
+                    <small>Muito mais rápido para quem tem placa NVIDIA.</small>
+                  </div>
+                  <button type="button" id="btn-install-ai-cuda" class="btn btn-primary btn-sm">Instalar GPU</button>
+                </div>
+                <div class="ai-checklist-row">
+                  <span id="ai-check-roformer" class="check-pill">○ Estúdio</span>
+                  <div class="ai-check-meta">
+                    <strong>BS-RoFormer SW (6 faixas — Estúdio)</strong>
+                    <small>Qualidade máxima de separação.</small>
+                  </div>
+                  <button type="button" id="btn-install-roformer" class="btn btn-secondary btn-sm">Instalar RoFormer</button>
                 </div>
               </div>
 
@@ -698,31 +712,36 @@
                   <span id="settings-ai-free" class="version-label"></span>
                 </div>
                 <div class="btn-row-wrap">
-                  <button type="button" id="btn-copy-ai-dir" class="btn btn-ghost btn-sm">Copiar</button>
                   <button type="button" id="btn-open-ai-dir" class="btn btn-ghost btn-sm">Abrir</button>
-                  <button type="button" id="btn-pick-ai-folder" class="btn btn-secondary btn-sm">Escolher Disco / Pasta</button>
+                  <button type="button" id="btn-pick-ai-folder" class="btn btn-secondary btn-sm">Trocar Disco</button>
+                  <button type="button" id="btn-uninstall-ai" class="btn btn-danger btn-sm hidden">Desinstalar IA</button>
                 </div>
-              </div>
-
-              <div class="ai-install-actions">
-                <button type="button" id="btn-install-ai-cpu" class="btn btn-secondary">Instalar CPU leve (~600 MB)</button>
-                <button type="button" id="btn-install-ai-cuda" class="btn btn-primary">Instalar GPU NVIDIA (CUDA)</button>
-                <button type="button" id="btn-install-roformer" class="btn btn-secondary">Instalar BS-RoFormer (Estúdio)</button>
-                <button type="button" id="btn-copy-roformer-log" class="btn btn-ghost btn-sm">Ver Erro RoFormer</button>
-                <button type="button" id="btn-uninstall-ai" class="btn btn-danger hidden">Desinstalar IA</button>
               </div>
             </div>
 
-            <!-- Celular (PWA) -->
-            <div class="version-hero">
-              <div style="flex:1;min-width:200px;">
-                <span class="eyebrow">CELULAR (PWA)</span>
-                <p class="muted" style="margin:4px 0 6px;">Abra na mesma rede Wi-Fi e adicione à tela inicial.</p>
-                <code id="mobile-lan-url" style="font-size:0.86rem;">http://127.0.0.1:8765</code>
+            <!-- Pastas e Celular (compacto) -->
+            <div class="settings-util-card">
+              <div class="settings-util-row">
+                <div style="flex:1;min-width:200px;">
+                  <span class="eyebrow">PASTA DE DOWNLOADS</span>
+                  <p id="settings-downloads-dir" class="muted-sm path-text">Carregando...</p>
+                  <span id="settings-downloads-free" class="version-label"></span>
+                </div>
+                <div class="btn-row-wrap">
+                  <button type="button" id="btn-pick-folder" class="btn btn-secondary btn-sm">Trocar Pasta</button>
+                  <button type="button" id="btn-clear-cache" class="btn btn-ghost btn-sm">Limpar Cache</button>
+                </div>
               </div>
-              <div class="btn-row-wrap">
-                <button type="button" id="btn-copy-mobile-url" class="btn btn-ghost btn-sm">Copiar Link</button>
-                <button type="button" id="btn-pwa-install" class="btn btn-primary hidden">Instalar App</button>
+              <div class="settings-util-row">
+                <div style="flex:1;min-width:200px;">
+                  <span class="eyebrow">CELULAR (PWA)</span>
+                  <p class="muted-sm" style="margin:2px 0 4px;">Abra no mesmo Wi-Fi e adicione à tela inicial.</p>
+                  <code id="mobile-lan-url" style="font-size:0.84rem;">http://127.0.0.1:8765</code>
+                </div>
+                <div class="btn-row-wrap">
+                  <button type="button" id="btn-copy-mobile-url" class="btn btn-ghost btn-sm">Copiar Link</button>
+                  <button type="button" id="btn-pwa-install" class="btn btn-primary btn-sm hidden">Instalar App</button>
+                </div>
               </div>
             </div>
           </div>
@@ -734,7 +753,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.2.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.3.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -782,7 +801,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.2.0</h3>
+                  <h3>Novidades da v4.3.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -996,8 +1015,21 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.2.0</span>
+            <span class="mode-badge">v4.3.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Temas 100% congruentes:</strong> todos os títulos, eyebrows, badges e visores agora seguem a paleta ativa; removido o gradiente do logo no canto superior esquerdo.</li>
+            <li><strong>Mudança de tom blindada:</strong> probe real do <code>rubberband</code> + fallback automático universal (<code>aresample=44100,asetrate,atempo</code>) para nunca falhar em nenhum PC.</li>
+            <li><strong>Pop-ups 100% dentro do app:</strong> substituídos todos os avisos/perguntas/inputs nativos do Windows por um modal customizado no tema do Musique.</li>
+            <li><strong>Upload só na aba Nuvem:</strong> botão <strong>Compartilhar na Comunidade</strong> centralizado dentro da aba Nuvem (escolha Sessão DAW em ZIP ou MP3). Removidos botões redundantes na DAW e em Downloads.</li>
+            <li><strong>Downloads horizontais (meia largura):</strong> cards em formato horizontal em 2 colunas na aba Início.</li>
+            <li><strong>Configurações mais enxutas em checklist:</strong> aparência/temas e motores de IA organizados em lista limpa (sem "Ver Erro RoFormer").</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.2.0</span>
           </div>
           <ul>
             <li><strong>Mudança de tom em estúdio (processado):</strong> trocamos o delay em tempo real pelo processamento real via <strong>FFmpeg Rubber Band</strong> (com formantes preservados e transientes nítidos) + cache paralelo de stems, sem som metálico ou robótico.</li>
@@ -1086,7 +1118,54 @@
     </div>
   </div>
 
+  <!-- Modal: Compartilhar na Comunidade (centralizado na aba Nuvem) -->
+  <div id="community-upload-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="comm-upload-modal-title">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">COMUNIDADE</span>
+          <h2 id="comm-upload-modal-title">Compartilhar na Comunidade</h2>
+        </div>
+        <button type="button" id="btn-comm-upload-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="community-upload-tabs" role="tablist">
+        <button type="button" class="filter-pill comm-upload-kind active" data-kind="stems">Sessão DAW (ZIP)</button>
+        <button type="button" class="filter-pill comm-upload-kind" data-kind="mp3">Download MP3</button>
+      </div>
+      <div class="field-group">
+        <label for="comm-upload-select">Escolha o arquivo</label>
+        <select id="comm-upload-select" class="compact-select" style="width:100%;"></select>
+      </div>
+      <div class="field-group">
+        <label for="comm-upload-title">Título exibido na Comunidade</label>
+        <input type="text" id="comm-upload-title" maxlength="120" placeholder="Nome da música" />
+      </div>
+      <div class="field-group">
+        <label for="comm-upload-author">Seu apelido <span class="req-star">*</span></label>
+        <input type="text" id="comm-upload-author" maxlength="40" placeholder="Obrigatório para publicar" />
+      </div>
+      <p id="comm-upload-hint" class="muted-sm"></p>
+      <div class="modal-actions-row">
+        <button type="button" id="btn-comm-upload-cancel" class="btn btn-secondary">Cancelar</button>
+        <button type="button" id="btn-comm-upload-submit" class="btn btn-primary">Compartilhar na Comunidade</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal genérico customizado (substitui alert/confirm/prompt do Windows) -->
+  <div id="app-dialog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
+    <div class="modal-card app-dialog-card">
+      <h2 id="app-dialog-title">Musique</h2>
+      <p id="app-dialog-message" class="muted" style="white-space:pre-line;margin:6px 0 12px;"></p>
+      <input type="text" id="app-dialog-input" class="app-dialog-input hidden" autocomplete="off" />
+      <div class="modal-actions-row">
+        <button type="button" id="btn-app-dialog-cancel" class="btn btn-secondary">Cancelar</button>
+        <button type="button" id="btn-app-dialog-ok" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.2.0"></script>
+  <script src="/static/app.js?v=4.3.0"></script>
 </body>
 </html>
