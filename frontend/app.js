@@ -754,12 +754,28 @@ function initOnboarding() {
   }
 }
 
+function isLocalDesktopClient() {
+  return ["127.0.0.1", "localhost"].includes(window.location.hostname);
+}
+
+function syncExportDestPath() {
+  const el = $("export-dest-path");
+  if (!el) return;
+  if (isLocalDesktopClient()) {
+    el.textContent = state.downloadsDir || $("settings-downloads-dir")?.textContent || "Pasta de Downloads do Musique";
+  } else {
+    el.textContent = "Download direto no navegador do celular";
+  }
+}
+
 async function loadSettings() {
   try {
     const data = await apiJson("/api/settings");
-    if ($("settings-downloads-dir") && data.downloads_dir) {
-      $("settings-downloads-dir").textContent = data.downloads_dir;
+    if (data.downloads_dir) {
+      state.downloadsDir = data.downloads_dir;
+      if ($("settings-downloads-dir")) $("settings-downloads-dir").textContent = data.downloads_dir;
     }
+    syncExportDestPath();
     if (data.theme) applyTheme(data.theme, true);
     if (data.palette) applyPalette(data.palette, true);
     if (typeof data.christmas === "boolean") applyChristmasTheme(data.christmas, true);
@@ -874,8 +890,10 @@ async function pickDownloadsFolder() {
   btn.disabled = true;
   try {
     const data = await apiJson("/api/settings/pick-folder", { method: "POST" });
-    if (data.downloads_dir && $("settings-downloads-dir")) {
-      $("settings-downloads-dir").textContent = data.downloads_dir;
+    if (data.downloads_dir) {
+      state.downloadsDir = data.downloads_dir;
+      if ($("settings-downloads-dir")) $("settings-downloads-dir").textContent = data.downloads_dir;
+      syncExportDestPath();
     }
     if (!data.cancelled) {
       await loadLibrary();
@@ -3216,6 +3234,7 @@ async function exportMixerMix(format = "mp3", triggerBtn = null) {
   }));
 
   try {
+    const saveLocal = isLocalDesktopClient();
     const res = await fetch("/api/mixer/export", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3227,11 +3246,24 @@ async function exportMixerMix(format = "mp3", triggerBtn = null) {
         pitch_semitones: state.mixer.pitch,
         eq_gains: state.mixer.eqGains,
         eq_enabled: state.mixer.eqEnabled,
+        save_to_disk: saveLocal,
       }),
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || `Erro HTTP ${res.status}`);
+    }
+    if (saveLocal) {
+      const info = await res.json();
+      await loadLibrary();
+      if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
+      showToastCard({
+        title: `Mix ${ext.toUpperCase()} salva!`,
+        message: `Salvo em: ${info.saved_path}`,
+        type: "success",
+        duration: 7500,
+      });
+      return;
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -3275,6 +3307,7 @@ async function exportReaperProject() {
   }));
 
   try {
+    const saveLocal = isLocalDesktopClient();
     const res = await fetch("/api/mixer/export-reaper", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3288,11 +3321,23 @@ async function exportReaperProject() {
         eq_gains: state.mixer.eqGains,
         eq_enabled: state.mixer.eqEnabled,
         bake_fx: bakeFx,
+        save_to_disk: saveLocal,
       }),
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || `Erro HTTP ${res.status}`);
+    }
+    if (saveLocal) {
+      const info = await res.json();
+      if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
+      showToastCard({
+        title: "Projeto REAPER salvo!",
+        message: `Salvo em: ${info.saved_path} — dê 2 cliques no .rpp para abrir no REAPER.`,
+        type: "success",
+        duration: 8500,
+      });
+      return;
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -4420,8 +4465,42 @@ function bindEvents() {
         showToast("Abra uma faixa na DAW antes de exportar.");
         return;
       }
-      if ($("btn-exp-zip")) $("btn-exp-zip").href = `/api/files/stem-zip/${encodeSegment(state.mixer.folder)}`;
+      syncExportDestPath();
       if ($("daw-export-modal")) $("daw-export-modal").classList.remove("hidden");
+    });
+  }
+  if ($("btn-export-pick-dir")) {
+    $("btn-export-pick-dir").addEventListener("click", pickDownloadsFolder);
+  }
+  if ($("btn-export-open-dir")) {
+    $("btn-export-open-dir").addEventListener("click", () => openFolder("downloads"));
+  }
+  if ($("btn-exp-zip")) {
+    $("btn-exp-zip").addEventListener("click", async () => {
+      if (!state.mixer.folder) return;
+      if (!isLocalDesktopClient()) {
+        window.location.href = `/api/files/stem-zip/${encodeSegment(state.mixer.folder)}`;
+        return;
+      }
+      const btn = $("btn-exp-zip");
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Salvando ZIP...";
+      try {
+        const info = await apiJson(`/api/files/stem-zip-save/${encodeSegment(state.mixer.folder)}`, { method: "POST" });
+        if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
+        showToastCard({
+          title: "ZIP de faixas salvo!",
+          message: `Salvo em: ${info.saved_path}`,
+          type: "success",
+          duration: 7500,
+        });
+      } catch (err) {
+        showToast(err.message || "Erro ao salvar ZIP.", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
     });
   }
   if ($("btn-daw-export-close")) {

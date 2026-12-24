@@ -183,6 +183,10 @@ def main() -> None:
         try:
             import webview  # type: ignore
 
+            try:
+                webview.settings["ALLOW_DOWNLOADS"] = True
+            except Exception:
+                pass
             webview.create_window(
                 "Musique",
                 url,

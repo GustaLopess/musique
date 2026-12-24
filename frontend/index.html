@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.4.2" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.4.2" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.4.2" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.5.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.4.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.5.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -29,7 +29,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.4.2" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.5.0" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -764,7 +764,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.4.2</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -812,7 +812,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.4.2</h3>
+                  <h3>Novidades da v4.5.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -969,18 +969,28 @@
         </div>
         <button type="button" id="btn-daw-export-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
       </div>
+      <div class="export-dest-banner">
+        <div class="export-dest-info">
+          <span class="version-label">SALVANDO EM</span>
+          <code id="export-dest-path" class="export-dest-path">Pasta de Downloads</code>
+        </div>
+        <div class="btn-row-wrap">
+          <button type="button" id="btn-export-pick-dir" class="btn btn-secondary btn-xs">Trocar Pasta</button>
+          <button type="button" id="btn-export-open-dir" class="btn btn-ghost btn-xs">Abrir Pasta</button>
+        </div>
+      </div>
       <div class="export-option-grid">
         <div class="export-option-card export-option-featured">
           <div class="export-option-info">
             <span class="mode-badge">REAPER (.RPP)</span>
-            <h3>Projeto do REAPER (ZIP)</h3>
-            <p class="muted-sm">Gera o arquivo <code>.rpp</code> pronto com BPM, volumes, pan, mute/solo e todas as faixas na pasta <code>Audio/</code>. Basta extrair e abrir no REAPER.</p>
+            <h3>Projeto do REAPER</h3>
+            <p class="muted-sm">No PC, cria a pasta <code>&lt;Música&gt; - REAPER</code> com <code>.rpp</code> + <code>Audio/</code> pronta e já abre o Explorer selecionando o arquivo. No celular, baixa em ZIP.</p>
             <label class="export-check-row" for="exp-reaper-bake">
               <input type="checkbox" id="exp-reaper-bake" />
               <span>Renderizar EQ/Tom/BPM nos áudios (opcional)</span>
             </label>
           </div>
-          <button type="button" id="btn-exp-reaper" class="btn btn-primary">Baixar Projeto REAPER</button>
+          <button type="button" id="btn-exp-reaper" class="btn btn-primary">Exportar REAPER</button>
         </div>
 
         <div class="export-option-card">
@@ -1007,7 +1017,7 @@
             <h3>Todas as Faixas Separadas</h3>
             <p class="muted-sm">Baixa um pacote ZIP contendo todas as faixas individuais originais da pasta.</p>
           </div>
-          <a id="btn-exp-zip" class="btn btn-secondary" href="#" download>Baixar Faixas (ZIP)</a>
+          <button type="button" id="btn-exp-zip" class="btn btn-secondary">Salvar Faixas (ZIP)</button>
         </div>
       </div>
     </div>
@@ -1026,8 +1036,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.4.2</span>
+            <span class="mode-badge">v4.5.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Exportação com pasta visível + Explorer automático:</strong> no PC, o <strong>Exportar</strong> (REAPER, Mix MP3/WAV e ZIP) agora mostra exatamente onde será salvo, permite trocar/abrir a pasta na hora, salva direto na sua pasta de Downloads do Musique e abre o Explorer destacando o arquivo pronto.</li>
+            <li><strong>Projeto REAPER pronto para abrir:</strong> salvo como pasta <code>&lt;Música&gt; - REAPER</code> com <code>.rpp</code> + <code>Audio/</code> (sem precisar extrair ZIP no PC).</li>
+            <li><strong>Downloads nativos ativados no WebView2:</strong> <code>ALLOW_DOWNLOADS</code> habilitado em <code>run.py</code>.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.4.2</span>
           </div>
           <ul>
             <li><strong>Fim definitivo do "Interface não encontrada" (porta zumbi):</strong> <code>run.py</code> não usa mais <code>SO_REUSEADDR</code> no Windows e encerra processos presos nas portas <code>8765/8766</code> antes de subir (o instalador também limpa portas zumbis).</li>
@@ -1233,6 +1253,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.4.2"></script>
+  <script src="/static/app.js?v=4.5.0"></script>
 </body>
 </html>

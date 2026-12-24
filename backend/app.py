@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.4.2")
+app = FastAPI(title="Musique", version="4.5.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -151,6 +151,7 @@ class MixerExportRequest(BaseModel):
     pitch_semitones: int = 0
     eq_gains: list[float] | None = None
     eq_enabled: bool = True
+    save_to_disk: bool = False
 
 
 class MixerReaperExportRequest(BaseModel):
@@ -163,6 +164,7 @@ class MixerReaperExportRequest(BaseModel):
     eq_gains: list[float] | None = None
     eq_enabled: bool = True
     bake_fx: bool = False
+    save_to_disk: bool = False
 
 
 class MixerPitchStemsRequest(BaseModel):
@@ -2615,8 +2617,22 @@ def api_file_stem_peaks(folder: str, filename: str, bins: int = 180) -> dict:
     return {"peaks": peaks}
 
 
-@app.post("/api/mixer/export")
-def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
+def _reveal_in_explorer(path: Path) -> None:
+    """Open Windows Explorer highlighting the newly exported file (best-effort)."""
+    if sys.platform != "win32":
+        return
+    try:
+        resolved = path.resolve()
+        subprocess.Popen(["explorer.exe", f"/select,{resolved}"])
+    except Exception:
+        try:
+            os.startfile(str(path.parent.resolve()))  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+
+@app.post("/api/mixer/export", response_model=None)
+def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
     ffmpeg_path = get_ffmpeg_path()
     if not ffmpeg_path:
         raise HTTPException(status_code=500, detail="FFmpeg nÃ£o encontrado para exportar a mix.")
@@ -2707,6 +2723,19 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
     media_type = "audio/wav" if ext == "wav" else "audio/mpeg"
     display_name = _get_stem_display_name(folder_path, payload.folder)
     download_name = f"{sanitize_filename(display_name, max_length=75)}_mix.{ext}"
+    if payload.save_to_disk:
+        dest_dir = get_downloads_dir()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        final_path = dest_dir / download_name
+        shutil.move(str(tmp_out_path), str(final_path))
+        _invalidate_library_cache()
+        _reveal_in_explorer(final_path)
+        return {
+            "ok": True,
+            "saved_path": str(final_path),
+            "filename": final_path.name,
+            "folder": str(dest_dir),
+        }
     return FileResponse(
         tmp_out_path,
         media_type=media_type,
@@ -2853,8 +2882,8 @@ def _cleanup_paths(paths: list[Path]) -> None:
         _remove_file_quiet(p)
 
 
-@app.post("/api/mixer/export-reaper")
-def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse:
+@app.post("/api/mixer/export-reaper", response_model=None)
+def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse | dict:
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
     except ValueError as exc:
@@ -2954,6 +2983,29 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse:
         master_volume=float(payload.master_volume if payload.master_volume is not None else 1.0),
         baked=do_bake,
     )
+
+    if payload.save_to_disk:
+        dest_root = get_downloads_dir()
+        proj_dir = dest_root / f"{safe_name} - REAPER"
+        audio_dir = proj_dir / "Audio"
+        try:
+            audio_dir.mkdir(parents=True, exist_ok=True)
+            rpp_path = proj_dir / f"{safe_name}.rpp"
+            rpp_path.write_text(rpp_text, encoding="utf-8")
+            for arc, src_path in audio_entries:
+                rel_name = Path(arc).name
+                shutil.copy2(str(src_path), str(audio_dir / rel_name))
+        except Exception as exc:
+            _cleanup_paths(temp_files)
+            raise HTTPException(status_code=500, detail=f"Erro ao salvar projeto do REAPER: {exc}") from exc
+        _cleanup_paths(temp_files)
+        _reveal_in_explorer(rpp_path)
+        return {
+            "ok": True,
+            "saved_path": str(rpp_path),
+            "filename": rpp_path.name,
+            "folder": str(proj_dir),
+        }
 
     tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
     tmp_zip_path = Path(tmp_zip.name)
@@ -3121,6 +3173,41 @@ def api_file_stem_zip(folder: str) -> FileResponse:
         filename=zip_filename,
         background=BackgroundTask(_remove_file_quiet, tmp_zip_path),
     )
+
+
+@app.post("/api/files/stem-zip-save/{folder}")
+def api_file_stem_zip_save(folder: str) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+
+    audio_files = [
+        p for p in sorted(folder_path.iterdir()) if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
+    ]
+    if not audio_files:
+        raise HTTPException(status_code=404, detail="Nenhuma faixa de áudio encontrada nessa pasta.")
+
+    dest_dir = get_downloads_dir()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    display_name = _get_stem_display_name(folder_path, folder)
+    zip_path = dest_dir / f"{sanitize_filename(display_name, max_length=85)}_faixas.zip"
+    try:
+        with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_STORED) as zf:
+            for audio in audio_files:
+                zf.write(audio, arcname=audio.name)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao salvar ZIP: {exc}") from exc
+
+    _reveal_in_explorer(zip_path)
+    return {
+        "ok": True,
+        "saved_path": str(zip_path),
+        "filename": zip_path.name,
+        "folder": str(dest_dir),
+    }
 
 
 # ==================== SERVIDOR COMPARTILHADO (SUPABASE) ====================
