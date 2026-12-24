@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#6c63ff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Musique" />
+  <title>Musique</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
+  <link rel="icon" type="image/png" href="/static/favicon.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <img src="/static/favicon.png" alt="Logo" width="44" height="44" style="border-radius:12px;" />
+        </div>
+        <div>
+          <h1>Musique</h1>
+          <p class="subtitle">YouTube e Instagram em MP3 ou MP4 + separação de faixas por IA</p>
+        </div>
+      </div>
+      <div class="status-badges">
+        <button type="button" id="btn-update-badge" class="badge badge-accent hidden" title="Nova versão disponível!">
+          Atualização disponível!
+        </button>
+        <span id="gpu-badge" class="badge badge-neutral">GPU...</span>
+        <span id="ffmpeg-badge" class="badge badge-neutral">FFmpeg</span>
+        <div class="toolbar-group">
+          <div class="zoom-controls" title="Zoom da interface (Ctrl +/- / Ctrl 0)">
+            <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" title="Diminuir zoom">&minus;</button>
+            <button type="button" id="btn-zoom-reset" class="btn btn-ghost btn-sm" title="Resetar zoom">100%</button>
+            <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" title="Aumentar zoom">+</button>
+          </div>
+          <div class="accent-dots" title="Cor de destaque">
+            <button type="button" class="accent-dot" data-accent="#6c63ff" style="background:#6c63ff" aria-label="Roxo"></button>
+            <button type="button" class="accent-dot" data-accent="#22d3ee" style="background:#22d3ee" aria-label="Ciano"></button>
+            <button type="button" class="accent-dot" data-accent="#ec4899" style="background:#ec4899" aria-label="Rosa"></button>
+            <button type="button" class="accent-dot" data-accent="#22c55e" style="background:#22c55e" aria-label="Verde"></button>
+            <button type="button" class="accent-dot" data-accent="#f97316" style="background:#f97316" aria-label="Laranja"></button>
+          </div>
+          <button type="button" id="btn-theme-toggle" class="btn btn-secondary btn-sm" title="Alternar tema claro/escuro">
+            Claro
+          </button>
+        </div>
+        <button type="button" id="btn-update-ytdlp" class="btn btn-secondary btn-sm" title="Atualizar motor de download (yt-dlp)">
+          Atualizar yt-dlp
+        </button>
+        <button type="button" id="btn-shutdown" class="btn btn-danger btn-sm" title="Encerrar o servidor local do app">
+          Encerrar
+        </button>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <section class="panel input-panel">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="youtube" role="tab" aria-selected="true">
+            YouTube / Instagram &rarr; MP3 / MP4
+          </button>
+          <button type="button" class="tab" data-tab="local" role="tab" aria-selected="false">
+            Separar Arquivo Local
+          </button>
+          <button type="button" class="tab" data-tab="version" role="tab" aria-selected="false">
+            Versão
+          </button>
+        </div>
+
+        <!-- Tab 1: YouTube / Instagram -->
+        <div id="tab-youtube" class="tab-content active">
+          <div class="field-group">
+            <label for="yt-url">Link(s) do vídeo, música, Reel ou playlist (1 por linha para fila)</label>
+            <div class="url-row url-row-top">
+              <textarea
+                id="yt-url"
+                rows="2"
+                placeholder="https://www.youtube.com/watch?v=... ou https://www.instagram.com/reel/... (cole ou arraste links)"
+                autocomplete="off"
+              ></textarea>
+              <div class="url-btn-stack">
+                <button type="button" id="btn-paste-url" class="btn btn-secondary btn-sm">Colar</button>
+                <button type="button" id="btn-analyze" class="btn btn-secondary btn-sm">Analisar</button>
+                <button type="button" id="btn-clear-form" class="btn btn-ghost btn-sm" title="Limpar links e trecho">Limpar</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="video-preview" class="video-preview hidden">
+            <img id="preview-thumb" src="" alt="Thumbnail do vídeo" />
+            <div class="preview-meta">
+              <h3 id="preview-title">Título</h3>
+              <p id="preview-uploader">Canal</p>
+              <div class="preview-pills">
+                <span id="preview-platform" class="duration-pill hidden"></span>
+                <span id="preview-duration" class="duration-pill">0:00</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="options-grid-2">
+            <div class="field-group">
+              <label for="yt-format">Formato</label>
+              <select id="yt-format">
+                <option value="mp3" selected>MP3 (somente áudio)</option>
+                <option value="mp4">MP4 (vídeo + áudio)</option>
+              </select>
+            </div>
+            <div id="yt-bitrate-group" class="field-group">
+              <label for="yt-bitrate">Qualidade do MP3</label>
+              <select id="yt-bitrate">
+                <option value="128">128 kbps (mais leve)</option>
+                <option value="192" selected>192 kbps (equilibrado)</option>
+                <option value="320">320 kbps (máxima)</option>
+              </select>
+            </div>
+            <div id="yt-video-quality-group" class="field-group hidden">
+              <label for="yt-video-quality">Qualidade do vídeo</label>
+              <select id="yt-video-quality">
+                <option value="best" selected>Melhor disponível</option>
+                <option value="1080">Até 1080p (Full HD)</option>
+                <option value="720">Até 720p (HD)</option>
+                <option value="480">Até 480p</option>
+                <option value="360">Até 360p (mais leve)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="extra-options-card">
+            <div class="options-grid-2">
+              <div class="field-group">
+                <label for="yt-start-time">Início do trecho (opcional)</label>
+                <input type="text" id="yt-start-time" placeholder="ex.: 0:30" autocomplete="off" />
+              </div>
+              <div class="field-group">
+                <label for="yt-end-time">Fim do trecho (opcional)</label>
+                <input type="text" id="yt-end-time" placeholder="ex.: 1:45" autocomplete="off" />
+              </div>
+            </div>
+            <div class="inline-checks">
+              <label id="yt-embed-meta-wrap" class="check-label">
+                <input type="checkbox" id="yt-embed-meta" checked />
+                <span>Embutir capa e tags ID3 no MP3</span>
+              </label>
+              <label class="check-label">
+                <input type="checkbox" id="yt-expand-playlist" checked />
+                <span>Expandir playlists do YouTube (até 25 itens)</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="yt-separate-card" class="toggle-card">
+            <label class="switch-row" for="yt-separate-toggle">
+              <input type="checkbox" id="yt-separate-toggle" />
+              <span class="switch-ui" aria-hidden="true"></span>
+              <span class="switch-text">
+                <strong>Separar faixas da música após baixar</strong>
+                <small>Voz, bateria, baixo, teclado/piano, guitarra e outros (1 link por vez)</small>
+              </span>
+            </label>
+
+            <div id="yt-stem-options" class="stem-options hidden">
+              <div class="options-grid-3">
+                <div class="field-group">
+                  <label for="yt-stem-mode">Quantidade de faixas</label>
+                  <select id="yt-stem-mode">
+                    <option value="6stems" selected>6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
+                    <option value="4stems">4 Faixas (Voz, Bateria, Baixo, Outros)</option>
+                    <option value="4stems_ft">4 Faixas Pro — Alta precisão (htdemucs_ft)</option>
+                    <option value="4stems_mdx">4 Faixas MDX Extra (alternativo)</option>
+                    <option value="2stems">2 Faixas (Voz + Instrumental)</option>
+                    <option value="2stems_guitar">2 Faixas (Guitarra/Violão + Restante)</option>
+                    <option value="2stems_piano">2 Faixas (Teclado/Piano + Restante)</option>
+                    <option value="2stems_drums">2 Faixas (Bateria + Play-along)</option>
+                    <option value="2stems_bass">2 Faixas (Baixo + Play-along)</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="yt-stem-format">Formato das faixas</label>
+                  <select id="yt-stem-format">
+                    <option value="mp3" selected>MP3 320 kbps</option>
+                    <option value="wav">WAV sem perdas</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="yt-device">Processamento IA</label>
+                  <select id="yt-device">
+                    <option value="auto" selected>Automático (GPU &rarr; CPU)</option>
+                    <option value="cuda">Forçar GPU (CUDA)</option>
+                    <option value="cpu">Forçar CPU</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <button type="button" id="btn-download" class="btn btn-primary btn-lg">
+              Baixar MP3
+            </button>
+          </div>
+
+          <!-- Progress Banner (kept only on the Downloads screen) -->
+          <div id="progress-banner" class="progress-banner hidden" aria-live="polite">
+            <div class="progress-header">
+              <span id="progress-message">Preparando...</span>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span id="progress-eta" class="muted" style="font-size:0.78rem;"></span>
+                <span id="progress-pct">0%</span>
+                <button type="button" id="btn-cancel-job" class="btn btn-danger btn-sm hidden">Cancelar</button>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <p id="progress-error" class="progress-error hidden"></p>
+          </div>
+
+          <!-- Library (kept only on the Downloads screen) -->
+          <div class="library-grid inner-library">
+            <div class="library-card-box">
+              <div class="panel-header-row">
+                <h2>Downloads <span id="downloads-count" class="count-pill">0</span></h2>
+                <button type="button" id="btn-open-downloads" class="btn btn-ghost btn-sm">Abrir Pasta</button>
+              </div>
+              <div class="library-filter-row">
+                <input type="text" id="lib-search" placeholder="Buscar por nome..." autocomplete="off" />
+                <select id="lib-sort" class="compact-select" title="Ordenar downloads">
+                  <option value="recent" selected>Recentes</option>
+                  <option value="name">Nome A–Z</option>
+                  <option value="size">Maior tamanho</option>
+                </select>
+                <div class="filter-pills">
+                  <button type="button" class="filter-pill active" data-filter="all">Todos</button>
+                  <button type="button" class="filter-pill" data-filter="mp3">MP3</button>
+                  <button type="button" class="filter-pill" data-filter="mp4">MP4</button>
+                </div>
+              </div>
+              <div id="downloads-list" class="library-list">
+                <p class="empty-state">Nenhum arquivo baixado ainda.</p>
+              </div>
+            </div>
+
+            <div class="library-card-box">
+              <div class="panel-header-row">
+                <h2>Faixas Separadas <span id="stems-count" class="count-pill">0</span></h2>
+                <button type="button" id="btn-open-stems" class="btn btn-ghost btn-sm">Abrir Pasta</button>
+              </div>
+              <div id="stems-list" class="library-list">
+                <p class="empty-state">Nenhuma separação realizada ainda.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Local File -->
+        <div id="tab-local" class="tab-content">
+          <div id="drop-zone" class="drop-zone" tabindex="0">
+            <input
+              type="file"
+              id="local-file-input"
+              accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,.webm,.wma"
+              hidden
+            />
+            <div class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              </svg>
+            </div>
+            <p class="drop-title">Arraste um áudio aqui ou clique para escolher</p>
+            <p class="drop-hint">MP3, WAV, M4A, FLAC, OGG</p>
+            <p id="selected-file-label" class="selected-file hidden"></p>
+          </div>
+
+          <div class="options-grid-3">
+            <div class="field-group">
+              <label for="local-stem-mode">Quantidade de faixas</label>
+              <select id="local-stem-mode">
+                <option value="6stems" selected>6 Faixas (Voz, Bateria, Baixo, Teclado, Guitarra/Violão, Outros)</option>
+                <option value="4stems">4 Faixas (Voz, Bateria, Baixo, Outros)</option>
+                <option value="4stems_ft">4 Faixas Pro — Alta precisão (htdemucs_ft)</option>
+                <option value="4stems_mdx">4 Faixas MDX Extra (alternativo)</option>
+                <option value="2stems">2 Faixas (Voz + Instrumental)</option>
+                <option value="2stems_guitar">2 Faixas (Guitarra/Violão + Restante)</option>
+                <option value="2stems_piano">2 Faixas (Teclado/Piano + Restante)</option>
+                <option value="2stems_drums">2 Faixas (Bateria + Play-along)</option>
+                <option value="2stems_bass">2 Faixas (Baixo + Play-along)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="local-stem-format">Formato das faixas</label>
+              <select id="local-stem-format">
+                <option value="mp3" selected>MP3 320 kbps</option>
+                <option value="wav">WAV sem perdas</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="local-device">Processamento IA</label>
+              <select id="local-device">
+                <option value="auto" selected>Automático (GPU &rarr; CPU)</option>
+                <option value="cuda">Forçar GPU (CUDA)</option>
+                <option value="cpu">Forçar CPU</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <button type="button" id="btn-separate-local" class="btn btn-primary btn-lg" disabled>
+              Separar Faixas
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Version & Changelog -->
+        <div id="tab-version" class="tab-content">
+          <div class="version-hero">
+            <div>
+              <span class="eyebrow">SOBRE O APLICATIVO</span>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.3.1</span></h2>
+              <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
+            </div>
+            <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
+              Atualizar yt-dlp
+            </button>
+          </div>
+
+          <div class="version-grid">
+            <div class="version-card">
+              <span class="version-label">Motor de download (yt-dlp)</span>
+              <strong id="ver-ytdlp">Verificando...</strong>
+            </div>
+            <div class="version-card">
+              <span class="version-label">FFmpeg</span>
+              <strong id="ver-ffmpeg">Verificando...</strong>
+            </div>
+            <div class="version-card">
+              <span class="version-label">Processamento IA</span>
+              <strong id="ver-gpu">Verificando...</strong>
+            </div>
+          </div>
+
+          <div class="version-hero">
+            <div style="flex:1;min-width:220px;">
+              <span class="eyebrow">CELULAR (ANDROID E IPHONE — PWA)</span>
+              <h3 style="margin:4px 0;">Instale o Musique na tela inicial</h3>
+              <p class="muted" style="margin-bottom:6px;">
+                <strong>Android (Chrome):</strong> abra o link abaixo e toque em <em>Instalar app</em>.<br />
+                <strong>iPhone (Safari):</strong> abra o link, toque em <em>Compartilhar</em> &rarr; <em>Adicionar à Tela de Início</em>.
+              </p>
+              <code id="mobile-lan-url" style="font-size:0.86rem;">http://127.0.0.1:8765</code>
+            </div>
+            <div class="btn-row-wrap">
+              <button type="button" id="btn-copy-mobile-url" class="btn btn-ghost btn-sm">Copiar Link</button>
+              <button type="button" id="btn-pwa-install" class="btn btn-primary hidden">Instalar App</button>
+            </div>
+          </div>
+
+          <div class="version-hero">
+            <div style="flex:1;min-width:220px;">
+              <span class="eyebrow">ATUALIZAÇÕES NA NUVEM</span>
+              <h3 id="upd-status-title" style="margin:4px 0;">Configure um repositório ou URL</h3>
+              <p id="upd-notes" class="muted" style="margin-bottom:8px;">Suporta GitHub Releases (ex.: <code>usuario/musique</code>) ou URL direta de <code>version.json</code>.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="text" id="upd-source-input" placeholder="usuario/musique ou https://.../version.json" style="flex:1;min-width:200px;" />
+                <button type="button" id="btn-upd-save" class="btn btn-secondary btn-sm">Salvar</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-direction:column;align-items:flex-end;">
+              <button type="button" id="btn-upd-check" class="btn btn-secondary">Verificar Atualizações</button>
+              <button type="button" id="btn-upd-install" class="btn btn-primary hidden">Baixar e Atualizar</button>
+            </div>
+          </div>
+
+          <div class="version-hero">
+            <div style="flex:1;min-width:240px;">
+              <span class="eyebrow">PASTA DE DOWNLOADS</span>
+              <p id="settings-downloads-dir" class="muted path-text">Carregando...</p>
+              <span id="settings-downloads-free" class="version-label"></span>
+            </div>
+            <div class="btn-row-wrap">
+              <button type="button" id="btn-copy-dl-dir" class="btn btn-ghost btn-sm">Copiar</button>
+              <button type="button" id="btn-pick-folder" class="btn btn-secondary btn-sm">Escolher Pasta</button>
+              <button type="button" id="btn-clear-cache" class="btn btn-ghost btn-sm">Limpar Cache</button>
+              <button type="button" id="btn-open-tutorial" class="btn btn-ghost btn-sm">Tutorial</button>
+            </div>
+          </div>
+
+          <div class="ai-panel-card">
+            <div class="ai-panel-head">
+              <div>
+                <span class="eyebrow">MOTORES DE IA (SEPARAÇÃO DE FAIXAS — DEMUCS)</span>
+                <h3 id="ai-status-title" style="margin:4px 0;">Verificando...</h3>
+                <p class="muted">Escolha onde instalar os arquivos pesados da IA (recomendado outro disco se o C: estiver cheio).</p>
+              </div>
+              <div class="ai-check-row">
+                <span id="ai-check-cpu" class="check-pill">○ CPU</span>
+                <span id="ai-check-cuda" class="check-pill">○ GPU (CUDA)</span>
+              </div>
+            </div>
+
+            <div class="ai-dir-row">
+              <div style="flex:1;min-width:200px;">
+                <span class="version-label">Pasta / Disco do Motor de IA e Modelos</span>
+                <p id="settings-ai-dir" class="path-text">Padrão do aplicativo</p>
+                <span id="settings-ai-free" class="version-label"></span>
+              </div>
+              <div class="btn-row-wrap">
+                <button type="button" id="btn-copy-ai-dir" class="btn btn-ghost btn-sm">Copiar</button>
+                <button type="button" id="btn-open-ai-dir" class="btn btn-ghost btn-sm">Abrir</button>
+                <button type="button" id="btn-pick-ai-folder" class="btn btn-secondary btn-sm">Escolher Disco / Pasta</button>
+              </div>
+            </div>
+
+            <div class="ai-install-actions">
+              <button type="button" id="btn-install-ai-cpu" class="btn btn-secondary">
+                Instalar Motor CPU leve (~600 MB)
+              </button>
+              <button type="button" id="btn-install-ai-cuda" class="btn btn-primary">
+                Instalar Motor GPU NVIDIA (CUDA, ~5 GB)
+              </button>
+              <button type="button" id="btn-uninstall-ai" class="btn btn-danger hidden">
+                Desinstalar Motor de IA
+              </button>
+            </div>
+          </div>
+
+          <div class="changelog">
+            <h3>Novidades</h3>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.3.0</span>
+                <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Versão para celular (Android e iPhone via PWA):</strong> instale direto na tela inicial sem loja de apps, com layout otimizado para toque, barra inferior fixa no celular e <code>sw.js</code> para carregamento rápido.</li>
+                <li>Suporte a acesso pela rede Wi-Fi local (<code>--lan</code>) e card de instalação na aba <strong>Versão</strong>.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.2.0</span>
+              </div>
+              <ul>
+                <li>Novo botão <strong>Desinstalar Motor de IA</strong> para liberar espaço e reinstalar em outro disco.</li>
+                <li>Barra de progresso e biblioteca de downloads mantidas <strong>apenas na aba principal</strong> — deixando as outras abas limpas.</li>
+                <li>Verificação de atualizações sempre busca a <strong>release mais recente</strong> sem cache antigo.</li>
+                <li>Refino visual nos cards, espaçamentos e contraste da interface.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.1.1</span>
+              </div>
+              <ul>
+                <li>Escolha automática do CUDA exato por placa NVIDIA: <strong>CUDA 12.8</strong> (RTX 50xx), <strong>CUDA 12.4</strong> (RTX 20xx/30xx/40xx) e <strong>CUDA 11.8</strong> (GTX 9xx/10xx/16xx).</li>
+                <li>Fallback inteligente pelo nome da GPU caso o driver não informe <code>compute_cap</code>.</li>
+                <li>Botão para <strong>Reinstalar GPU compatível</strong> quando a versão CUDA instalada não bate com a placa.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.1.0</span>
+              </div>
+              <ul>
+                <li>Verificação real de motores de IA instalados (<strong>✓ CPU</strong> / <strong>✓ GPU CUDA</strong>), bloqueando reinstalações duplicadas.</li>
+                <li>Correção do instalador de GPU: nunca baixa CPU silenciosamente quando você pede GPU (CUDA).</li>
+                <li>Escolha de <strong>outro disco/pasta</strong> para instalar o motor de IA e os modelos (<code>TORCH_HOME</code>).</li>
+                <li><strong>Modo claro</strong> corrigido em pop-ups, modais, avisos e cartões, com transição suave entre temas.</li>
+                <li><strong>Notificações em formato de cards</strong> no canto inferior direito ao terminar downloads e separações.</li>
+                <li>Interface mais limpa com toolbar agrupada e badge de atualização disponível no topo.</li>
+                <li><strong>Volume Mestre (Master)</strong> e botões <strong>Mutar todas / Ativar todas</strong> no mixer.</li>
+                <li>Ordenação da biblioteca (Recentes / A–Z / Tamanho), contadores totais, espaço livre em disco, limpar cache, copiar caminhos e limpar formulário.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.0.0</span>
+              </div>
+              <ul>
+                <li>Novo nome <strong>Musique</strong> e ícone personalizado nos atalhos e instalador.</li>
+                <li>Janela nativa leve de aplicativo (<code>pywebview</code> com fallback para modo janela <code>--app</code>).</li>
+                <li>Fila de downloads, expansão de playlists do YouTube e corte de trecho (Início/Fim).</li>
+                <li>Tags ID3 e capa do vídeo embutidas automaticamente no MP3.</li>
+                <li>Waveform interativa no mixer, velocidade (0.5x–2.0x), tom (pitch), exportação da mix e atalhos de teclado.</li>
+                <li>Seletor de dispositivo IA (Auto/GPU/CPU) com fallback automático de CUDA para CPU.</li>
+                <li>Botões de atualizar <code>yt-dlp</code> e encerrar app direto na interface.</li>
+                <li>Instalador 100% oculto (sem CMD) com barra nativa, verificação de espaço e troca automática de disco.</li>
+                <li>Otimizações de desempenho nas waveforms, picos com NumPy, conversão paralela de stems e cache.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v1.2.0</span>
+              </div>
+              <ul>
+                <li>Download de vídeos em MP4 (melhor qualidade, 1080p, 720p, 480p ou 360p).</li>
+                <li>Player de vídeo integrado na biblioteca de downloads.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v1.1.0</span>
+              </div>
+              <ul>
+                <li>Suporte a Reels e vídeos do Instagram (com suporte opcional a <code>cookies.txt</code>).</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v1.0.0</span>
+              </div>
+              <ul>
+                <li>Download do YouTube em MP3 (128/192/320 kbps), separação de faixas com Demucs e mixer multitrack.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Multitrack Stem Mixer -->
+      <section id="mixer-panel" class="panel mixer-panel hidden">
+        <div class="mixer-header">
+          <div>
+            <span class="eyebrow">MIXER MULTITRACK</span>
+            <h2 id="mixer-title">Música</h2>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <p id="mixer-subtitle" class="muted">6 faixas</p>
+              <span id="mixer-bpm" class="mode-badge hidden">BPM: --</span>
+            </div>
+          </div>
+          <div class="mixer-actions">
+            <select id="export-format" class="compact-select" title="Formato da mix exportada">
+              <option value="mp3" selected>MP3</option>
+              <option value="wav">WAV</option>
+            </select>
+            <button type="button" id="btn-mixer-export" class="btn btn-primary">Exportar Mix</button>
+            <a id="btn-mixer-zip" class="btn btn-secondary" href="#" download>ZIP</a>
+            <button type="button" id="btn-mixer-folder" class="btn btn-secondary">Pasta</button>
+            <button type="button" id="btn-mixer-close" class="btn btn-ghost" title="Fechar mixer">&times;</button>
+          </div>
+        </div>
+
+        <div class="transport">
+          <button type="button" id="btn-play-pause" class="transport-btn play-btn" title="Tocar / Pausar (Espaço)">
+            &#9654;
+          </button>
+          <button type="button" id="btn-stop" class="transport-btn" title="Parar">
+            &#9632;
+          </button>
+          <span id="time-current" class="timecode">0:00</span>
+          <input type="range" id="seek-bar" min="0" max="100" step="0.1" value="0" />
+          <span id="time-total" class="timecode">0:00</span>
+          <div class="loop-controls" title="Loop A–B">
+            <button type="button" id="btn-loop-a" class="btn btn-secondary btn-sm">A</button>
+            <button type="button" id="btn-loop-b" class="btn btn-secondary btn-sm">B</button>
+            <button type="button" id="btn-loop-clear" class="btn btn-ghost btn-sm hidden">&times;</button>
+          </div>
+        </div>
+
+        <div class="presets-bar">
+          <span class="version-label">Presets:</span>
+          <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="karaoke">Karaokê</button>
+          <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="vocals_only">Só Voz</button>
+          <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="no_drums">Sem Bateria</button>
+          <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="no_guitar">Sem Guitarra/Violão</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-mute-all">Mutar todas</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-unmute-all">Ativar todas</button>
+          <button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="reset">Resetar (50%)</button>
+        </div>
+
+        <div class="mixer-fx-bar">
+          <div class="fx-control">
+            <label for="mixer-master">Master: <strong id="mixer-master-val">100%</strong></label>
+            <input type="range" id="mixer-master" min="0" max="1" step="0.01" value="1.0" />
+          </div>
+          <div class="fx-control">
+            <label for="mixer-speed">Velocidade: <strong id="mixer-speed-val">1.00x</strong></label>
+            <input type="range" id="mixer-speed" min="0.5" max="2.0" step="0.05" value="1.0" />
+          </div>
+          <div class="fx-control">
+            <label for="mixer-pitch">Tom: <strong id="mixer-pitch-val">0 st</strong></label>
+            <input type="range" id="mixer-pitch" min="-12" max="12" step="1" value="0" />
+          </div>
+          <button type="button" id="btn-preview-pitch" class="btn btn-secondary btn-sm" title="Gerar e ouvir prévia com o tom escolhido sem mudar o BPM">
+            Ouvir com este tom
+          </button>
+          <button type="button" id="btn-fx-reset" class="btn btn-ghost btn-sm">Resetar</button>
+          <span class="shortcut-hint">Atalhos: Espaço • 1–6 (Mute) • Shift+1–6 (Solo) • &larr;/&rarr; (&plusmn;5s)</span>
+        </div>
+
+        <div id="pitch-preview-wrap" class="pitch-preview-wrap hidden">
+          <span class="mode-badge" id="pitch-preview-label">Prévia de tom</span>
+          <audio id="pitch-preview-audio" controls style="flex:1;height:32px;"></audio>
+          <button type="button" id="btn-pitch-preview-close" class="btn btn-ghost btn-sm">&times;</button>
+        </div>
+
+        <div id="mixer-tracks" class="mixer-tracks"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="modal-card">
+      <span class="eyebrow">BEM-VINDO AO MUSIQUE</span>
+      <h2 id="onboarding-title">Pronto em 3 passos simples</h2>
+      <ol class="onboarding-steps">
+        <li><strong>1. Cole ou arraste um link</strong> do YouTube ou Instagram (vale até playlist ou vários links, um por linha).</li>
+        <li><strong>2. Escolha MP3 ou MP4</strong> e clique em baixar — se quiser, corte só um trecho em <em>Início / Fim</em>.</li>
+        <li><strong>3. Separe faixas quando quiser</strong>: vá na aba <strong>Versão</strong> e clique em <em>Instalar Motor de IA</em> (opcional).</li>
+      </ol>
+      <div class="action-row">
+        <button type="button" id="btn-onboarding-close" class="btn btn-primary">Começar a usar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

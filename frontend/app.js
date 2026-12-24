@@ -1,0 +1,2015 @@
+"use strict";
+
+const STEM_COLORS = {
+  vocals: "#a78bfa",
+  drums: "#f97316",
+  bass: "#22d3ee",
+  piano: "#facc15",
+  guitar: "#4ade80",
+  other: "#94a3b8",
+  no_vocals: "#38bdf8",
+  no_drums: "#fb923c",
+  no_bass: "#67e8f9",
+  no_guitar: "#86efac",
+  no_piano: "#fde047",
+};
+
+const MODE_SHORT = {
+  "6stems": "6 Faixas",
+  "4stems": "4 Faixas",
+  "4stems_ft": "4 Faixas Pro",
+  "4stems_mdx": "4 Faixas MDX",
+  "2stems": "2 Faixas (Voz)",
+  "2stems_guitar": "2 Faixas (Guitarra/Violão)",
+  "2stems_piano": "2 Faixas (Piano)",
+  "2stems_drums": "2 Faixas (Bateria)",
+  "2stems_bass": "2 Faixas (Baixo)",
+};
+
+const STEM_MODE_OPTIONS = [
+  ["6stems", "6 Faixas (c/ Violão/Piano)"],
+  ["4stems", "4 Faixas"],
+  ["4stems_ft", "4 Faixas Pro"],
+  ["4stems_mdx", "4 Faixas MDX"],
+  ["2stems", "2 Faixas (Voz)"],
+  ["2stems_guitar", "2 Faixas (Guitarra/Violão)"],
+  ["2stems_piano", "2 Faixas (Piano)"],
+  ["2stems_drums", "2 Faixas (Bateria)"],
+  ["2stems_bass", "2 Faixas (Baixo)"],
+];
+
+const ZOOM_STORAGE_KEY = "musique_ui_zoom";
+let uiZoom = 1.0;
+
+function applyZoom(nextZoom) {
+  uiZoom = Math.max(0.7, Math.min(1.5, Math.round(nextZoom * 20) / 20));
+  document.documentElement.style.zoom = String(uiZoom);
+  const label = $("btn-zoom-reset");
+  if (label) label.textContent = `${Math.round(uiZoom * 100)}%`;
+  try {
+    localStorage.setItem(ZOOM_STORAGE_KEY, String(uiZoom));
+  } catch {
+    // ignore
+  }
+}
+
+function initZoom() {
+  try {
+    const saved = Number(localStorage.getItem(ZOOM_STORAGE_KEY));
+    if (saved >= 0.7 && saved <= 1.5) {
+      applyZoom(saved);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+const PLATFORM_LABELS = {
+  youtube: "YouTube",
+  instagram: "Instagram",
+};
+
+const state = {
+  activeJobId: null,
+  jobStartedAt: 0,
+  pollTimer: null,
+  selectedLocalFile: null,
+  libraryFilter: "all",
+  librarySearch: "",
+  librarySort: "recent",
+  aiStatus: null,
+  library: { downloads: [], stems: [] },
+  mixer: {
+    folder: null,
+    playing: false,
+    master: 1.0,
+    speed: 1.0,
+    pitch: 0,
+    loopA: null,
+    loopB: null,
+    pitchPreviewUrl: null,
+    tracks: [], // { key, label, filename, audio, volume, muted, solo, stripEl, muteBtn, soloBtn, slider, pctEl, canvas, peaks, color }
+    rafId: null,
+    seeking: false,
+  },
+};
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function formatTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(1)} MB`;
+}
+
+function encodeSegment(str) {
+  return encodeURIComponent(str);
+}
+
+function showToastCard({ title = "Musique", message = "", type = "info", duration = 4200 } = {}) {
+  const stack = $("toast-stack");
+  if (!stack) return;
+  const icons = {
+    success: "✓",
+    error: "✕",
+    warning: "!",
+    info: "♫",
+  };
+  const card = document.createElement("div");
+  card.className = `toast-card ${type}`;
+
+  const iconEl = document.createElement("div");
+  iconEl.className = "toast-icon";
+  iconEl.textContent = icons[type] || "♫";
+
+  const body = document.createElement("div");
+  body.className = "toast-body";
+  const tEl = document.createElement("div");
+  tEl.className = "toast-title";
+  tEl.textContent = title;
+  const mEl = document.createElement("div");
+  mEl.className = "toast-msg";
+  mEl.textContent = message;
+  body.append(tEl, mEl);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "toast-close";
+  closeBtn.innerHTML = "&times;";
+  closeBtn.addEventListener("click", () => card.remove());
+
+  card.append(iconEl, body, closeBtn);
+  stack.appendChild(card);
+
+  if (duration > 0) {
+    setTimeout(() => card.remove(), duration);
+  }
+}
+
+function showToast(msg, type = "info") {
+  showToastCard({ title: type === "error" ? "Atenção" : "Musique", message: msg, type, duration: 3600 });
+}
+
+function setBusy(busy) {
+  $("btn-download").disabled = busy;
+  $("btn-analyze").disabled = busy;
+  $("btn-separate-local").disabled = busy || !state.selectedLocalFile;
+  $("btn-update-ytdlp").disabled = busy;
+  if ($("btn-ver-update-ytdlp")) {
+    $("btn-ver-update-ytdlp").disabled = busy;
+  }
+  syncAiButtons();
+}
+
+function syncAiButtons() {
+  const ai = state.aiStatus || {};
+  const busy = Boolean(state.activeJobId);
+  const cpuPill = $("ai-check-cpu");
+  const cudaPill = $("ai-check-cuda");
+  const btnCpu = $("btn-install-ai-cpu");
+  const btnCuda = $("btn-install-ai-cuda");
+
+  const hasCpu = Boolean(ai.installed && ai.engine_type === "cpu");
+  const hasCuda = Boolean(ai.installed && ai.engine_type === "cuda");
+
+  if (cpuPill) {
+    cpuPill.classList.toggle("checked", hasCpu || hasCuda);
+    cpuPill.textContent = hasCpu ? "✓ CPU Instalado" : hasCuda ? "✓ CPU (coberto por GPU)" : "○ CPU não instalado";
+  }
+  if (cudaPill) {
+    cudaPill.classList.toggle("checked", hasCuda);
+    cudaPill.textContent = hasCuda ? `✓ GPU CUDA${ai.cuda_build ? ` (${ai.cuda_build})` : ""}` : "○ GPU (CUDA) não instalado";
+  }
+  if (btnCpu) {
+    if (hasCpu || hasCuda) {
+      btnCpu.disabled = true;
+      btnCpu.textContent = "✓ Motor CPU já instalado";
+    } else {
+      btnCpu.disabled = busy;
+      btnCpu.textContent = "Instalar Motor CPU leve (~600 MB)";
+    }
+  }
+  if (btnCuda) {
+    if (hasCuda) {
+      btnCuda.disabled = busy;
+      btnCuda.textContent = "✓ GPU instalada (Reinstalar compatível)";
+    } else {
+      btnCuda.disabled = busy;
+      btnCuda.textContent = hasCpu
+        ? "Trocar para GPU NVIDIA (CUDA compatível)"
+        : "Instalar Motor GPU NVIDIA (CUDA compatível)";
+    }
+  }
+  const btnUninstall = $("btn-uninstall-ai");
+  if (btnUninstall) {
+    btnUninstall.classList.toggle("hidden", !ai.installed);
+    btnUninstall.disabled = busy;
+  }
+}
+
+async function uninstallAiEngine() {
+  if (!confirm("Desinstalar o Motor de IA (PyTorch e Demucs)? Você poderá instalá-lo novamente em outro disco quando quiser.")) return;
+  setBusy(true);
+  try {
+    await apiJson("/api/ai/uninstall", { method: "POST" });
+    await loadHealth();
+    showToastCard({
+      title: "Motor de IA desinstalado",
+      message: "Espaço liberado! Agora você pode escolher outro disco se quiser.",
+      type: "success",
+      duration: 5000,
+    });
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+function applyTheme(theme) {
+  const mode = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", mode);
+  const btn = $("btn-theme-toggle");
+  if (btn) btn.textContent = mode === "light" ? "Escuro" : "Claro";
+  try {
+    localStorage.setItem("musique_theme", mode);
+  } catch {
+    // ignore
+  }
+}
+
+function applyAccent(color) {
+  if (!color) return;
+  document.documentElement.style.setProperty("--accent", color);
+  document.documentElement.style.setProperty("--accent-hover", color);
+  document.querySelectorAll(".accent-dot").forEach((dot) => {
+    dot.classList.toggle("active", dot.dataset.accent === color);
+  });
+  try {
+    localStorage.setItem("musique_accent", color);
+  } catch {
+    // ignore
+  }
+}
+
+function initAppearance() {
+  try {
+    applyTheme(localStorage.getItem("musique_theme") || "dark");
+    applyAccent(localStorage.getItem("musique_accent") || "#6c63ff");
+  } catch {
+    applyTheme("dark");
+    applyAccent("#6c63ff");
+  }
+}
+
+function maybeNotify(title, body) {
+  if (!("Notification" in window)) return;
+  if (document.hasFocus()) return;
+  if (Notification.permission === "granted") {
+    try {
+      new Notification(title, { body });
+    } catch {
+      // ignore
+    }
+  } else if (Notification.permission === "default") {
+    Notification.requestPermission().catch(() => {});
+  }
+}
+
+function initOnboarding() {
+  const modal = $("onboarding-modal");
+  if (!modal) return;
+  try {
+    if (!localStorage.getItem("musique_onboarding_done")) {
+      modal.classList.remove("hidden");
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function loadSettings() {
+  try {
+    const data = await apiJson("/api/settings");
+    if ($("settings-downloads-dir") && data.downloads_dir) {
+      $("settings-downloads-dir").textContent = data.downloads_dir;
+    }
+    if ($("upd-source-input") && data.update_source) {
+      $("upd-source-input").value = data.update_source;
+    }
+  } catch {
+    // ignore
+  }
+}
+
+let pendingUpdateUrl = "";
+
+async function saveUpdateSource() {
+  const val = ($("upd-source-input")?.value || "").trim();
+  try {
+    await apiJson("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ update_source: val }),
+    });
+    showToast("Fonte de atualizações salva!");
+    if (val) checkForUpdates(false);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function checkForUpdates(silent = false) {
+  const btn = $("btn-upd-check");
+  const titleEl = $("upd-status-title");
+  const notesEl = $("upd-notes");
+  const installBtn = $("btn-upd-install");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await apiJson("/api/updates/check");
+    if (!data.configured) {
+      if (titleEl) titleEl.textContent = "Nenhuma fonte configurada";
+      if (installBtn) installBtn.classList.add("hidden");
+      if (!silent) showToast("Informe um repositório GitHub ou URL version.json.");
+      return;
+    }
+    if (data.update_available) {
+      pendingUpdateUrl = data.download_url || "";
+      if (titleEl) titleEl.textContent = `Nova versão disponível: v${data.latest_version}!`;
+      if (notesEl) notesEl.textContent = data.notes || `Atualize de v${data.current_version} para v${data.latest_version}.`;
+      if (installBtn && pendingUpdateUrl) installBtn.classList.remove("hidden");
+      if ($("btn-update-badge")) $("btn-update-badge").classList.remove("hidden");
+      showToastCard({
+        title: `Atualização disponível: v${data.latest_version}`,
+        message: "Abra a aba Versão para atualizar com 1 clique.",
+        type: "info",
+        duration: 6000,
+      });
+    } else {
+      pendingUpdateUrl = "";
+      if (titleEl) titleEl.textContent = `Você já está na versão mais recente (v${data.current_version})`;
+      if (installBtn) installBtn.classList.add("hidden");
+      if ($("btn-update-badge")) $("btn-update-badge").classList.add("hidden");
+      if (!silent) showToast("O Musique já está atualizado!", "success");
+    }
+  } catch (err) {
+    if (titleEl && !silent) titleEl.textContent = "Erro ao verificar atualizações";
+    if (!silent) showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function installCloudUpdate() {
+  if (!pendingUpdateUrl) return;
+  if (!confirm("Baixar e instalar a nova versão agora? O Musique será fechado e reaberto automaticamente.")) return;
+  setBusy(true);
+  updateProgressUI({ message: "Iniciando download da atualização...", progress: 2, status: "downloading" });
+  try {
+    const { job_id } = await apiJson("/api/updates/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ download_url: pendingUpdateUrl }),
+    });
+    pollJob(job_id);
+  } catch (err) {
+    setBusy(false);
+    updateProgressUI({ message: "Erro ao atualizar", progress: 0, status: "error", error: err.message });
+  }
+}
+
+async function pickDownloadsFolder() {
+  const btn = $("btn-pick-folder");
+  btn.disabled = true;
+  try {
+    const data = await apiJson("/api/settings/pick-folder", { method: "POST" });
+    if (data.downloads_dir && $("settings-downloads-dir")) {
+      $("settings-downloads-dir").textContent = data.downloads_dir;
+    }
+    if (!data.cancelled) {
+      await loadLibrary();
+      showToast("Pasta de downloads atualizada!");
+    }
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function cancelActiveJob() {
+  if (!state.activeJobId) return;
+  try {
+    await apiJson(`/api/jobs/${encodeSegment(state.activeJobId)}/cancel`, { method: "POST" });
+    showToast("Cancelando tarefa...");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function pasteUrlFromClipboard() {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (!text) {
+      showToast("Área de transferência vazia.");
+      return;
+    }
+    const ta = $("yt-url");
+    ta.value = ta.value.trim() ? `${ta.value.trim()}\n${text}` : text;
+    syncDownloadButtonLabel();
+    const urls = getUrlsList();
+    if (urls.length === 1 && isSupportedUrl(urls[0])) {
+      analyzeYouTube();
+    }
+  } catch {
+    showToast("Não foi possível ler a área de transferência. Use Ctrl+V.");
+  }
+}
+
+function updateProgressUI({ message, progress, status, error }) {
+  const banner = $("progress-banner");
+  const fill = $("progress-fill");
+  const msgEl = $("progress-message");
+  const pctEl = $("progress-pct");
+  const etaEl = $("progress-eta");
+  const cancelBtn = $("btn-cancel-job");
+  const errEl = $("progress-error");
+
+  banner.classList.remove("hidden", "error", "done");
+  errEl.classList.add("hidden");
+
+  const pct = Math.max(0, Math.min(100, Number(progress || 0)));
+  fill.style.width = `${pct.toFixed(1)}%`;
+  pctEl.textContent = `${Math.round(pct)}%`;
+  msgEl.textContent = message || "Processando...";
+
+  const running = status !== "done" && status !== "error" && status !== "cancelled";
+  if (cancelBtn) {
+    cancelBtn.classList.toggle("hidden", !running || !state.activeJobId);
+  }
+  if (etaEl) {
+    if (running && state.jobStartedAt > 0 && pct >= 4 && pct < 99) {
+      const elapsed = (Date.now() - state.jobStartedAt) / 1000;
+      const totalEst = elapsed / (pct / 100);
+      const rem = Math.max(1, Math.round(totalEst - elapsed));
+      etaEl.textContent = `~${rem}s restantes`;
+    } else {
+      etaEl.textContent = "";
+    }
+  }
+
+  if (status === "error" || status === "cancelled") {
+    banner.classList.add("error");
+    errEl.textContent = error || (status === "cancelled" ? "Tarefa cancelada." : "Erro desconhecido.");
+    errEl.classList.remove("hidden");
+  } else if (status === "done") {
+    banner.classList.add("done");
+  }
+}
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `Erro HTTP ${res.status}`);
+  }
+  return data;
+}
+
+/* Health */
+async function loadHealth() {
+  try {
+    const data = await apiJson("/api/health");
+    const gpuBadge = $("gpu-badge");
+    if (data.gpu && data.gpu.available) {
+      gpuBadge.textContent = `GPU: ${data.gpu.name}`;
+      gpuBadge.className = "badge badge-ok";
+    } else {
+      gpuBadge.textContent = "Modo CPU";
+      gpuBadge.className = "badge badge-warn";
+    }
+    const ffBadge = $("ffmpeg-badge");
+    if (data.ffmpeg) {
+      ffBadge.textContent = "FFmpeg OK";
+      ffBadge.className = "badge badge-ok";
+    } else {
+      ffBadge.textContent = "FFmpeg Ausente";
+      ffBadge.className = "badge badge-warn";
+    }
+    if (data.yt_dlp_version) {
+      $("btn-update-ytdlp").title = `yt-dlp atual: ${data.yt_dlp_version}. Clique para atualizar.`;
+    }
+    if ($("ver-app") && data.app_version) {
+      $("ver-app").textContent = `v${data.app_version}`;
+    }
+    if ($("ver-ytdlp")) {
+      $("ver-ytdlp").textContent = data.yt_dlp_version ? `v${data.yt_dlp_version}` : "Instalado";
+    }
+    if ($("ver-ffmpeg")) {
+      $("ver-ffmpeg").textContent = data.ffmpeg ? "Disponível (OK)" : "Ausente";
+    }
+    if ($("ver-gpu")) {
+      $("ver-gpu").textContent =
+        data.gpu && data.gpu.available ? `GPU: ${data.gpu.name}` : "Modo CPU";
+    }
+    if ($("ai-status-title")) {
+      state.aiStatus = data.ai || null;
+      const ai = state.aiStatus || {};
+      if (ai.installed && ai.engine_type === "cuda") {
+        $("ai-status-title").textContent = `✓ GPU NVIDIA (CUDA${ai.cuda_build ? ` ${ai.cuda_build}` : ""}) pronto`;
+      } else if (ai.installed && ai.engine_type === "cpu") {
+        $("ai-status-title").textContent = "✓ Motor CPU pronto";
+      } else {
+        $("ai-status-title").textContent = "Nenhum motor de IA instalado (modo leve)";
+      }
+      if ($("settings-ai-dir")) {
+        $("settings-ai-dir").textContent = ai.ai_dir || "Padrão do aplicativo";
+      }
+      if ($("settings-ai-free") && ai.ai_free_gb != null) {
+        $("settings-ai-free").textContent = `Espaço livre no disco de IA: ${ai.ai_free_gb.toFixed(1)} GB`;
+      }
+      if ($("settings-downloads-free") && ai.downloads_free_gb != null) {
+        $("settings-downloads-free").textContent = `Espaço livre neste disco: ${ai.downloads_free_gb.toFixed(1)} GB`;
+      }
+      syncAiButtons();
+    }
+  } catch {
+    $("gpu-badge").textContent = "Servidor offline";
+    $("gpu-badge").className = "badge badge-warn";
+    if ($("ver-ytdlp")) $("ver-ytdlp").textContent = "Offline";
+    if ($("ver-ffmpeg")) $("ver-ffmpeg").textContent = "Offline";
+    if ($("ver-gpu")) $("ver-gpu").textContent = "Offline";
+  }
+}
+
+async function updateYtDlp() {
+  const btn = $("btn-update-ytdlp");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Atualizando...";
+  try {
+    const data = await apiJson("/api/update-ytdlp", { method: "POST" });
+    showToast(`yt-dlp atualizado!${data.version ? ` (v${data.version})` : ""}`);
+    loadHealth();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = Boolean(state.activeJobId);
+    btn.textContent = prev;
+  }
+}
+
+async function installAiEngine(mode = "cpu", force = false) {
+  setBusy(true);
+  const label = mode === "cuda" ? "GPU NVIDIA (CUDA compatível)" : "CPU leve";
+  updateProgressUI({ message: `Iniciando instalação do motor ${label}...`, progress: 2, status: "downloading" });
+  try {
+    const { job_id } = await apiJson("/api/ai/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, force }),
+    });
+    pollJob(job_id);
+  } catch (err) {
+    setBusy(false);
+    updateProgressUI({ message: "Erro ao instalar IA", progress: 0, status: "error", error: err.message });
+    showToastCard({ title: "Não foi possível instalar IA", message: err.message, type: "error", duration: 6000 });
+  }
+}
+
+async function pickAiFolder() {
+  const btn = $("btn-pick-ai-folder");
+  btn.disabled = true;
+  try {
+    const data = await apiJson("/api/settings/pick-ai-folder", { method: "POST" });
+    if (!data.cancelled) {
+      await loadHealth();
+      showToastCard({
+        title: "Pasta de IA atualizada",
+        message: data.ai_dir || "Salvo!",
+        type: "success",
+      });
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function clearTempCache() {
+  try {
+    const data = await apiJson("/api/cache/clear", { method: "POST" });
+    showToastCard({
+      title: "Cache limpo",
+      message: `Liberados ${formatBytes(data.freed_bytes || 0)}.`,
+      type: "success",
+    });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function copyText(text, label = "Caminho") {
+  try {
+    await navigator.clipboard.writeText(text || "");
+    showToastCard({ title: `${label} copiado`, message: text || "", type: "success", duration: 2500 });
+  } catch {
+    showToast("Não foi possível copiar.", "warning");
+  }
+}
+
+function clearDownloadForm() {
+  $("yt-url").value = "";
+  $("yt-start-time").value = "";
+  $("yt-end-time").value = "";
+  $("video-preview").classList.add("hidden");
+  syncDownloadButtonLabel();
+}
+
+async function shutdownApp() {
+  if (!confirm("Encerrar o servidor local do Musique?")) return;
+  try {
+    await apiJson("/api/shutdown", { method: "POST" });
+  } catch {
+    // ignore if connection closes immediately
+  }
+  stopMixerAudio();
+  document.body.innerHTML =
+    '<div style="display:grid;place-items:center;min-height:100vh;color:#eef1f7;font-family:sans-serif;text-align:center;padding:24px;"><div><h2>Musique encerrado</h2><p style="color:#93a0b8;margin-top:8px;">Você já pode fechar esta janela.</p></div></div>';
+}
+
+/* Tabs */
+function initTabs() {
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.tab;
+      document.querySelectorAll(".tab").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      document.querySelectorAll(".tab-content").forEach((pane) => {
+        pane.classList.toggle("active", pane.id === `tab-${target}`);
+      });
+    });
+  });
+}
+
+/* YouTube / Instagram */
+function getUrlsList() {
+  return $("yt-url")
+    .value.split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isSupportedUrl(url) {
+  return /^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be|instagram\.com|instagr\.am)\//i.test(
+    (url || "").trim()
+  );
+}
+
+async function analyzeYouTube() {
+  const urls = getUrlsList();
+  if (!urls.length) {
+    showToast("Cole um link do YouTube ou Instagram primeiro.");
+    return;
+  }
+  const url = urls[0];
+  $("btn-analyze").disabled = true;
+  $("btn-analyze").textContent = "Analisando...";
+  try {
+    const info = await apiJson("/api/info", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    const thumb = $("preview-thumb");
+    if (info.thumbnail) {
+      thumb.src = info.thumbnail;
+      thumb.style.display = "";
+      thumb.onerror = () => {
+        thumb.style.display = "none";
+      };
+    } else {
+      thumb.src = "";
+      thumb.style.display = "none";
+    }
+    $("preview-title").textContent = info.title;
+    $("preview-uploader").textContent = info.uploader;
+    const platEl = $("preview-platform");
+    const platLabel = PLATFORM_LABELS[info.platform];
+    if (platLabel) {
+      platEl.textContent = platLabel;
+      platEl.classList.remove("hidden");
+    } else {
+      platEl.classList.add("hidden");
+    }
+    $("preview-duration").textContent = formatTime(info.duration);
+    $("video-preview").classList.remove("hidden");
+  } catch (err) {
+    $("video-preview").classList.add("hidden");
+    showToast(err.message);
+  } finally {
+    $("btn-analyze").disabled = false;
+    $("btn-analyze").textContent = "Analisar";
+  }
+}
+
+function syncDownloadButtonLabel() {
+  const isMp4 = $("yt-format").value === "mp4";
+  const urlsCount = getUrlsList().length;
+  $("yt-bitrate-group").classList.toggle("hidden", isMp4);
+  $("yt-video-quality-group").classList.toggle("hidden", !isMp4);
+  $("yt-separate-card").classList.toggle("hidden", isMp4);
+  $("yt-embed-meta-wrap").classList.toggle("hidden", isMp4);
+
+  if (isMp4) {
+    $("btn-download").textContent = urlsCount > 1 ? `Baixar ${urlsCount} MP4s` : "Baixar MP4";
+    return;
+  }
+  const sep = $("yt-separate-toggle").checked && urlsCount <= 1;
+  $("yt-stem-options").classList.toggle("hidden", !$("yt-separate-toggle").checked);
+  if (urlsCount > 1) {
+    $("btn-download").textContent = `Baixar ${urlsCount} MP3s`;
+  } else {
+    $("btn-download").textContent = sep ? "Baixar MP3 + Separar Faixas" : "Baixar MP3";
+  }
+}
+
+async function startYouTubeDownload() {
+  const urls = getUrlsList();
+  if (!urls.length) {
+    showToast("Informe pelo menos um link do YouTube ou Instagram.");
+    return;
+  }
+  const format = $("yt-format").value;
+  const separate = format === "mp3" && $("yt-separate-toggle").checked && urls.length === 1;
+  const payload = {
+    url: urls[0],
+    urls,
+    format,
+    bitrate: $("yt-bitrate").value,
+    video_quality: $("yt-video-quality").value,
+    start_time: $("yt-start-time").value.trim() || null,
+    end_time: $("yt-end-time").value.trim() || null,
+    embed_metadata: $("yt-embed-meta").checked,
+    expand_playlist: $("yt-expand-playlist").checked,
+    separate,
+    stem_mode: $("yt-stem-mode").value,
+    stem_format: $("yt-stem-format").value,
+    device: $("yt-device").value,
+  };
+
+  setBusy(true);
+  updateProgressUI({ message: "Iniciando tarefa...", progress: 1, status: "queued" });
+  try {
+    const { job_id } = await apiJson("/api/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    pollJob(job_id);
+  } catch (err) {
+    setBusy(false);
+    updateProgressUI({ message: "Erro ao iniciar", progress: 0, status: "error", error: err.message });
+  }
+}
+
+/* Local File */
+function setLocalFile(file) {
+  state.selectedLocalFile = file || null;
+  const label = $("selected-file-label");
+  if (file) {
+    label.textContent = `${file.name} (${formatBytes(file.size)})`;
+    label.classList.remove("hidden");
+    $("btn-separate-local").disabled = Boolean(state.activeJobId);
+  } else {
+    label.classList.add("hidden");
+    $("btn-separate-local").disabled = true;
+  }
+}
+
+async function startLocalSeparation() {
+  if (!state.selectedLocalFile) return;
+  const form = new FormData();
+  form.append("file", state.selectedLocalFile);
+  form.append("stem_mode", $("local-stem-mode").value);
+  form.append("stem_format", $("local-stem-format").value);
+  form.append("device", $("local-device").value);
+
+  setBusy(true);
+  updateProgressUI({ message: "Enviando arquivo...", progress: 1, status: "queued" });
+  try {
+    const { job_id } = await apiJson("/api/separate/local", {
+      method: "POST",
+      body: form,
+    });
+    pollJob(job_id);
+  } catch (err) {
+    setBusy(false);
+    updateProgressUI({ message: "Erro ao enviar", progress: 0, status: "error", error: err.message });
+  }
+}
+
+/* Existing MP3 Separation */
+async function separateExisting(filename, mode) {
+  setBusy(true);
+  updateProgressUI({ message: "Iniciando separação...", progress: 1, status: "queued" });
+  try {
+    const { job_id } = await apiJson("/api/separate/existing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename,
+        stem_mode: mode,
+        stem_format: $("yt-stem-format").value || "mp3",
+        device: $("yt-device").value || "auto",
+      }),
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    pollJob(job_id);
+  } catch (err) {
+    setBusy(false);
+    updateProgressUI({ message: "Erro ao separar", progress: 0, status: "error", error: err.message });
+  }
+}
+
+/* Job Polling */
+function pollJob(jobId) {
+  state.activeJobId = jobId;
+  state.jobStartedAt = Date.now();
+  clearInterval(state.pollTimer);
+
+  const tick = async () => {
+    try {
+      const job = await apiJson(`/api/jobs/${encodeSegment(jobId)}`);
+      updateProgressUI(job);
+      if (job.status === "done") {
+        clearInterval(state.pollTimer);
+        state.activeJobId = null;
+        state.jobStartedAt = 0;
+        setBusy(false);
+        await loadLibrary();
+        if (job.result && job.result.stems) {
+          openMixer(job.result.stems);
+          const songTitle = job.result.stems.source_name || "Música";
+          const modeLabel = MODE_SHORT[job.result.stems.mode] || "";
+          const msg = job.result.stems.fallback_to_cpu
+            ? `${songTitle} (${modeLabel} • modo CPU automático)`
+            : `${songTitle} (${modeLabel})`;
+          showToastCard({ title: "Separação concluída!", message: msg, type: "success", duration: 6000 });
+          maybeNotify("Musique — Separação pronta!", msg);
+        } else if (job.result && job.result.ai) {
+          await loadHealth();
+          showToastCard({ title: "Motor de IA instalado!", message: job.message || "Pronto para separar faixas.", type: "success", duration: 6000 });
+          maybeNotify("Musique", "Motor de IA instalado!");
+        } else {
+          const dlTitle = job.result?.download?.title || job.message || "Arquivo pronto!";
+          showToastCard({ title: "Download concluído!", message: dlTitle, type: "success", duration: 5000 });
+          maybeNotify("Musique — Download pronto!", dlTitle);
+        }
+      } else if (job.status === "error" || job.status === "cancelled") {
+        clearInterval(state.pollTimer);
+        state.activeJobId = null;
+        state.jobStartedAt = 0;
+        setBusy(false);
+      }
+    } catch (err) {
+      clearInterval(state.pollTimer);
+      state.activeJobId = null;
+      state.jobStartedAt = 0;
+      setBusy(false);
+      updateProgressUI({ message: "Falha ao acompanhar tarefa", progress: 0, status: "error", error: err.message });
+    }
+  };
+
+  tick();
+  state.pollTimer = setInterval(tick, 900);
+}
+
+/* Library */
+async function openFolder(target, folder = null) {
+  try {
+    const body = folder ? { target, folder } : { target };
+    await apiJson("/api/open-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadLibrary() {
+  try {
+    const data = await apiJson("/api/library");
+    state.library = data;
+    renderDownloads(data.downloads || []);
+    renderStemsLibrary(data.stems || []);
+  } catch (err) {
+    showToast(`Erro ao carregar biblioteca: ${err.message}`);
+  }
+}
+
+function renderDownloads(items) {
+  const container = $("downloads-list");
+  container.innerHTML = "";
+  if ($("downloads-count")) $("downloads-count").textContent = String((items || []).length);
+  const query = (state.librarySearch || "").toLowerCase().trim();
+  const filtered = (items || []).filter((item) => {
+    const isMp4 = (item.type || "").toLowerCase() === "mp4" || item.filename.toLowerCase().endsWith(".mp4");
+    if (state.libraryFilter === "mp3" && isMp4) return false;
+    if (state.libraryFilter === "mp4" && !isMp4) return false;
+    if (query && !item.title.toLowerCase().includes(query) && !item.filename.toLowerCase().includes(query)) {
+      return false;
+    }
+    return true;
+  });
+
+  if (state.librarySort === "name") {
+    filtered.sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
+  } else if (state.librarySort === "size") {
+    filtered.sort((a, b) => (b.size_bytes || 0) - (a.size_bytes || 0));
+  } else {
+    filtered.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+  }
+
+  if (!filtered.length) {
+    const p = document.createElement("p");
+    p.className = "empty-state";
+    p.textContent = items.length ? "Nenhum resultado para o filtro." : "Nenhum arquivo baixado ainda.";
+    container.appendChild(p);
+    return;
+  }
+
+  for (const item of filtered) {
+    const isMp4 = (item.type || "").toLowerCase() === "mp4" || item.filename.toLowerCase().endsWith(".mp4");
+    const card = document.createElement("div");
+    card.className = "library-item";
+
+    const top = document.createElement("div");
+    top.className = "lib-top";
+    const info = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "lib-title";
+    title.textContent = item.title;
+    const meta = document.createElement("div");
+    meta.className = "lib-meta";
+    meta.textContent = `${isMp4 ? "MP4" : "MP3"} • ${formatBytes(item.size_bytes)}`;
+    info.append(title, meta);
+    top.appendChild(info);
+
+    const mediaEl = document.createElement(isMp4 ? "video" : "audio");
+    mediaEl.className = isMp4 ? "lib-video" : "lib-audio";
+    mediaEl.controls = true;
+    mediaEl.preload = isMp4 ? "metadata" : "none";
+    mediaEl.src = `/api/files/download/${encodeSegment(item.filename)}`;
+
+    const actions = document.createElement("div");
+    actions.className = "lib-actions";
+
+    if (!isMp4) {
+      const modeSelect = document.createElement("select");
+      STEM_MODE_OPTIONS.forEach(([val, text]) => {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = text;
+        modeSelect.appendChild(opt);
+      });
+
+      const sepBtn = document.createElement("button");
+      sepBtn.type = "button";
+      sepBtn.className = "btn btn-primary btn-sm";
+      sepBtn.textContent = "Separar Faixas";
+      sepBtn.addEventListener("click", () => {
+        if (state.activeJobId) {
+          showToast("Aguarde a tarefa atual terminar.");
+          return;
+        }
+        separateExisting(item.filename, modeSelect.value);
+      });
+
+      actions.append(modeSelect, sepBtn);
+    }
+
+    const dlLink = document.createElement("a");
+    dlLink.className = "btn btn-secondary btn-sm";
+    dlLink.href = `/api/files/download/${encodeSegment(item.filename)}`;
+    dlLink.download = item.filename;
+    dlLink.textContent = "Baixar";
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn-danger btn-sm";
+    delBtn.textContent = "Excluir";
+    delBtn.addEventListener("click", async () => {
+      if (!confirm(`Excluir "${item.filename}"?`)) return;
+      try {
+        await apiJson(`/api/library/download/${encodeSegment(item.filename)}`, { method: "DELETE" });
+        await loadLibrary();
+        showToast(isMp4 ? "MP4 removido." : "MP3 removido.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    const renBtn = document.createElement("button");
+    renBtn.type = "button";
+    renBtn.className = "btn btn-ghost btn-sm";
+    renBtn.textContent = "Renomear";
+    renBtn.addEventListener("click", async () => {
+      const next = prompt("Novo nome para o arquivo:", item.title);
+      if (!next || next.trim() === item.title) return;
+      try {
+        await apiJson("/api/library/download/rename", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: item.filename, new_title: next.trim() }),
+        });
+        await loadLibrary();
+        showToast("Arquivo renomeado!");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    actions.append(renBtn, dlLink, delBtn);
+    card.append(top, mediaEl, actions);
+    container.appendChild(card);
+  }
+}
+
+function renderStemsLibrary(items) {
+  const container = $("stems-list");
+  container.innerHTML = "";
+  if ($("stems-count")) $("stems-count").textContent = String((items || []).length);
+  if (!items.length) {
+    const p = document.createElement("p");
+    p.className = "empty-state";
+    p.textContent = "Nenhuma separação realizada ainda.";
+    container.appendChild(p);
+    return;
+  }
+
+  for (const item of items) {
+    const card = document.createElement("div");
+    card.className = "library-item";
+
+    const top = document.createElement("div");
+    top.className = "lib-top";
+    const info = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "lib-title";
+    title.textContent = item.source_name || item.folder;
+
+    const meta = document.createElement("div");
+    meta.className = "lib-meta";
+    const badge = document.createElement("span");
+    badge.className = "mode-badge";
+    badge.textContent = MODE_SHORT[item.mode] || item.mode;
+    const fmt = document.createElement("span");
+    const devLabel = item.fallback_to_cpu ? " • CPU (auto)" : item.device === "cpu" ? " • CPU" : "";
+    fmt.textContent = `${(item.format || "mp3").toUpperCase()} • ${item.stems.length} arquivos${devLabel}`;
+    meta.append(badge, fmt);
+    info.append(title, meta);
+    top.appendChild(info);
+
+    const actions = document.createElement("div");
+    actions.className = "lib-actions";
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "btn btn-primary btn-sm";
+    openBtn.textContent = "Abrir Mixer";
+    openBtn.addEventListener("click", () => {
+      openMixer(item);
+      $("mixer-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    const zipLink = document.createElement("a");
+    zipLink.className = "btn btn-secondary btn-sm";
+    zipLink.href = `/api/files/stem-zip/${encodeSegment(item.folder)}`;
+    zipLink.textContent = "ZIP";
+
+    const folderBtn = document.createElement("button");
+    folderBtn.type = "button";
+    folderBtn.className = "btn btn-secondary btn-sm";
+    folderBtn.textContent = "Pasta";
+    folderBtn.addEventListener("click", () => openFolder("stems", item.folder));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn-danger btn-sm";
+    delBtn.textContent = "Excluir";
+    delBtn.addEventListener("click", async () => {
+      if (!confirm(`Excluir as faixas separadas de "${item.source_name}"?`)) return;
+      try {
+        await apiJson(`/api/library/stems/${encodeSegment(item.folder)}`, { method: "DELETE" });
+        if (state.mixer.folder === item.folder) {
+          closeMixer();
+        }
+        await loadLibrary();
+        showToast("Pasta de faixas removida.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    const renBtn = document.createElement("button");
+    renBtn.type = "button";
+    renBtn.className = "btn btn-ghost btn-sm";
+    renBtn.textContent = "Renomear";
+    renBtn.addEventListener("click", async () => {
+      const next = prompt("Novo nome para estas faixas:", item.source_name || item.folder);
+      if (!next || next.trim() === (item.source_name || item.folder)) return;
+      try {
+        await apiJson("/api/library/stems/rename", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ folder: item.folder, new_title: next.trim() }),
+        });
+        await loadLibrary();
+        showToast("Nome atualizado!");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    actions.append(openBtn, renBtn, zipLink, folderBtn, delBtn);
+    card.append(top, actions);
+    container.appendChild(card);
+  }
+}
+
+/* Multitrack Mixer */
+function syncWaveformCanvasSize(track) {
+  const canvas = track.canvas;
+  if (!canvas) return 0;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(120, Math.floor(rect.width || 600));
+  const h = 36;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    track.waveW = w;
+    track.waveH = h;
+    track.lastPlayX = -1;
+  }
+  return track.waveW || w;
+}
+
+function drawWaveform(track, progressRatio = 0, force = false) {
+  const canvas = track.canvas;
+  if (!canvas || !track.peaks || !track.peaks.length) return;
+  const w = track.waveW || syncWaveformCanvasSize(track);
+  const h = track.waveH || 36;
+  const playX = Math.floor(Math.max(0, Math.min(1, progressRatio)) * w);
+  if (!force && track.lastPlayX === playX) return;
+  track.lastPlayX = playX;
+
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+
+  const n = track.peaks.length;
+  const barW = w / n;
+  const mid = h / 2;
+
+  for (let i = 0; i < n; i++) {
+    const amp = Math.max(0.08, track.peaks[i] || 0);
+    const barH = amp * (h - 6);
+    const x = i * barW;
+    ctx.fillStyle = x <= playX ? track.color : "rgba(148, 163, 184, 0.35)";
+    ctx.fillRect(x, mid - barH / 2, Math.max(1, barW - 1), barH);
+  }
+}
+
+async function loadTrackPeaks(folder, track) {
+  try {
+    const data = await apiJson(`/api/files/stem-peaks/${encodeSegment(folder)}/${encodeSegment(track.filename)}`);
+    if (data && Array.isArray(data.peaks) && data.peaks.length) {
+      track.peaks = data.peaks;
+      syncWaveformCanvasSize(track);
+      const dur = getMasterDuration();
+      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      drawWaveform(track, dur > 0 ? cur / dur : 0, true);
+    }
+  } catch {
+    // waveform is optional
+  }
+}
+
+function stopMixerAudio() {
+  state.mixer.playing = false;
+  if (state.mixer.rafId) {
+    cancelAnimationFrame(state.mixer.rafId);
+    state.mixer.rafId = null;
+  }
+  for (const t of state.mixer.tracks) {
+    t.audio.pause();
+  }
+  $("btn-play-pause").innerHTML = "&#9654;";
+}
+
+function closePitchPreview() {
+  const wrap = $("pitch-preview-wrap");
+  const audio = $("pitch-preview-audio");
+  if (audio) {
+    audio.pause();
+    audio.src = "";
+  }
+  if (state.mixer.pitchPreviewUrl) {
+    URL.revokeObjectURL(state.mixer.pitchPreviewUrl);
+    state.mixer.pitchPreviewUrl = null;
+  }
+  if (wrap) wrap.classList.add("hidden");
+}
+
+function updateLoopButtons() {
+  const btnA = $("btn-loop-a");
+  const btnB = $("btn-loop-b");
+  const btnClear = $("btn-loop-clear");
+  if (!btnA || !btnB || !btnClear) return;
+  const hasA = state.mixer.loopA !== null;
+  const hasB = state.mixer.loopB !== null;
+  btnA.textContent = hasA ? `A ${formatTime(state.mixer.loopA)}` : "A";
+  btnB.textContent = hasB ? `B ${formatTime(state.mixer.loopB)}` : "B";
+  btnA.classList.toggle("loop-active", hasA);
+  btnB.classList.toggle("loop-active", hasB);
+  btnClear.classList.toggle("hidden", !hasA && !hasB);
+}
+
+function clearLoop() {
+  state.mixer.loopA = null;
+  state.mixer.loopB = null;
+  updateLoopButtons();
+}
+
+function applyMixerPreset(preset) {
+  for (const t of state.mixer.tracks) {
+    t.solo = false;
+    t.muted = false;
+    t.volume = 0.5;
+    if (preset === "karaoke" && t.key === "vocals") t.muted = true;
+    if (preset === "vocals_only" && t.key === "vocals") t.solo = true;
+    if (preset === "no_drums" && t.key === "drums") t.muted = true;
+    if (preset === "no_guitar" && t.key === "guitar") t.muted = true;
+    if (t.slider) t.slider.value = String(t.volume);
+    if (t.pctEl) t.pctEl.textContent = `${Math.round(t.volume * 100)}%`;
+  }
+  applyMixerVolumes();
+}
+
+async function previewPitchInApp() {
+  if (!state.mixer.folder || !state.mixer.tracks.length) return;
+  const btn = $("btn-preview-pitch");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Gerando...";
+  stopMixerAudio();
+
+  const anySolo = state.mixer.tracks.some((t) => t.solo);
+  const tracks = state.mixer.tracks.map((t) => ({
+    filename: t.filename,
+    volume: t.volume,
+    muted: anySolo ? !(t.solo && !t.muted) : t.muted,
+  }));
+
+  try {
+    const res = await fetch("/api/mixer/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        tracks,
+        output_format: "mp3",
+        speed: state.mixer.speed,
+        pitch_semitones: state.mixer.pitch,
+      }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `Erro HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    closePitchPreview();
+    state.mixer.pitchPreviewUrl = URL.createObjectURL(blob);
+    const sign = state.mixer.pitch > 0 ? "+" : "";
+    $("pitch-preview-label").textContent = `Tom ${sign}${state.mixer.pitch} st • ${state.mixer.speed.toFixed(2)}x`;
+    const audio = $("pitch-preview-audio");
+    audio.src = state.mixer.pitchPreviewUrl;
+    $("pitch-preview-wrap").classList.remove("hidden");
+    audio.play().catch(() => {});
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+}
+
+async function loadMixerBpm(folder) {
+  const el = $("mixer-bpm");
+  if (!el) return;
+  el.textContent = "BPM: ...";
+  el.classList.remove("hidden");
+  try {
+    const data = await apiJson(`/api/files/stem-bpm/${encodeSegment(folder)}`);
+    if (data && data.bpm) {
+      el.textContent = `~${data.bpm} BPM`;
+    } else {
+      el.classList.add("hidden");
+    }
+  } catch {
+    el.classList.add("hidden");
+  }
+}
+
+function closeMixer() {
+  stopMixerAudio();
+  closePitchPreview();
+  clearLoop();
+  for (const t of state.mixer.tracks) {
+    t.audio.src = "";
+  }
+  state.mixer.tracks = [];
+  state.mixer.folder = null;
+  $("mixer-tracks").innerHTML = "";
+  if ($("mixer-bpm")) $("mixer-bpm").classList.add("hidden");
+  $("mixer-panel").classList.add("hidden");
+}
+
+function applyMixerVolumes() {
+  const anySolo = state.mixer.tracks.some((t) => t.solo);
+  const master = Math.max(0, Math.min(1, state.mixer.master ?? 1.0));
+  for (const t of state.mixer.tracks) {
+    const audible = anySolo ? t.solo && !t.muted : !t.muted;
+    t.audio.volume = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
+    t.audio.playbackRate = state.mixer.speed;
+    t.stripEl.classList.toggle("muted-strip", !audible);
+    t.muteBtn.classList.toggle("active-mute", t.muted);
+    t.soloBtn.classList.toggle("active-solo", t.solo);
+  }
+}
+
+function getMasterDuration() {
+  let maxDur = 0;
+  for (const t of state.mixer.tracks) {
+    if (Number.isFinite(t.audio.duration) && t.audio.duration > maxDur) {
+      maxDur = t.audio.duration;
+    }
+  }
+  return maxDur;
+}
+
+function seekMixerTo(seconds) {
+  const dur = getMasterDuration();
+  const target = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
+  for (const track of state.mixer.tracks) {
+    try {
+      track.audio.currentTime = target;
+    } catch {
+      // ignore
+    }
+  }
+  $("seek-bar").value = String(target);
+  $("time-current").textContent = formatTime(target);
+  const ratio = dur > 0 ? target / dur : 0;
+  for (const t of state.mixer.tracks) {
+    drawWaveform(t, ratio);
+  }
+}
+
+function updateMixerTimeline() {
+  if (!state.mixer.tracks.length) return;
+  const master = state.mixer.tracks[0].audio;
+  const duration = getMasterDuration();
+  if (duration > 0) {
+    $("seek-bar").max = String(duration);
+    $("time-total").textContent = formatTime(duration);
+  }
+  const cur = master.currentTime || 0;
+  if (
+    state.mixer.playing &&
+    state.mixer.loopA !== null &&
+    state.mixer.loopB !== null &&
+    state.mixer.loopB > state.mixer.loopA + 0.2 &&
+    cur >= state.mixer.loopB
+  ) {
+    seekMixerTo(state.mixer.loopA);
+  }
+  if (!state.mixer.seeking) {
+    $("seek-bar").value = String(cur);
+    $("time-current").textContent = formatTime(cur);
+  }
+
+  const ratio = duration > 0 ? cur / duration : 0;
+  for (const t of state.mixer.tracks) {
+    drawWaveform(t, ratio);
+  }
+
+  if (state.mixer.playing) {
+    for (let i = 1; i < state.mixer.tracks.length; i++) {
+      const a = state.mixer.tracks[i].audio;
+      if (Math.abs(a.currentTime - cur) > 0.12 && !a.seeking) {
+        try {
+          a.currentTime = cur;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    state.mixer.rafId = requestAnimationFrame(updateMixerTimeline);
+  }
+}
+
+async function exportMixerMix() {
+  if (!state.mixer.folder || !state.mixer.tracks.length) return;
+  const btn = $("btn-mixer-export");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Exportando...";
+
+  const anySolo = state.mixer.tracks.some((t) => t.solo);
+  const tracks = state.mixer.tracks.map((t) => ({
+    filename: t.filename,
+    volume: t.volume,
+    muted: anySolo ? !(t.solo && !t.muted) : t.muted,
+  }));
+
+  try {
+    const res = await fetch("/api/mixer/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        tracks,
+        output_format: $("export-format").value || "mp3",
+        speed: state.mixer.speed,
+        pitch_semitones: state.mixer.pitch,
+      }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `Erro HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const ext = $("export-format").value || "mp3";
+    a.href = url;
+    a.download = `${state.mixer.folder}_mix.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast("Mix exportada com sucesso!");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+}
+
+function resetMixerFx() {
+  state.mixer.speed = 1.0;
+  state.mixer.pitch = 0;
+  $("mixer-speed").value = "1.0";
+  $("mixer-pitch").value = "0";
+  $("mixer-speed-val").textContent = "1.00x";
+  $("mixer-pitch-val").textContent = "0 st";
+  applyMixerVolumes();
+}
+
+function openMixer(stemMeta) {
+  closeMixer();
+  state.mixer.folder = stemMeta.folder;
+
+  $("mixer-title").textContent = stemMeta.source_name || stemMeta.folder;
+  const devInfo = stemMeta.fallback_to_cpu ? " • CPU (fallback)" : stemMeta.device === "cpu" ? " • CPU" : "";
+  $("mixer-subtitle").textContent = `${MODE_SHORT[stemMeta.mode] || stemMeta.mode} • ${(stemMeta.format || "mp3").toUpperCase()}${devInfo}`;
+  $("btn-mixer-zip").href = `/api/files/stem-zip/${encodeSegment(stemMeta.folder)}`;
+  $("time-current").textContent = "0:00";
+  $("time-total").textContent = "0:00";
+  $("seek-bar").value = "0";
+
+  const container = $("mixer-tracks");
+  container.innerHTML = "";
+
+  for (const stem of stemMeta.stems) {
+    const color = STEM_COLORS[stem.key] || "#a5b4fc";
+    const audio = new Audio(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`);
+    audio.preload = "metadata";
+    audio.preservesPitch = true;
+    audio.addEventListener("loadedmetadata", () => {
+      const dur = getMasterDuration();
+      if (dur > 0) {
+        $("seek-bar").max = String(dur);
+        $("time-total").textContent = formatTime(dur);
+      }
+    });
+
+    const strip = document.createElement("div");
+    strip.className = "stem-strip";
+
+    const labelWrap = document.createElement("div");
+    labelWrap.className = "stem-label-wrap";
+    const dot = document.createElement("span");
+    dot.className = "stem-dot";
+    dot.style.background = color;
+    const nameEl = document.createElement("span");
+    nameEl.className = "stem-name";
+    nameEl.textContent = stem.label;
+    labelWrap.append(dot, nameEl);
+
+    const msBtns = document.createElement("div");
+    msBtns.className = "ms-btns";
+    const muteBtn = document.createElement("button");
+    muteBtn.type = "button";
+    muteBtn.className = "ms-btn";
+    muteBtn.textContent = "M";
+    muteBtn.title = "Silenciar (Mute)";
+
+    const soloBtn = document.createElement("button");
+    soloBtn.type = "button";
+    soloBtn.className = "ms-btn";
+    soloBtn.textContent = "S";
+    soloBtn.title = "Ouvir só esta faixa (Solo)";
+    msBtns.append(muteBtn, soloBtn);
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = "0";
+    slider.max = "1";
+    slider.step = "0.01";
+    slider.value = "0.5";
+
+    const pctEl = document.createElement("span");
+    pctEl.className = "vol-pct";
+    pctEl.textContent = "50%";
+
+    const dlLink = document.createElement("a");
+    dlLink.className = "btn btn-secondary btn-sm";
+    dlLink.href = `/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`;
+    dlLink.download = stem.filename;
+    dlLink.textContent = "Baixar";
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "stem-wave";
+    canvas.title = "Clique para pular para este ponto";
+
+    const track = {
+      key: stem.key,
+      label: stem.label,
+      filename: stem.filename,
+      audio,
+      volume: 0.5,
+      muted: false,
+      solo: false,
+      stripEl: strip,
+      muteBtn,
+      soloBtn,
+      slider,
+      pctEl,
+      canvas,
+      peaks: [],
+      color,
+    };
+
+    muteBtn.addEventListener("click", () => {
+      track.muted = !track.muted;
+      applyMixerVolumes();
+    });
+
+    soloBtn.addEventListener("click", () => {
+      track.solo = !track.solo;
+      applyMixerVolumes();
+    });
+
+    slider.addEventListener("input", () => {
+      track.volume = Number(slider.value);
+      pctEl.textContent = `${Math.round(track.volume * 100)}%`;
+      applyMixerVolumes();
+    });
+
+    canvas.addEventListener("click", (e) => {
+      const dur = getMasterDuration();
+      if (dur <= 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      seekMixerTo(ratio * dur);
+    });
+
+    strip.append(labelWrap, msBtns, slider, pctEl, dlLink, canvas);
+    container.appendChild(strip);
+    state.mixer.tracks.push(track);
+    loadTrackPeaks(stemMeta.folder, track);
+  }
+
+  if (state.mixer.tracks.length) {
+    state.mixer.tracks[0].audio.addEventListener("ended", () => {
+      stopMixerAudio();
+      seekMixerTo(0);
+    });
+  }
+
+  applyMixerVolumes();
+  loadMixerBpm(stemMeta.folder);
+  $("mixer-panel").classList.remove("hidden");
+}
+
+function toggleMixerPlay() {
+  if (!state.mixer.tracks.length) return;
+  if (state.mixer.playing) {
+    stopMixerAudio();
+    return;
+  }
+  const target = state.mixer.tracks[0].audio.currentTime || 0;
+  state.mixer.playing = true;
+  $("btn-play-pause").innerHTML = "&#10074;&#10074;";
+  for (const t of state.mixer.tracks) {
+    try {
+      t.audio.currentTime = target;
+      t.audio.playbackRate = state.mixer.speed;
+    } catch {
+      // ignore
+    }
+    t.audio.play().catch(() => {});
+  }
+  updateMixerTimeline();
+}
+
+function stopAndResetMixer() {
+  stopMixerAudio();
+  seekMixerTo(0);
+}
+
+/* Keyboard shortcuts for zoom and mixer */
+function handleKeydown(e) {
+  if (e.ctrlKey || e.metaKey) {
+    if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      applyZoom(uiZoom + 0.1);
+      return;
+    }
+    if (e.key === "-" || e.key === "_") {
+      e.preventDefault();
+      applyZoom(uiZoom - 0.1);
+      return;
+    }
+    if (e.key === "0") {
+      e.preventDefault();
+      applyZoom(1.0);
+      return;
+    }
+  }
+  const tag = (e.target && e.target.tagName) || "";
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+  if (!state.mixer.tracks.length || $("mixer-panel").classList.contains("hidden")) return;
+
+  if (e.code === "Space") {
+    e.preventDefault();
+    toggleMixerPlay();
+  } else if (e.code === "ArrowLeft") {
+    e.preventDefault();
+    const cur = state.mixer.tracks[0].audio.currentTime || 0;
+    seekMixerTo(cur - 5);
+  } else if (e.code === "ArrowRight") {
+    e.preventDefault();
+    const cur = state.mixer.tracks[0].audio.currentTime || 0;
+    seekMixerTo(cur + 5);
+  } else if (/^Digit[1-6]$/.test(e.code)) {
+    const idx = Number(e.code.replace("Digit", "")) - 1;
+    const track = state.mixer.tracks[idx];
+    if (!track) return;
+    if (e.shiftKey) {
+      track.solo = !track.solo;
+    } else {
+      track.muted = !track.muted;
+    }
+    applyMixerVolumes();
+  }
+}
+
+/* Init */
+function bindEvents() {
+  if ($("btn-theme-toggle")) {
+    $("btn-theme-toggle").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+  }
+  document.querySelectorAll(".accent-dot").forEach((dot) => {
+    dot.addEventListener("click", () => applyAccent(dot.dataset.accent));
+  });
+  if ($("btn-onboarding-close")) {
+    $("btn-onboarding-close").addEventListener("click", () => {
+      $("onboarding-modal").classList.add("hidden");
+      try {
+        localStorage.setItem("musique_onboarding_done", "1");
+      } catch {
+        // ignore
+      }
+    });
+  }
+  if ($("btn-open-tutorial")) {
+    $("btn-open-tutorial").addEventListener("click", () => $("onboarding-modal").classList.remove("hidden"));
+  }
+  if ($("btn-update-badge")) {
+    $("btn-update-badge").addEventListener("click", () => {
+      const verTab = document.querySelector('.tab[data-tab="version"]');
+      if (verTab) verTab.click();
+    });
+  }
+  if ($("btn-upd-save")) $("btn-upd-save").addEventListener("click", saveUpdateSource);
+  if ($("btn-upd-check")) $("btn-upd-check").addEventListener("click", () => checkForUpdates(false));
+  if ($("btn-upd-install")) $("btn-upd-install").addEventListener("click", installCloudUpdate);
+  if ($("btn-pick-folder")) $("btn-pick-folder").addEventListener("click", pickDownloadsFolder);
+  if ($("btn-pick-ai-folder")) $("btn-pick-ai-folder").addEventListener("click", pickAiFolder);
+  if ($("btn-open-ai-dir")) $("btn-open-ai-dir").addEventListener("click", () => openFolder("ai"));
+  if ($("btn-copy-dl-dir")) $("btn-copy-dl-dir").addEventListener("click", () => copyText($("settings-downloads-dir")?.textContent, "Pasta de downloads"));
+  if ($("btn-copy-ai-dir")) $("btn-copy-ai-dir").addEventListener("click", () => copyText($("settings-ai-dir")?.textContent, "Pasta de IA"));
+  if ($("btn-clear-cache")) $("btn-clear-cache").addEventListener("click", clearTempCache);
+  if ($("btn-clear-form")) $("btn-clear-form").addEventListener("click", clearDownloadForm);
+  if ($("btn-cancel-job")) $("btn-cancel-job").addEventListener("click", cancelActiveJob);
+  if ($("btn-paste-url")) $("btn-paste-url").addEventListener("click", pasteUrlFromClipboard);
+  if ($("lib-sort")) {
+    $("lib-sort").addEventListener("change", (e) => {
+      state.librarySort = e.target.value || "recent";
+      renderDownloads(state.library.downloads || []);
+    });
+  }
+  if ($("btn-mute-all")) {
+    $("btn-mute-all").addEventListener("click", () => {
+      for (const t of state.mixer.tracks) {
+        t.muted = true;
+        t.solo = false;
+      }
+      applyMixerVolumes();
+    });
+  }
+  if ($("btn-unmute-all")) {
+    $("btn-unmute-all").addEventListener("click", () => {
+      for (const t of state.mixer.tracks) {
+        t.muted = false;
+        t.solo = false;
+      }
+      applyMixerVolumes();
+    });
+  }
+  if ($("mixer-master")) {
+    $("mixer-master").addEventListener("input", (e) => {
+      state.mixer.master = Number(e.target.value);
+      $("mixer-master-val").textContent = `${Math.round(state.mixer.master * 100)}%`;
+      applyMixerVolumes();
+    });
+  }
+
+  // Drag & drop URLs directly onto textarea
+  $("yt-url").addEventListener("dragover", (e) => e.preventDefault());
+  $("yt-url").addEventListener("drop", (e) => {
+    const uri = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "";
+    if (uri.trim().startsWith("http")) {
+      e.preventDefault();
+      const ta = $("yt-url");
+      ta.value = ta.value.trim() ? `${ta.value.trim()}\n${uri.trim()}` : uri.trim();
+      syncDownloadButtonLabel();
+      if (getUrlsList().length === 1 && isSupportedUrl(getUrlsList()[0])) analyzeYouTube();
+    }
+  });
+
+  // Library search and filter
+  if ($("lib-search")) {
+    $("lib-search").addEventListener("input", (e) => {
+      state.librarySearch = e.target.value;
+      renderDownloads(state.library.downloads || []);
+    });
+  }
+  document.querySelectorAll(".filter-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      state.libraryFilter = pill.dataset.filter || "all";
+      document.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p === pill));
+      renderDownloads(state.library.downloads || []);
+    });
+  });
+
+  // Mixer Loop A-B, Presets, and live pitch preview
+  if ($("btn-loop-a")) {
+    $("btn-loop-a").addEventListener("click", () => {
+      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      state.mixer.loopA = cur;
+      updateLoopButtons();
+    });
+  }
+  if ($("btn-loop-b")) {
+    $("btn-loop-b").addEventListener("click", () => {
+      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      state.mixer.loopB = cur;
+      if (state.mixer.loopA === null) state.mixer.loopA = 0;
+      updateLoopButtons();
+    });
+  }
+  if ($("btn-loop-clear")) $("btn-loop-clear").addEventListener("click", clearLoop);
+  document.querySelectorAll(".preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyMixerPreset(btn.dataset.preset));
+  });
+  if ($("btn-preview-pitch")) $("btn-preview-pitch").addEventListener("click", previewPitchInApp);
+  if ($("btn-pitch-preview-close")) $("btn-pitch-preview-close").addEventListener("click", closePitchPreview);
+
+  if ($("btn-zoom-out")) $("btn-zoom-out").addEventListener("click", () => applyZoom(uiZoom - 0.1));
+  if ($("btn-zoom-reset")) $("btn-zoom-reset").addEventListener("click", () => applyZoom(1.0));
+  if ($("btn-zoom-in")) $("btn-zoom-in").addEventListener("click", () => applyZoom(uiZoom + 0.1));
+
+  $("btn-update-ytdlp").addEventListener("click", updateYtDlp);
+  if ($("btn-ver-update-ytdlp")) {
+    $("btn-ver-update-ytdlp").addEventListener("click", updateYtDlp);
+  }
+  if ($("btn-install-ai-cpu")) {
+    $("btn-install-ai-cpu").addEventListener("click", () => installAiEngine("cpu"));
+  }
+  if ($("btn-install-ai-cuda")) {
+    $("btn-install-ai-cuda").addEventListener("click", () => {
+      const hasCuda = Boolean(state.aiStatus?.installed && state.aiStatus?.engine_type === "cuda");
+      if (hasCuda) {
+        if (!confirm("A GPU (CUDA) já está instalada. Deseja reinstalar a versão compatível com sua placa NVIDIA?")) return;
+        installAiEngine("cuda", true);
+        return;
+      }
+      installAiEngine("cuda", false);
+    });
+  }
+  if ($("btn-pwa-install")) $("btn-pwa-install").addEventListener("click", promptPwaInstall);
+  if ($("btn-copy-mobile-url")) {
+    $("btn-copy-mobile-url").addEventListener("click", () => copyText($("mobile-lan-url")?.textContent, "Link para celular"));
+  }
+  if ($("btn-uninstall-ai")) {
+    $("btn-uninstall-ai").addEventListener("click", uninstallAiEngine);
+  }
+  $("btn-shutdown").addEventListener("click", shutdownApp);
+
+  $("btn-analyze").addEventListener("click", analyzeYouTube);
+  $("yt-url").addEventListener("input", syncDownloadButtonLabel);
+  $("yt-url").addEventListener("paste", () => {
+    setTimeout(() => {
+      syncDownloadButtonLabel();
+      const urls = getUrlsList();
+      if (urls.length === 1 && isSupportedUrl(urls[0])) {
+        analyzeYouTube();
+      }
+    }, 60);
+  });
+
+  $("yt-format").addEventListener("change", syncDownloadButtonLabel);
+  $("yt-separate-toggle").addEventListener("change", syncDownloadButtonLabel);
+  $("btn-download").addEventListener("click", startYouTubeDownload);
+
+  const dropZone = $("drop-zone");
+  const fileInput = $("local-file-input");
+  dropZone.addEventListener("click", () => fileInput.click());
+  dropZone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files[0]) {
+      setLocalFile(fileInput.files[0]);
+    }
+  });
+  ["dragenter", "dragover"].forEach((evt) => {
+    dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+  });
+  ["dragleave", "drop"].forEach((evt) => {
+    dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+    });
+  });
+  dropZone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) setLocalFile(file);
+  });
+  $("btn-separate-local").addEventListener("click", startLocalSeparation);
+
+  // Mixer controls
+  $("btn-play-pause").addEventListener("click", toggleMixerPlay);
+  $("btn-stop").addEventListener("click", stopAndResetMixer);
+  $("btn-mixer-close").addEventListener("click", closeMixer);
+  $("btn-mixer-export").addEventListener("click", exportMixerMix);
+  $("btn-mixer-folder").addEventListener("click", () => {
+    if (state.mixer.folder) openFolder("stems", state.mixer.folder);
+  });
+
+  $("mixer-speed").addEventListener("input", (e) => {
+    state.mixer.speed = Number(e.target.value);
+    $("mixer-speed-val").textContent = `${state.mixer.speed.toFixed(2)}x`;
+    applyMixerVolumes();
+  });
+  $("mixer-pitch").addEventListener("input", (e) => {
+    state.mixer.pitch = Number(e.target.value);
+    const sign = state.mixer.pitch > 0 ? "+" : "";
+    $("mixer-pitch-val").textContent = `${sign}${state.mixer.pitch} st`;
+  });
+  $("btn-fx-reset").addEventListener("click", resetMixerFx);
+
+  const seekBar = $("seek-bar");
+  seekBar.addEventListener("input", () => {
+    state.mixer.seeking = true;
+    $("time-current").textContent = formatTime(Number(seekBar.value));
+  });
+  seekBar.addEventListener("change", () => {
+    seekMixerTo(Number(seekBar.value));
+    state.mixer.seeking = false;
+  });
+
+  document.addEventListener("keydown", handleKeydown);
+  window.addEventListener("resize", () => {
+    if (!state.mixer.tracks.length) return;
+    const dur = getMasterDuration();
+    const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+    const ratio = dur > 0 ? cur / dur : 0;
+    for (const t of state.mixer.tracks) {
+      syncWaveformCanvasSize(t);
+      drawWaveform(t, ratio, true);
+    }
+  });
+
+  // Library folders
+  $("btn-open-downloads").addEventListener("click", () => openFolder("downloads"));
+  $("btn-open-stems").addEventListener("click", () => openFolder("stems"));
+}
+
+/* PWA Service Worker & Install Prompt */
+let deferredInstallPrompt = null;
+
+function initPwa() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = $("btn-pwa-install");
+    if (btn) btn.classList.remove("hidden");
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    const btn = $("btn-pwa-install");
+    if (btn) btn.classList.add("hidden");
+    showToastCard({ title: "Musique instalado!", message: "App adicionado à tela inicial.", type: "success" });
+  });
+}
+
+async function promptPwaInstall() {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice.catch(() => {});
+  deferredInstallPrompt = null;
+  const btn = $("btn-pwa-install");
+  if (btn) btn.classList.add("hidden");
+}
+
+async function loadMobileInfo() {
+  try {
+    const data = await apiJson("/api/mobile/info");
+    if ($("mobile-lan-url") && data.url) {
+      $("mobile-lan-url").textContent = data.url;
+    }
+  } catch {
+    // ignore
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initPwa();
+  initAppearance();
+  initZoom();
+  initTabs();
+  bindEvents();
+  syncDownloadButtonLabel();
+  initOnboarding();
+  loadHealth();
+  loadMobileInfo();
+  loadSettings().then(() => {
+    if ($("upd-source-input")?.value?.trim()) checkForUpdates(true);
+  });
+  loadLibrary();
+});

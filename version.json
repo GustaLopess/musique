@@ -1,0 +1,5 @@
+{
+  "version": "2.1.0",
+  "notes": "Musique v2.1.0: verificação real CPU vs GPU (CUDA) com checks, bloqueio de reinstalação duplicada, GPU sem downgrade silencioso, escolha de outro disco para IA, modo claro corrigido com transição suave, notificações em cards, interface mais limpa, Volume Mestre, Mutar/Ativar todas, ordenação, contadores, espaço livre em disco, limpar cache, copiar caminhos e badge de atualização.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/latest/download/Musique-Setup.exe"
+}

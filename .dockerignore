@@ -1,0 +1,14 @@
+downloads/
+stems/
+temp/
+dist/
+installer/
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+settings.json
+cookies.txt
+install.log
+install_status.txt
+install_done.txt

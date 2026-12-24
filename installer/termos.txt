@@ -1,0 +1,21 @@
+TERMOS DE USO — MUSIQUE (v2.0.0)
+==================================
+
+Ao instalar e utilizar o Musique, você concorda com os termos abaixo:
+
+1. FINALIDADE E RESPONSABILIDADE
+   O Musique é uma ferramenta pessoal para organizar, converter e estudar áudios e vídeos. Você é integralmente responsável pelo uso que fizer do aplicativo e pelos links que escolher baixar.
+
+2. DIREITOS AUTORAIS
+   Utilize o Musique apenas para conteúdos de sua autoria, domínio público, licença livre ou para os quais você tenha permissão de uso. Respeite os direitos autorais e os termos das plataformas (YouTube, Instagram e outras).
+
+3. PRIVACIDADE
+   O Musique funciona localmente no seu computador. Seus links, downloads e faixas separadas não são enviados para nenhum servidor externo do desenvolvedor.
+
+4. MOTOR DE IA OPCIONAL
+   A separação de faixas por IA (Demucs/PyTorch) é opcional e pode ser instalada dentro do próprio aplicativo, na aba "Versão". Caso não seja instalada, o aplicativo continua funcionando normalmente de forma leve para MP3 e MP4.
+
+5. SEM GARANTIAS
+   O software é fornecido "como está", sem garantias de funcionamento contínuo caso plataformas externas alterem seus sistemas. Você pode atualizar o motor de download (yt-dlp) diretamente dentro do aplicativo.
+
+Clique em "Eu aceito os termos do contrato" e depois em "Avançar" para continuar a instalação.

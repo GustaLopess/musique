@@ -1,0 +1,26 @@
+{
+  "name": "Musique — MP3, MP4 & Stems",
+  "short_name": "Musique",
+  "description": "YouTube e Instagram em MP3/MP4 + separação de faixas por IA e mixer multitrack.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b0d12",
+  "theme_color": "#6c63ff",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

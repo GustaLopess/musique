@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from functools import lru_cache
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DOWNLOADS_DIR = BASE_DIR / "downloads"
+STEMS_DIR = BASE_DIR / "stems"
+TEMP_DIR = BASE_DIR / "temp"
+FRONTEND_DIR = BASE_DIR / "frontend"
+SETTINGS_FILE = BASE_DIR / "settings.json"
+
+for _directory in (DOWNLOADS_DIR, STEMS_DIR, TEMP_DIR):
+    _directory.mkdir(parents=True, exist_ok=True)
+
+
+DEFAULT_UPDATE_SOURCE = "GustaLopess/musique"
+
+
+def get_settings() -> dict:
+    """Load persisted app settings (downloads dir, AI dir, update source)."""
+    defaults = {
+        "downloads_dir": str(DOWNLOADS_DIR),
+        "ai_dir": "",
+        "update_source": DEFAULT_UPDATE_SOURCE,
+    }
+    if SETTINGS_FILE.is_file():
+        try:
+            data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                custom = str(data.get("downloads_dir") or "").strip()
+                if custom:
+                    defaults["downloads_dir"] = custom
+                ai_custom = str(data.get("ai_dir") or "").strip()
+                if ai_custom:
+                    defaults["ai_dir"] = ai_custom
+                upd = str(data.get("update_source") or "").strip()
+                if upd:
+                    defaults["update_source"] = upd
+        except Exception:
+            pass
+    return defaults
+
+
+def _normalize_ai_dir(raw_path: str) -> Path:
+    """Never allow a drive root (like D:\\) or system folder as ai_dir; put AI in a dedicated subfolder."""
+    p = Path(raw_path.strip()).resolve()
+    # If user picked a drive root (e.g. D:\), nest inside D:\MusiqueAI
+    if p == Path(p.anchor):
+        p = p / "MusiqueAI"
+    return p
+
+
+def save_settings(updates: dict) -> dict:
+    current = get_settings()
+    if "downloads_dir" in updates and updates["downloads_dir"]:
+        target = Path(str(updates["downloads_dir"]).strip())
+        target.mkdir(parents=True, exist_ok=True)
+        current["downloads_dir"] = str(target.resolve())
+    if "ai_dir" in updates:
+        raw_ai = str(updates["ai_dir"] or "").strip()
+        if raw_ai:
+            target = _normalize_ai_dir(raw_ai)
+            target.mkdir(parents=True, exist_ok=True)
+            current["ai_dir"] = str(target.resolve())
+        else:
+            current["ai_dir"] = ""
+    if "update_source" in updates:
+        current["update_source"] = str(updates["update_source"] or "").strip()
+    SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+    return current
+
+
+def get_ai_dir() -> Path | None:
+    custom = get_settings().get("ai_dir")
+    if custom:
+        p = Path(custom)
+        if p.exists() and p.is_dir():
+            return p
+    return None
+
+
+def get_drive_free_gb(path: Path) -> float | None:
+    try:
+        root = path.resolve().anchor or str(path)
+        usage = shutil.disk_usage(root)
+        return round(usage.free / (1024 ** 3), 2)
+    except Exception:
+        return None
+
+
+def get_downloads_dir() -> Path:
+    custom = get_settings().get("downloads_dir")
+    if custom:
+        p = Path(custom)
+        if p.exists() and p.is_dir():
+            return p
+    return DOWNLOADS_DIR
+
+STEM_LABELS_PT: dict[str, str] = {
+    "vocals": "Voz",
+    "drums": "Bateria",
+    "bass": "Baixo",
+    "piano": "Teclado / Piano",
+    "guitar": "Guitarra / Violão",
+    "other": "Outros",
+    "no_vocals": "Instrumental (Sem Voz)",
+    "no_drums": "Sem Bateria",
+    "no_bass": "Sem Baixo",
+    "no_guitar": "Sem Guitarra / Violão",
+    "no_piano": "Sem Teclado / Piano",
+}
+
+STEM_ORDER: list[str] = [
+    "vocals",
+    "drums",
+    "bass",
+    "piano",
+    "guitar",
+    "other",
+    "no_vocals",
+    "no_drums",
+    "no_bass",
+    "no_guitar",
+    "no_piano",
+]
+
+ALLOWED_AUDIO_EXTENSIONS: set[str] = {
+    ".mp3",
+    ".wav",
+    ".m4a",
+    ".flac",
+    ".ogg",
+    ".opus",
+    ".aac",
+    ".webm",
+    ".wma",
+}
+
+_INVALID_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+_ffmpeg_cache: str | None = None
+
+
+def get_ffmpeg_path() -> str | None:
+    """Locate ffmpeg executable inside app bin/, on PATH, or in common Windows install dirs (cached)."""
+    global _ffmpeg_cache
+    if _ffmpeg_cache and Path(_ffmpeg_cache).is_file():
+        return _ffmpeg_cache
+
+    local_bin = BASE_DIR / "bin" / "ffmpeg.exe"
+    if local_bin.is_file():
+        _ffmpeg_cache = str(local_bin)
+        return _ffmpeg_cache
+
+    found = shutil.which("ffmpeg")
+    if found:
+        _ffmpeg_cache = found
+        return found
+
+    # Check common Windows / WinGet / Scoop / Chocolatey paths
+    import os
+
+    candidates: list[Path] = []
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        lad = Path(local_app_data)
+        candidates.append(lad / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe")
+        winget_pkgs = lad / "Microsoft" / "WinGet" / "Packages"
+        if winget_pkgs.is_dir():
+            for match in winget_pkgs.glob("Gyan.FFmpeg*/*/bin/ffmpeg.exe"):
+                candidates.append(match)
+            for match in winget_pkgs.glob("*FFmpeg*/*/*/ffmpeg.exe"):
+                candidates.append(match)
+
+    for env_var, rel in (
+        ("ProgramFiles", "ffmpeg/bin/ffmpeg.exe"),
+        ("ProgramData", "chocolatey/bin/ffmpeg.exe"),
+        ("USERPROFILE", "scoop/shims/ffmpeg.exe"),
+    ):
+        root = os.environ.get(env_var)
+        if root:
+            candidates.append(Path(root) / rel)
+    candidates.append(Path("C:/ffmpeg/bin/ffmpeg.exe"))
+
+    for cand in candidates:
+        if cand.is_file():
+            _ffmpeg_cache = str(cand)
+            return _ffmpeg_cache
+    return None
+
+
+@lru_cache(maxsize=1)
+def detect_gpu() -> dict[str, object]:
+    """Detect NVIDIA GPU via nvidia-smi without importing torch."""
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return {"available": False, "name": None}
+    try:
+        proc = subprocess.run(
+            [smi, "--query-gpu=name,memory.total", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            first_line = proc.stdout.strip().splitlines()[0].strip()
+            return {"available": True, "name": first_line}
+    except Exception:
+        pass
+    return {"available": False, "name": None}
+
+
+def sanitize_filename(name: str, max_length: int = 100) -> str:
+    """Sanitize a string into a safe Windows file/folder name."""
+    cleaned = _INVALID_CHARS_RE.sub("_", name or "")
+    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip(" .")
+    if not cleaned:
+        cleaned = "audio"
+    if len(cleaned) > max_length:
+        cleaned = cleaned[:max_length].rstrip(" .")
+    return cleaned or "audio"
+
+
+def safe_resolve(base_dir: Path, *parts: str) -> Path:
+    """Resolve a path strictly inside base_dir, raising ValueError on traversal."""
+    base_resolved = base_dir.resolve()
+    candidate = base_resolved.joinpath(*parts).resolve()
+    if not candidate.is_relative_to(base_resolved) or candidate == base_resolved:
+        raise ValueError("Caminho inválido ou fora do diretório permitido.")
+    return candidate
