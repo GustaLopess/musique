@@ -1381,6 +1381,16 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                             pct = 68.0 + (idx / total_m) * 28.0
                             job_manager.update(job.id, status="downloading", progress=round(pct, 1), message="Aplicando arquivos atualizados...")
 
+                staged_src = BASE_DIR / "installer" / "Musique.exe"
+                cur_exe = BASE_DIR / "Musique.exe"
+                if staged_src.is_file():
+                    try:
+                        needs_swap = (not cur_exe.is_file()) or (staged_src.stat().st_size != cur_exe.stat().st_size) or (staged_src.read_bytes() != cur_exe.read_bytes())
+                        if needs_swap:
+                            shutil.copy2(str(staged_src), str(BASE_DIR / "Musique.exe.new"))
+                    except Exception:
+                        pass
+
                 inst_ico = BASE_DIR / "installer" / "app_icon.ico"
                 root_ico = BASE_DIR / "app_icon.ico"
                 if inst_ico.is_file():
