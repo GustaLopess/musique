@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -195,12 +196,38 @@ def _low_priority_creationflags() -> int:
     return 0
 
 
+def get_roformer_log_path() -> Path:
+    return STEMS_DIR.parent / "roformer_error.log"
+
+
+def append_roformer_log(message: str) -> None:
+    """Append a timestamped diagnostic line to roformer_error.log (never raises)."""
+    try:
+        log_path = get_roformer_log_path()
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        existing = ""
+        if log_path.is_file():
+            existing = log_path.read_text(encoding="utf-8", errors="replace")
+            if len(existing) > 28000:
+                existing = existing[-20000:]
+        entry = f"[{stamp}] {message.rstrip()}\n"
+        log_path.write_text(existing + entry, encoding="utf-8")
+    except Exception:
+        pass
+
+
 def _find_audio_separator_cmd() -> list[str]:
     """Use audio-separator.exe when present, otherwise python -m audio_separator.utils.cli."""
-    scripts_dir = Path(sys.executable).parent
-    exe_cand = scripts_dir / ("audio-separator.exe" if sys.platform == "win32" else "audio-separator")
-    if exe_cand.is_file():
-        return [str(exe_cand)]
+    exe_name = "audio-separator.exe" if sys.platform == "win32" else "audio-separator"
+    candidates: list[Path] = [Path(sys.executable).parent / exe_name]
+    ai_dir = get_ai_dir()
+    if ai_dir is not None:
+        candidates.append(ai_dir / "bin" / exe_name)
+        candidates.append(ai_dir / "Scripts" / exe_name)
+    for cand in candidates:
+        if cand.is_file():
+            return [str(cand)]
     which_exe = shutil.which("audio-separator")
     if which_exe:
         return [which_exe]
@@ -218,107 +245,129 @@ def _separate_with_audio_separator(
     env: dict[str, str],
     progress_cb: ProgressCallback | None = None,
 ) -> dict:
-    """Run BS-RoFormer SW via audio-separator with stereo WAV prep and safe fallbacks."""
+    """Run BS-RoFormer SW via audio-separator with stereo WAV prep, safe fallbacks and full logging."""
     model_dir = Path(env.get("TORCH_HOME") or (TEMP_DIR / "models")) / "audio_separator"
-    model_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        model_dir.mkdir(parents=True, exist_ok=True)
 
-    # Pre-convert to stereo 44.1kHz WAV (prevents RoFormer mono/codec assertion crashes)
-    sep_input = input_path
-    if ffmpeg_path:
-        stereo_wav = tmp_out / "_input_stereo.wav"
-        prep = subprocess.run(
-            [ffmpeg_path, "-y", "-i", str(input_path), "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(stereo_wav)],
-            capture_output=True,
-            check=False,
+        # Pre-convert to stereo 44.1kHz WAV (prevents RoFormer mono/codec assertion crashes)
+        sep_input = input_path
+        if ffmpeg_path:
+            stereo_wav = tmp_out / "_input_stereo.wav"
+            prep = subprocess.run(
+                [ffmpeg_path, "-y", "-i", str(input_path), "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(stereo_wav)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            if prep.returncode == 0 and stereo_wav.is_file():
+                sep_input = stereo_wav
+            else:
+                append_roformer_log(f"AVISO ffmpeg prep falhou (rc={prep.returncode}): {(prep.stderr or '')[-300:]}")
+
+        base_cmd = _find_audio_separator_cmd()
+        append_roformer_log(
+            "=== INICIO BS-RoFormer SW ===\n"
+            f"sys.executable={sys.executable}\n"
+            f"base_cmd={base_cmd}\n"
+            f"input={input_path} | sep_input={sep_input}\n"
+            f"model_dir={model_dir}\n"
+            f"TORCH_HOME={env.get('TORCH_HOME', '')}\n"
+            f"PYTHONPATH={env.get('PYTHONPATH', '')}\n"
+            f"ffmpeg={ffmpeg_path}"
         )
-        if prep.returncode == 0 and stereo_wav.is_file():
-            sep_input = stereo_wav
 
-    base_cmd = _find_audio_separator_cmd()
-    model_candidates = [model_filename]
-    if model_filename == "BS-Roformer-SW.ckpt":
-        model_candidates.append("BS-Rofo-SW-Fixed.ckpt")
+        model_candidates = [model_filename]
+        if model_filename == "BS-Roformer-SW.ckpt":
+            model_candidates.append("BS-Rofo-SW-Fixed.ckpt")
 
-    def _build_cmd(m_name: str, use_autocast: bool) -> list[str]:
-        args = [
-            *base_cmd,
-            str(sep_input),
-            "--model_filename",
-            m_name,
-            "--output_dir",
-            str(tmp_out),
-            "--output_format",
-            "WAV",
-            "--model_file_dir",
-            str(model_dir),
-        ]
-        if use_autocast:
-            args.append("--use_autocast")
-        return args
+        def _build_cmd(m_name: str, use_autocast: bool) -> list[str]:
+            args = [
+                *base_cmd,
+                str(sep_input),
+                "--model_filename",
+                m_name,
+                "--output_dir",
+                str(tmp_out),
+                "--output_format",
+                "WAV",
+                "--model_file_dir",
+                str(model_dir),
+            ]
+            if use_autocast:
+                args.append("--use_autocast")
+            return args
 
-    if progress_cb:
-        progress_cb(6.0, f"Iniciando {mode_label} (modo otimizado)...")
+        if progress_cb:
+            progress_cb(6.0, f"Iniciando {mode_label} (modo otimizado)...")
 
-    def _run_sep(cmd_args: list[str]) -> tuple[int, list[str]]:
-        proc = subprocess.Popen(
-            cmd_args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            creationflags=_low_priority_creationflags(),
-        )
-        lines: list[str] = []
-        last_pct = 6.0
-        assert proc.stdout is not None
-        for raw in proc.stdout:
-            stripped = raw.strip()
-            if not stripped:
-                continue
-            lines.append(stripped)
-            if len(lines) > 50:
-                lines.pop(0)
-            low = stripped.lower()
-            match = _PCT_RE.search(stripped)
-            if match and progress_cb:
-                p = max(0, min(100, int(match.group(1))))
-                mapped = 8.0 + p * 0.78
-                if mapped >= last_pct:
-                    last_pct = mapped
-                    lbl = "Baixando modelo BS-RoFormer SW (só na 1ª vez)..." if "download" in low else "Separando com BS-RoFormer SW..."
-                    progress_cb(mapped, f"{lbl} {p}%")
-        return proc.wait(), lines
+        def _run_sep(cmd_args: list[str]) -> tuple[int, list[str]]:
+            append_roformer_log(f"CMD: {' '.join(cmd_args)}")
+            try:
+                proc = subprocess.Popen(
+                    cmd_args,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=env,
+                    creationflags=_low_priority_creationflags(),
+                )
+            except Exception as popen_exc:
+                append_roformer_log(f"ERRO Popen: {popen_exc}\n{traceback.format_exc()}")
+                return -1, [f"Falha ao iniciar processo: {popen_exc}"]
+            lines: list[str] = []
+            last_pct = 6.0
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                stripped = raw.strip()
+                if not stripped:
+                    continue
+                lines.append(stripped)
+                if len(lines) > 80:
+                    lines.pop(0)
+                low = stripped.lower()
+                match = _PCT_RE.search(stripped)
+                if match and progress_cb:
+                    p = max(0, min(100, int(match.group(1))))
+                    mapped = 8.0 + p * 0.78
+                    if mapped >= last_pct:
+                        last_pct = mapped
+                        lbl = "Baixando modelo BS-RoFormer SW (só na 1ª vez)..." if "download" in low else "Separando com BS-RoFormer SW..."
+                        progress_cb(mapped, f"{lbl} {p}%")
+            code = proc.wait()
+            append_roformer_log(f"EXIT rc={code}\n" + "\n".join(lines[-40:]))
+            return code, lines
 
-    rc = 1
-    tail_lines: list[str] = []
-    for m_name in model_candidates:
-        rc, tail_lines = _run_sep(_build_cmd(m_name, use_autocast=True))
-        if rc == 0:
-            break
-        joined = " ".join(tail_lines).lower()
-        # Retry same model without --use_autocast if flag/device rejected it
-        if any(tok in joined for tok in ("autocast", "unrecognized", "cuda", "device", "dtype", "half")):
-            if progress_cb:
-                progress_cb(8.0, f"Reexecutando {m_name} em modo de compatibilidade...")
-            rc, tail_lines = _run_sep(_build_cmd(m_name, use_autocast=False))
+        rc = 1
+        tail_lines: list[str] = []
+        for m_name in model_candidates:
+            rc, tail_lines = _run_sep(_build_cmd(m_name, use_autocast=True))
             if rc == 0:
                 break
-        # Otherwise loop tries BS-Rofo-SW-Fixed.ckpt next if available
+            joined = " ".join(tail_lines).lower()
+            # Retry same model without --use_autocast if flag/device rejected it
+            if any(tok in joined for tok in ("autocast", "unrecognized", "cuda", "device", "dtype", "half")):
+                if progress_cb:
+                    progress_cb(8.0, f"Reexecutando {m_name} em modo de compatibilidade...")
+                rc, tail_lines = _run_sep(_build_cmd(m_name, use_autocast=False))
+                if rc == 0:
+                    break
+            # Otherwise loop tries BS-Rofo-SW-Fixed.ckpt next if available
 
-    if rc != 0:
-        log_path = STEMS_DIR.parent / "roformer_error.log"
-        try:
-            log_path.write_text("\n".join(tail_lines), encoding="utf-8")
-        except Exception:
-            pass
-        excerpt = " | ".join(tail_lines[-10:]) or f"código {rc}"
-        raise RuntimeError(f"Erro ao executar BS-RoFormer SW (detalhes em roformer_error.log): {excerpt}")
+        if rc != 0:
+            excerpt = " | ".join(tail_lines[-10:]) or f"código {rc}"
+            raise RuntimeError(f"Erro ao executar BS-RoFormer SW (detalhes em roformer_error.log): {excerpt}")
 
-    wav_files = [p for p in sorted(tmp_out.glob("*.wav")) if p.name != "_input_stereo.wav"]
-    if not wav_files:
-        raise RuntimeError("Nenhuma faixa foi gerada pelo modelo Estúdio (RoFormer).")
+        wav_files = [p for p in sorted(tmp_out.glob("*.wav")) if p.name != "_input_stereo.wav"]
+        if not wav_files:
+            raise RuntimeError("Nenhuma faixa foi gerada pelo modelo Estúdio (RoFormer).")
+    except Exception as exc:
+        append_roformer_log(f"EXCECAO BS-RoFormer SW: {exc}\n{traceback.format_exc()}")
+        raise
 
     folder_name = f"{sanitize_filename(input_path.stem, max_length=85)}__{mode}"
     dest_dir = STEMS_DIR / folder_name

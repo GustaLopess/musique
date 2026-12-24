@@ -47,7 +47,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.11.0")
+app = FastAPI(title="Musique", version="2.11.1")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -818,15 +818,24 @@ class InstallRoformerRequest(BaseModel):
 
 @app.get("/api/ai/roformer-log")
 def api_roformer_log() -> dict:
-    log_path = STEMS_DIR.parent / "roformer_error.log"
+    from .separator import get_roformer_log_path
+
+    log_path = get_roformer_log_path()
     if not log_path.is_file():
-        return {"exists": False, "log": "Nenhum erro do BS-RoFormer registrado ainda."}
-    return {"exists": True, "log": log_path.read_text(encoding="utf-8", errors="replace")[-4000:]}
+        return {"exists": False, "path": str(log_path), "log": "Nenhum erro do BS-RoFormer registrado ainda."}
+    return {
+        "exists": True,
+        "path": str(log_path),
+        "log": log_path.read_text(encoding="utf-8", errors="replace")[-12000:],
+    }
 
 
 @app.post("/api/ai/install-roformer")
 def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> dict:
     """Install or reinstall audio-separator (BS-RoFormer SW 6-stem engine)."""
+    import traceback
+    from .separator import append_roformer_log
+
     force = bool(payload.force) if payload else False
     current = _ai_status()
     if current.get("has_roformer") and not force:
@@ -858,7 +867,9 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
                 *(["--target", str(ai_dir)] if ai_dir is not None else []),
                 pkg,
             ]
+            append_roformer_log(f"INSTALL CMD: {' '.join(cmd)}")
             rc, tail = _run_pip_with_progress(cmd, job.id, 12.0, 96.0, "BS-RoFormer SW")
+            append_roformer_log(f"INSTALL EXIT rc={rc}\n" + "\n".join(tail[-30:]))
             if rc != 0:
                 raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
             job_manager.update(
@@ -869,6 +880,7 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
                 result={"ai": _ai_status()},
             )
         except Exception as exc:
+            append_roformer_log(f"ERRO INSTALL BS-RoFormer SW: {exc}\n{traceback.format_exc()}")
             job_manager.update(
                 job.id,
                 status="error",
@@ -1661,9 +1673,13 @@ def api_download(payload: DownloadRequest) -> dict:
 
 @app.post("/api/separate/existing")
 def api_separate_existing(payload: SeparateExistingRequest) -> dict:
+    import traceback
+    from .separator import append_roformer_log
+
     ai = _ai_status()
     is_roformer = payload.stem_mode == "bs_roformer_sw"
     if is_roformer and not ai.get("has_roformer"):
+        append_roformer_log(f"BLOQUEADO /api/separate/existing: has_roformer=False | ai={ai}")
         raise HTTPException(
             status_code=400,
             detail="O motor Estúdio (BS-RoFormer) ainda não foi instalado. Clique em 'Instalar BS-RoFormer (Estúdio)' na aba Versão.",
@@ -1714,6 +1730,8 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
                 result={"download": None, "stems": sep_result},
             )
         except Exception as exc:
+            if is_roformer:
+                append_roformer_log(f"ERRO WORKER /api/separate/existing: {exc}\n{traceback.format_exc()}")
             job_manager.update(
                 job.id,
                 status="error",
@@ -1733,9 +1751,13 @@ async def api_separate_local(
     stem_quality: str = Form("high"),
     device: str = Form("auto"),
 ) -> dict:
+    import traceback
+    from .separator import append_roformer_log
+
     ai = _ai_status()
     is_roformer = stem_mode == "bs_roformer_sw"
     if is_roformer and not ai.get("has_roformer"):
+        append_roformer_log(f"BLOQUEADO /api/separate/local: has_roformer=False | ai={ai}")
         raise HTTPException(
             status_code=400,
             detail="O motor Estúdio (BS-RoFormer) ainda não foi instalado. Clique em 'Instalar BS-RoFormer (Estúdio)' na aba Versão.",
@@ -1803,6 +1825,8 @@ async def api_separate_local(
                 result={"download": None, "stems": sep_result},
             )
         except Exception as exc:
+            if is_roformer:
+                append_roformer_log(f"ERRO WORKER /api/separate/local: {exc}\n{traceback.format_exc()}")
             job_manager.update(
                 job.id,
                 status="error",

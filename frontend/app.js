@@ -2302,13 +2302,30 @@ function bindEvents() {
     $("btn-copy-roformer-log").addEventListener("click", async () => {
       try {
         const data = await apiJson("/api/ai/roformer-log");
-        await navigator.clipboard.writeText(data.log || "").catch(() => {});
-        showToastCard({
-          title: data.exists ? "Log do RoFormer copiado!" : "Sem erros registrados",
-          message: (data.log || "").slice(-260),
-          type: data.exists ? "warning" : "info",
-          duration: 8000,
-        });
+        const logText = data.log || "Nenhum log encontrado.";
+        await navigator.clipboard.writeText(logText).catch(() => {});
+        const existing = document.getElementById("roformer-log-modal");
+        if (existing) existing.remove();
+        const modal = document.createElement("div");
+        modal.id = "roformer-log-modal";
+        modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;padding:16px;";
+        modal.innerHTML = `
+          <div style="background:var(--surface,#181614);color:var(--text,#f5f0e8);border:1px solid var(--border,rgba(255,255,255,0.12));border-radius:14px;max-width:760px;width:100%;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,0.5);display:flex;flex-direction:column;gap:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong>Diagnóstico BS-RoFormer SW</strong>
+              <button type="button" id="close-rof-log" class="btn btn-ghost btn-sm">Fechar</button>
+            </div>
+            <small style="opacity:0.7;word-break:break-all;">${data.path || "roformer_error.log"}</small>
+            <textarea id="rof-log-text" readonly style="width:100%;min-height:260px;background:rgba(0,0,0,0.35);color:inherit;border:1px solid rgba(255,255,255,0.14);border-radius:8px;padding:10px;font-family:monospace;font-size:12px;resize:vertical;"></textarea>
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button type="button" id="copy-rof-log-btn" class="btn btn-secondary btn-sm">Copiar tudo</button>
+            </div>
+          </div>`;
+        document.body.appendChild(modal);
+        modal.querySelector("#rof-log-text").value = logText;
+        modal.querySelector("#close-rof-log").addEventListener("click", () => modal.remove());
+        modal.addEventListener("click", (ev) => { if (ev.target === modal) modal.remove(); });
+        modal.querySelector("#copy-rof-log-btn").addEventListener("click", () => copyText(logText, "Log do RoFormer"));
       } catch (err) {
         showToast(err.message, "error");
       }
