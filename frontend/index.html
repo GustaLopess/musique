@@ -3,20 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0d0d0d" />
+  <meta name="theme-color" content="#0a0a0a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.3.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.3.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.3.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.4.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.4.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.4.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.3.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.4.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -26,7 +29,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.3.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.4.0" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -43,6 +46,13 @@
           </button>
           <input type="range" id="ambient-vol" min="0" max="0.4" step="0.01" value="0.18" title="Volume da música ambiente" />
         </div>
+        <button type="button" id="btn-topbar-mobile" class="btn btn-secondary btn-sm topbar-mobile-btn" title="Abrir no Celular (QR Code)" aria-label="Abrir no celular">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="6" y="2" width="12" height="20" rx="2.5"/>
+            <line x1="12" y1="18" x2="12.01" y2="18"/>
+          </svg>
+          <span>Celular</span>
+        </button>
         <button type="button" id="btn-theme-toggle" class="btn btn-secondary btn-sm" title="Alternar tema claro/escuro">
           Claro
         </button>
@@ -739,8 +749,9 @@
                   <code id="mobile-lan-url" style="font-size:0.84rem;">http://127.0.0.1:8765</code>
                 </div>
                 <div class="btn-row-wrap">
+                  <button type="button" id="btn-open-mobile-modal" class="btn btn-primary btn-sm">Mostrar QR Code</button>
                   <button type="button" id="btn-copy-mobile-url" class="btn btn-ghost btn-sm">Copiar Link</button>
-                  <button type="button" id="btn-pwa-install" class="btn btn-primary btn-sm hidden">Instalar App</button>
+                  <button type="button" id="btn-pwa-install" class="btn btn-secondary btn-sm hidden">Instalar App</button>
                 </div>
               </div>
             </div>
@@ -753,7 +764,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.3.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.4.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -801,7 +812,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.3.0</h3>
+                  <h3>Novidades da v4.4.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1015,8 +1026,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.3.0</span>
+            <span class="mode-badge">v4.4.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Tom instantâneo (0 ms, sem travar nem esperar):</strong> novo motor <strong>WSOLA stereo</strong> com alinhamento de fase rodando em <code>AudioWorklet</code> (e fallback automático no celular), sem baixar ou reprocessar nada a cada semitom.</li>
+            <li><strong>Usar no celular AGORA (Wi-Fi):</strong> o app já sobe aberto na sua rede local com botão <strong>Celular (QR Code)</strong> no topo, QR escaneável, botão para liberar Firewall do Windows e layout 100% responsivo no celular.</li>
+            <li><strong>Tema salvo para sempre:</strong> modo claro/escuro, paleta, modo natalino e zoom agora são gravados em <code>settings.json</code> no PC e nunca mais voltam ao padrão ao reabrir.</li>
+            <li><strong>Zero brilho/gradiente azul nos botões:</strong> removida a sombra azul/roxa legada de todos os botões primários e bordas.</li>
+            <li><strong>Nova fonte Futura:</strong> tipografia geométrica Futura / Jost aplicada em todo o aplicativo.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.3.0</span>
           </div>
           <ul>
             <li><strong>Temas 100% congruentes:</strong> todos os títulos, eyebrows, badges e visores agora seguem a paleta ativa; removido o gradiente do logo no canto superior esquerdo.</li>
@@ -1152,6 +1175,32 @@
     </div>
   </div>
 
+  <!-- Modal: Conectar Celular (Wi-Fi + QR Code) -->
+  <div id="mobile-connect-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobile-modal-title">
+    <div class="modal-card mobile-connect-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">USAR NO CELULAR • AGORA</span>
+          <h2 id="mobile-modal-title">Escaneie com a câmera</h2>
+        </div>
+        <button type="button" id="btn-mobile-modal-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="mobile-qr-wrap">
+        <div id="mobile-qr-box" class="mobile-qr-box" aria-label="QR Code para abrir no celular"></div>
+        <code id="mobile-modal-url" class="mobile-modal-url">http://127.0.0.1:8765</code>
+      </div>
+      <ol class="mobile-steps">
+        <li>Conecte o celular no <strong>mesmo Wi-Fi</strong> deste PC.</li>
+        <li>Aponte a câmera para o QR Code acima e abra o link.</li>
+        <li>Toque em <strong>Adicionar à tela inicial</strong> para usar como app (tudo roda usando o PC).</li>
+      </ol>
+      <div class="modal-actions-row">
+        <button type="button" id="btn-mobile-firewall" class="btn btn-secondary btn-sm">Liberar Firewall (Wi-Fi)</button>
+        <button type="button" id="btn-mobile-modal-copy" class="btn btn-primary btn-sm">Copiar Link</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal genérico customizado (substitui alert/confirm/prompt do Windows) -->
   <div id="app-dialog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
     <div class="modal-card app-dialog-card">
@@ -1166,6 +1215,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.3.0"></script>
+  <script src="/static/app.js?v=4.4.0"></script>
 </body>
 </html>

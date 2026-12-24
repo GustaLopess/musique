@@ -23,12 +23,20 @@ SUPABASE_URL = "https://zywclozlehmkqsaiwdmb.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MpZ1-fSX9EQMja_W-97-xw_r7X8ufdK"
 
 
+_VALID_THEMES = frozenset({"dark", "light"})
+_VALID_PALETTES = frozenset({"mono", "graphite", "amber", "emerald", "sapphire", "ruby"})
+
+
 def get_settings() -> dict:
-    """Load persisted app settings (downloads dir, AI dir). Update source is always locked to official repo."""
+    """Load persisted app settings (paths and appearance). Update source is always locked to official repo."""
     defaults = {
         "downloads_dir": str(DOWNLOADS_DIR),
         "ai_dir": "",
         "update_source": DEFAULT_UPDATE_SOURCE,
+        "theme": "dark",
+        "palette": "mono",
+        "christmas": False,
+        "ui_zoom": 1.0,
     }
     if SETTINGS_FILE.is_file():
         try:
@@ -40,6 +48,20 @@ def get_settings() -> dict:
                 ai_custom = str(data.get("ai_dir") or "").strip()
                 if ai_custom:
                     defaults["ai_dir"] = ai_custom
+                theme = str(data.get("theme") or "").strip().lower()
+                if theme in _VALID_THEMES:
+                    defaults["theme"] = theme
+                palette = str(data.get("palette") or "").strip().lower()
+                if palette in _VALID_PALETTES:
+                    defaults["palette"] = palette
+                if "christmas" in data:
+                    defaults["christmas"] = bool(data.get("christmas"))
+                if "ui_zoom" in data:
+                    try:
+                        z = float(data["ui_zoom"])
+                        defaults["ui_zoom"] = max(0.7, min(1.5, round(z, 2)))
+                    except (TypeError, ValueError):
+                        pass
         except Exception:
             pass
     # Always enforce official repository regardless of persisted settings
@@ -70,6 +92,22 @@ def save_settings(updates: dict) -> dict:
             current["ai_dir"] = str(target.resolve())
         else:
             current["ai_dir"] = ""
+    if "theme" in updates and updates["theme"] is not None:
+        theme = str(updates["theme"]).strip().lower()
+        if theme in _VALID_THEMES:
+            current["theme"] = theme
+    if "palette" in updates and updates["palette"] is not None:
+        palette = str(updates["palette"]).strip().lower()
+        if palette in _VALID_PALETTES:
+            current["palette"] = palette
+    if "christmas" in updates and updates["christmas"] is not None:
+        current["christmas"] = bool(updates["christmas"])
+    if "ui_zoom" in updates and updates["ui_zoom"] is not None:
+        try:
+            z = float(updates["ui_zoom"])
+            current["ui_zoom"] = max(0.7, min(1.5, round(z, 2)))
+        except (TypeError, ValueError):
+            pass
     current["update_source"] = DEFAULT_UPDATE_SOURCE
     SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     return current

@@ -43,7 +43,24 @@ const STEM_MODE_OPTIONS = [
 const ZOOM_STORAGE_KEY = "musique_ui_zoom";
 let uiZoom = 1.0;
 
-function applyZoom(nextZoom) {
+let _appearanceSaveTimer = null;
+let _appearancePendingPatch = {};
+
+function saveAppearanceToBackend(patch) {
+  Object.assign(_appearancePendingPatch, patch);
+  clearTimeout(_appearanceSaveTimer);
+  _appearanceSaveTimer = setTimeout(() => {
+    const body = { ..._appearancePendingPatch };
+    _appearancePendingPatch = {};
+    fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => {});
+  }, 220);
+}
+
+function applyZoom(nextZoom, skipSave = false) {
   uiZoom = Math.max(0.7, Math.min(1.5, Math.round(nextZoom * 20) / 20));
   document.documentElement.style.zoom = String(uiZoom);
   const label = $("btn-zoom-reset");
@@ -53,6 +70,7 @@ function applyZoom(nextZoom) {
   } catch {
     // ignore
   }
+  if (!skipSave) saveAppearanceToBackend({ ui_zoom: uiZoom });
 }
 
 function initZoom() {
@@ -375,7 +393,7 @@ function appAlert(message, opts = {}) {
   return showAppDialog({ title: opts.title || "Aviso", message, mode: "alert", okText: opts.okText || "OK" });
 }
 
-function applyTheme(theme) {
+function applyTheme(theme, skipSave = false) {
   const mode = theme === "light" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", mode);
   const btn = $("btn-theme-toggle");
@@ -389,6 +407,7 @@ function applyTheme(theme) {
   } catch {
     // ignore
   }
+  if (!skipSave) saveAppearanceToBackend({ theme: mode });
 }
 
 /* ---------- Slider Dynamic Fill (--range-pct) ---------- */
@@ -495,7 +514,7 @@ function stopSnow() {
   }
 }
 
-function applyChristmasTheme(enabled) {
+function applyChristmasTheme(enabled, skipSave = false) {
   const on = Boolean(enabled);
   if (on) {
     document.documentElement.setAttribute("data-holiday", "christmas");
@@ -512,11 +531,12 @@ function applyChristmasTheme(enabled) {
     // ignore
   }
   syncAllRangeFills();
+  if (!skipSave) saveAppearanceToBackend({ christmas: on });
 }
 
 const VALID_PALETTES = new Set(["mono", "graphite", "amber", "emerald", "sapphire", "ruby"]);
 
-function applyPalette(name) {
+function applyPalette(name, skipSave = false) {
   const p = VALID_PALETTES.has(name) ? name : "mono";
   document.documentElement.setAttribute("data-palette", p);
   document.querySelectorAll(".palette-chip").forEach((chip) => {
@@ -529,17 +549,18 @@ function applyPalette(name) {
   }
   syncAllRangeFills();
   if (typeof drawEqCurve === "function") drawEqCurve();
+  if (!skipSave) saveAppearanceToBackend({ palette: p });
 }
 
 function initAppearance() {
   try {
-    applyTheme(localStorage.getItem("musique_theme") || "dark");
-    applyPalette(localStorage.getItem("musique_palette") || "mono");
-    applyChristmasTheme(localStorage.getItem("musique_christmas") === "1");
+    applyTheme(localStorage.getItem("musique_theme") || "dark", true);
+    applyPalette(localStorage.getItem("musique_palette") || "mono", true);
+    applyChristmasTheme(localStorage.getItem("musique_christmas") === "1", true);
   } catch {
-    applyTheme("dark");
-    applyPalette("mono");
-    applyChristmasTheme(false);
+    applyTheme("dark", true);
+    applyPalette("mono", true);
+    applyChristmasTheme(false, true);
   }
 }
 
@@ -717,6 +738,12 @@ async function loadSettings() {
     const data = await apiJson("/api/settings");
     if ($("settings-downloads-dir") && data.downloads_dir) {
       $("settings-downloads-dir").textContent = data.downloads_dir;
+    }
+    if (data.theme) applyTheme(data.theme, true);
+    if (data.palette) applyPalette(data.palette, true);
+    if (typeof data.christmas === "boolean") applyChristmasTheme(data.christmas, true);
+    if (typeof data.ui_zoom === "number" && Number.isFinite(data.ui_zoom)) {
+      applyZoom(data.ui_zoom, true);
     }
   } catch {
     // ignore
@@ -1883,127 +1910,245 @@ const EQ_BANDS = [
   { freq: 12000, type: "highshelf", q: 0.7 },
 ];
 
-/* ---------- Real-time Web Audio Jungle Dual-Delay Pitch Shifter ---------- */
+/* ---------- Instant Phase-Aligned WSOLA Stereo Pitch Shifter (0 ms, Worklet + Fallback) ---------- */
+function createWsolaEngine() {
+  const GRAIN = 2048;
+  const HOP = 1024; // 50% overlap -> Hann(k) + Hann(k+HOP) === 1.0 exactly
+  const BUF = 16384;
+  const MASK = BUF - 1;
+  const SEARCH = 160;
+  const CORR_LEN = 256;
+
+  const inL = new Float32Array(BUF);
+  const inR = new Float32Array(BUF);
+  const inM = new Float32Array(BUF);
+  const hann = new Float32Array(GRAIN);
+  for (let i = 0; i < GRAIN; i++) {
+    hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / GRAIN));
+  }
+
+  let writePos = 0;
+  let ratio = 1.0;
+  let targetRatio = 1.0;
+  let aStart = 0;
+  let bStart = 0;
+  let aPhase = 0;
+  let bPhase = HOP;
+  let initialized = false;
+
+  function findBestStart(nomStart, refPos) {
+    const minStart = writePos - BUF + CORR_LEN + 64;
+    const maxStart = writePos - Math.ceil(GRAIN * ratio) - 16;
+    let center = Math.floor(nomStart);
+    if (center < minStart) center = minStart;
+    if (center > maxStart) center = maxStart;
+
+    let bestPos = center;
+    let bestCorr = -1e30;
+    const refBase = Math.floor(refPos);
+    for (let d = -SEARCH; d <= SEARCH; d += 4) {
+      const cand = center + d;
+      if (cand < minStart || cand > maxStart) continue;
+      let corr = 0;
+      for (let j = 0; j < CORR_LEN; j += 4) {
+        corr += inM[(refBase + j) & MASK] * inM[(cand + j) & MASK];
+      }
+      if (corr > bestCorr) {
+        bestCorr = corr;
+        bestPos = cand;
+      }
+    }
+    return bestPos;
+  }
+
+  return {
+    setSemitones(st) {
+      const s = Math.max(-12, Math.min(12, Number(st) || 0));
+      targetRatio = Math.abs(s) < 0.05 ? 1.0 : Math.pow(2, s / 12);
+    },
+    process(srcL, srcR, outL, outR) {
+      const n = outL.length;
+      // Smooth ratio changes to avoid zipper clicks
+      ratio += (targetRatio - ratio) * 0.25;
+      if (Math.abs(targetRatio - ratio) < 0.0005) ratio = targetRatio;
+      const bypass = Math.abs(ratio - 1.0) < 0.002 && Math.abs(targetRatio - 1.0) < 0.002;
+
+      for (let i = 0; i < n; i++) {
+        const xL = srcL ? srcL[i] : 0;
+        const xR = srcR ? srcR[i] : xL;
+        const wIdx = writePos & MASK;
+        inL[wIdx] = xL;
+        inR[wIdx] = xR;
+        inM[wIdx] = 0.5 * (xL + xR);
+        writePos++;
+
+        if (bypass) {
+          outL[i] = xL;
+          outR[i] = xR;
+          aPhase = 0;
+          bPhase = HOP;
+          initialized = false;
+          continue;
+        }
+
+        const safeOffset = Math.max(GRAIN + 512, Math.ceil(GRAIN * ratio) + 512);
+        if (!initialized) {
+          if (writePos < safeOffset + SEARCH + 64) {
+            outL[i] = xL;
+            outR[i] = xR;
+            continue;
+          }
+          aStart = writePos - safeOffset;
+          bStart = aStart;
+          aPhase = 0;
+          bPhase = HOP;
+          initialized = true;
+        }
+
+        if (aPhase === 0) {
+          const nom = writePos - safeOffset;
+          const refPos = bStart + bPhase * ratio;
+          aStart = findBestStart(nom, refPos);
+        }
+        if (bPhase === 0) {
+          const nom = writePos - safeOffset;
+          const refPos = aStart + aPhase * ratio;
+          bStart = findBestStart(nom, refPos);
+        }
+
+        const wA = hann[aPhase];
+        const pA = aStart + aPhase * ratio;
+        const iA = Math.floor(pA);
+        const fA = pA - iA;
+        const a0 = iA & MASK;
+        const a1 = (iA + 1) & MASK;
+        const sAL = inL[a0] + (inL[a1] - inL[a0]) * fA;
+        const sAR = inR[a0] + (inR[a1] - inR[a0]) * fA;
+
+        const wB = hann[bPhase];
+        const pB = bStart + bPhase * ratio;
+        const iB = Math.floor(pB);
+        const fB = pB - iB;
+        const b0 = iB & MASK;
+        const b1 = (iB + 1) & MASK;
+        const sBL = inL[b0] + (inL[b1] - inL[b0]) * fB;
+        const sBR = inR[b0] + (inR[b1] - inR[b0]) * fB;
+
+        outL[i] = sAL * wA + sBL * wB;
+        outR[i] = sAR * wA + sBR * wB;
+
+        aPhase++;
+        if (aPhase >= GRAIN) aPhase = 0;
+        bPhase++;
+        if (bPhase >= GRAIN) bPhase = 0;
+      }
+    },
+  };
+}
+
 function createRealtimePitchShifter(ctx) {
   const input = ctx.createGain();
   const output = ctx.createGain();
-  const dryGain = ctx.createGain();
-  const wetGain = ctx.createGain();
-  dryGain.gain.value = 1;
-  wetGain.gain.value = 0;
+  let curSt = 0;
+  let activeNode = null;
+  let fallbackEng = null;
+  let workletPort = null;
 
-  const bufferTime = 0.085; // 85 ms grain window
-  const fadeTime = 0.025;
-  const delay1 = ctx.createDelay(0.5);
-  const delay2 = ctx.createDelay(0.5);
-
-  const mkSawBuffer = (shiftMs) => {
-    const len = Math.floor(ctx.sampleRate * bufferTime);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      let x = (i / len + shiftMs) % 1.0;
-      data[i] = x * bufferTime;
+  const useScriptProcessor = () => {
+    if (typeof ctx.createScriptProcessor !== "function") {
+      input.connect(output);
+      return;
     }
-    return buf;
-  };
-  const mkFadeBuffer = (shiftMs) => {
-    const len = Math.floor(ctx.sampleRate * bufferTime);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    const fadeLen = Math.floor(ctx.sampleRate * fadeTime);
-    for (let i = 0; i < len; i++) {
-      const idx = (i + Math.floor(len * shiftMs)) % len;
-      if (idx < fadeLen) data[i] = Math.sin((idx / fadeLen) * 0.5 * Math.PI);
-      else if (idx > len - fadeLen) data[i] = Math.sin(((len - idx) / fadeLen) * 0.5 * Math.PI);
-      else data[i] = 1.0;
-    }
-    return buf;
+    fallbackEng = createWsolaEngine();
+    fallbackEng.setSemitones(curSt);
+    const sp = ctx.createScriptProcessor(2048, 2, 2);
+    sp.onaudioprocess = (ev) => {
+      const iBuf = ev.inputBuffer;
+      const oBuf = ev.outputBuffer;
+      const sL = iBuf.getChannelData(0);
+      const sR = iBuf.numberOfChannels > 1 ? iBuf.getChannelData(1) : sL;
+      const dL = oBuf.getChannelData(0);
+      const dR = oBuf.numberOfChannels > 1 ? oBuf.getChannelData(1) : dL;
+      fallbackEng.process(sL, sR, dL, dR);
+    };
+    input.connect(sp);
+    sp.connect(output);
+    activeNode = sp;
   };
 
-  const mod1 = ctx.createBufferSource();
-  const mod2 = ctx.createBufferSource();
-  mod1.buffer = mkSawBuffer(0.0);
-  mod2.buffer = mkSawBuffer(0.5);
-  mod1.loop = true;
-  mod2.loop = true;
-
-  const modGain1 = ctx.createGain();
-  const modGain2 = ctx.createGain();
-  modGain1.gain.value = 0;
-  modGain2.gain.value = 0;
-
-  const fade1Src = ctx.createBufferSource();
-  const fade2Src = ctx.createBufferSource();
-  fade1Src.buffer = mkFadeBuffer(0.0);
-  fade2Src.buffer = mkFadeBuffer(0.5);
-  fade1Src.loop = true;
-  fade2Src.loop = true;
-
-  const wet1 = ctx.createGain();
-  const wet2 = ctx.createGain();
-  wet1.gain.value = 0;
-  wet2.gain.value = 0;
-
-  input.connect(dryGain);
-  dryGain.connect(output);
-
-  input.connect(delay1);
-  input.connect(delay2);
-  delay1.connect(wet1);
-  delay2.connect(wet2);
-  wet1.connect(wetGain);
-  wet2.connect(wetGain);
-  wetGain.connect(output);
-
-  mod1.connect(modGain1);
-  mod2.connect(modGain2);
-  modGain1.connect(delay1.delayTime);
-  modGain2.connect(delay2.delayTime);
-  fade1Src.connect(wet1.gain);
-  fade2Src.connect(wet2.gain);
-
-  const t0 = ctx.currentTime + 0.01;
-  mod1.start(t0);
-  mod2.start(t0);
-  fade1Src.start(t0);
-  fade2Src.start(t0);
+  if (ctx.audioWorklet && typeof AudioWorkletNode === "function" && typeof Blob === "function") {
+    try {
+      const procSrc = `
+        const createWsolaEngine = ${createWsolaEngine.toString()};
+        class MusiqueWsolaProcessor extends AudioWorkletProcessor {
+          constructor() {
+            super();
+            this.eng = createWsolaEngine();
+            this.port.onmessage = (e) => {
+              if (e.data && typeof e.data.semitones === "number") {
+                this.eng.setSemitones(e.data.semitones);
+              }
+            };
+          }
+          process(inputs, outputs) {
+            const inp = inputs[0];
+            const out = outputs[0];
+            if (!out || !out[0]) return true;
+            const oL = out[0];
+            const oR = out[1] || oL;
+            const sL = inp && inp[0] ? inp[0] : null;
+            const sR = inp && inp[1] ? inp[1] : sL;
+            if (!sL) {
+              oL.fill(0);
+              if (oR !== oL) oR.fill(0);
+              return true;
+            }
+            this.eng.process(sL, sR, oL, oR);
+            return true;
+          }
+        }
+        registerProcessor("musique-wsola", MusiqueWsolaProcessor);
+      `;
+      const blobUrl = URL.createObjectURL(new Blob([procSrc], { type: "application/javascript" }));
+      // Temporary passthrough until worklet module resolves
+      input.connect(output);
+      ctx.audioWorklet
+        .addModule(blobUrl)
+        .then(() => {
+          URL.revokeObjectURL(blobUrl);
+          try { input.disconnect(output); } catch {}
+          const node = new AudioWorkletNode(ctx, "musique-wsola", {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          workletPort = node.port;
+          workletPort.postMessage({ semitones: curSt });
+          input.connect(node);
+          node.connect(output);
+          activeNode = node;
+        })
+        .catch(() => {
+          URL.revokeObjectURL(blobUrl);
+          try { input.disconnect(output); } catch {}
+          useScriptProcessor();
+        });
+    } catch {
+      useScriptProcessor();
+    }
+  } else {
+    useScriptProcessor();
+  }
 
   return {
     input,
     output,
     setSemitones(st) {
-      const s = Number(st || 0);
-      const now = ctx.currentTime;
-      if (Math.abs(s) < 0.05) {
-        dryGain.gain.setTargetAtTime(1, now, 0.02);
-        wetGain.gain.setTargetAtTime(0, now, 0.02);
-        modGain1.gain.setValueAtTime(0, now);
-        modGain2.gain.setValueAtTime(0, now);
-        delay1.delayTime.setValueAtTime(0, now);
-        delay2.delayTime.setValueAtTime(0, now);
-        return;
-      }
-      const ratio = Math.pow(2, s / 12);
-      // Pitch UP (ratio > 1): delay ramps bufferTime -> 0 (base = bufferTime, sign = -1, rate = ratio - 1)
-      // Pitch DOWN (ratio < 1): delay ramps 0 -> bufferTime (base = 0, sign = +1, rate = 1 - ratio)
-      // Keeps delayTime strictly >= 0 at all times and locks fade windows to the sawtooth rate.
-      const isUp = s > 0;
-      const rate = Math.max(0.001, Math.abs(1.0 - ratio));
-      const baseDelay = isUp ? bufferTime : 0;
-      const sign = isUp ? -1 : 1;
-
-      mod1.playbackRate.setValueAtTime(rate, now);
-      mod2.playbackRate.setValueAtTime(rate, now);
-      fade1Src.playbackRate.setValueAtTime(rate, now);
-      fade2Src.playbackRate.setValueAtTime(rate, now);
-      delay1.delayTime.setValueAtTime(baseDelay, now);
-      delay2.delayTime.setValueAtTime(baseDelay, now);
-      modGain1.gain.setValueAtTime(sign, now);
-      modGain2.gain.setValueAtTime(sign, now);
-      dryGain.gain.setTargetAtTime(0, now, 0.02);
-      wetGain.gain.setTargetAtTime(1, now, 0.02);
+      curSt = Math.max(-12, Math.min(12, Number(st) || 0));
+      if (workletPort) workletPort.postMessage({ semitones: curSt });
+      if (fallbackEng) fallbackEng.setSemitones(curSt);
     },
+    get activeNode() { return activeNode; },
   };
 }
 
@@ -2020,6 +2165,8 @@ function ensureMasterBus() {
     f.gain.value = state.mixer.eqEnabled ? (state.mixer.eqGains[i] || 0) : 0;
     return f;
   });
+  const pitchShifter = createRealtimePitchShifter(ctx);
+  pitchShifter.setSemitones(state.mixer.pitch || 0);
   const masterGain = ctx.createGain();
   masterGain.gain.value = 1.0;
 
@@ -2028,7 +2175,8 @@ function ensureMasterBus() {
     prev.connect(node);
     prev = node;
   }
-  prev.connect(masterGain);
+  prev.connect(pitchShifter.input);
+  pitchShifter.output.connect(masterGain);
   masterGain.connect(ctx.destination);
 
   let analyserL = null;
@@ -2046,6 +2194,7 @@ function ensureMasterBus() {
 
   state.mixer.masterInput = masterInput;
   state.mixer.eqNodes = eqNodes;
+  state.mixer.pitchShifter = pitchShifter;
   state.mixer.masterGain = masterGain;
   state.mixer.masterAnalyserL = analyserL;
   state.mixer.masterAnalyserR = analyserR;
@@ -3211,9 +3360,10 @@ async function swapMixerTrackSources(urlBuilder) {
   }
 }
 
-async function applyProcessedPitch(semitones) {
+function setMixerPitch(semitones) {
   const st = Math.max(-12, Math.min(12, Math.round(Number(semitones) || 0)));
   state.mixer.pitch = st;
+  state.mixer.appliedPitch = st;
   const sign = st > 0 ? "+" : "";
   if ($("mixer-pitch")) {
     $("mixer-pitch").value = String(st);
@@ -3221,46 +3371,15 @@ async function applyProcessedPitch(semitones) {
   }
   if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = `${sign}${st} st`;
   updateTransposedKeyBadge();
-
-  if (!state.mixer.folder || !state.mixer.tracks.length) {
-    setPitchStatus(st === 0 ? "Original" : "Pronto", st === 0 ? "" : "applied");
-    return;
-  }
-  if (st === state.mixer.appliedPitch) {
-    setPitchStatus(st === 0 ? "Original" : "Processado ✓", st === 0 ? "" : "applied");
-    return;
-  }
-
-  const folder = state.mixer.folder;
-  const seq = ++state.mixer.pitchReqSeq;
-  if (st === 0) {
-    setPitchStatus("Voltando...", "processing");
-    await swapMixerTrackSources((t) => `/api/files/stem/${encodeSegment(folder)}/${encodeSegment(t.filename)}`);
-    if (seq !== state.mixer.pitchReqSeq || state.mixer.folder !== folder) return;
-    state.mixer.appliedPitch = 0;
-    setPitchStatus("Original");
-    return;
-  }
-
-  setPitchStatus("Processando...", "processing");
   try {
-    const res = await apiJson("/api/mixer/pitch-stems", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder, semitones: st }),
-    });
-    if (seq !== state.mixer.pitchReqSeq || state.mixer.folder !== folder) return;
-    const cacheBust = Date.now();
-    await swapMixerTrackSources((t) => `/api/mixer/pitch-stem/${encodeSegment(folder)}/${st}/${encodeSegment(t.filename)}?t=${cacheBust}`);
-    if (seq !== state.mixer.pitchReqSeq || state.mixer.folder !== folder) return;
-    state.mixer.appliedPitch = st;
-    const eng = res && res.engine === "rubberband" ? "Estúdio" : "FFmpeg";
-    setPitchStatus(`${eng} ✓`, "applied");
-  } catch (err) {
-    if (seq !== state.mixer.pitchReqSeq) return;
-    showToast(err.message || "Erro ao processar o tom.", "error");
-    setPitchStatus(state.mixer.appliedPitch === 0 ? "Original" : `Em ${state.mixer.appliedPitch > 0 ? "+" : ""}${state.mixer.appliedPitch} st`, state.mixer.appliedPitch === 0 ? "" : "applied");
-  }
+    ensureMasterBus();
+    if (state.mixer.pitchShifter) state.mixer.pitchShifter.setSemitones(st);
+  } catch {}
+  setPitchStatus(st === 0 ? "Original" : "Ao vivo ✓", st === 0 ? "" : "applied");
+}
+
+function applyProcessedPitch(semitones) {
+  setMixerPitch(semitones);
 }
 
 function resetMixerFx() {
@@ -3852,8 +3971,35 @@ function bindEvents() {
       if ($("update-alert-modal")) $("update-alert-modal").classList.add("hidden");
       if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
       if ($("community-upload-modal")) $("community-upload-modal").classList.add("hidden");
+      if ($("mobile-connect-modal")) $("mobile-connect-modal").classList.add("hidden");
     }
   });
+
+  // Modal Celular (QR Code + Firewall Wi-Fi)
+  if ($("btn-topbar-mobile")) $("btn-topbar-mobile").addEventListener("click", openMobileConnectModal);
+  if ($("btn-open-mobile-modal")) $("btn-open-mobile-modal").addEventListener("click", openMobileConnectModal);
+  if ($("btn-mobile-modal-close")) {
+    $("btn-mobile-modal-close").addEventListener("click", () => $("mobile-connect-modal")?.classList.add("hidden"));
+  }
+  if ($("mobile-connect-modal")) {
+    $("mobile-connect-modal").addEventListener("click", (e) => {
+      if (e.target === $("mobile-connect-modal")) $("mobile-connect-modal").classList.add("hidden");
+    });
+  }
+  if ($("btn-mobile-modal-copy")) {
+    $("btn-mobile-modal-copy").addEventListener("click", () => copyText($("mobile-modal-url")?.textContent, "Link para celular"));
+  }
+  if ($("btn-mobile-firewall")) {
+    $("btn-mobile-firewall").addEventListener("click", async () => {
+      try {
+        const res = await apiJson("/api/mobile/firewall-allow", { method: "POST" });
+        if (res.ok) showToastCard({ title: "Firewall liberado!", message: `Porta ${res.port} aberta na rede Wi-Fi privada.`, type: "success", duration: 5000 });
+        else showToast("Permissão não concedida pelo Windows.", "error");
+      } catch (err) {
+        showToast(err.message || "Falha ao liberar Firewall.", "error");
+      }
+    });
+  }
 
   // Upload centralizado na aba Nuvem
   if ($("btn-community-upload-open")) {
@@ -4307,44 +4453,13 @@ function bindEvents() {
   if ($("btn-bpm-inc")) $("btn-bpm-inc").addEventListener("click", () => applyTargetBpm((state.mixer.targetBpm || 120) + 1));
 
   if ($("mixer-pitch")) {
-    const updatePitchPreviewLabel = (raw) => {
-      const st = Math.max(-12, Math.min(12, Math.round(Number(raw) || 0)));
-      state.mixer.pitch = st;
-      const sign = st > 0 ? "+" : "";
-      $("mixer-pitch").value = String(st);
-      if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = `${sign}${st} st`;
-      syncRangeFill($("mixer-pitch"));
-      updateTransposedKeyBadge();
-      return st;
-    };
-    const schedulePitch = (st) => {
-      clearTimeout(state.mixer.pitchDebounceTimer);
-      setPitchStatus("Aguardando...", "processing");
-      state.mixer.pitchDebounceTimer = setTimeout(() => applyProcessedPitch(st), 450);
-    };
-    $("mixer-pitch").addEventListener("input", (e) => {
-      const st = updatePitchPreviewLabel(e.target.value);
-      if (st !== state.mixer.appliedPitch) {
-        setPitchStatus("Solte p/ aplicar", "processing");
-      } else {
-        setPitchStatus(st === 0 ? "Original" : "Processado ✓", st === 0 ? "" : "applied");
-      }
-    });
-    $("mixer-pitch").addEventListener("change", (e) => {
-      clearTimeout(state.mixer.pitchDebounceTimer);
-      applyProcessedPitch(Number(e.target.value));
-    });
+    $("mixer-pitch").addEventListener("input", (e) => setMixerPitch(e.target.value));
+    $("mixer-pitch").addEventListener("change", (e) => setMixerPitch(e.target.value));
     if ($("btn-pitch-dec")) {
-      $("btn-pitch-dec").addEventListener("click", () => {
-        const next = updatePitchPreviewLabel((state.mixer.pitch || 0) - 1);
-        schedulePitch(next);
-      });
+      $("btn-pitch-dec").addEventListener("click", () => setMixerPitch((state.mixer.pitch || 0) - 1));
     }
     if ($("btn-pitch-inc")) {
-      $("btn-pitch-inc").addEventListener("click", () => {
-        const next = updatePitchPreviewLabel((state.mixer.pitch || 0) + 1);
-        schedulePitch(next);
-      });
+      $("btn-pitch-inc").addEventListener("click", () => setMixerPitch((state.mixer.pitch || 0) + 1));
     }
   }
 
@@ -4581,14 +4696,184 @@ async function promptPwaInstall() {
   if (btn) btn.classList.add("hidden");
 }
 
+/* ---------- Compact Spec-Compliant QR Code SVG Generator (Byte Mode, ECC-L, v1–v4) ---------- */
+function renderQrSvg(text) {
+  const bytes = Array.from(new TextEncoder().encode(String(text || "")));
+  // [version, size, totalDataCW, ecCWPerBlock, alignCenters]
+  const SPECS = [
+    [1, 21, 19, 7, []],
+    [2, 25, 34, 10, [18]],
+    [3, 29, 55, 15, [22]],
+    [4, 33, 80, 20, [26]],
+  ];
+  const spec = SPECS.find((s) => bytes.length + 2 <= s[2]) || SPECS[SPECS.length - 1];
+  const [, size, dataCW, ecCW, aligns] = spec;
+
+  // GF(256) with primitive poly 0x11D
+  const EXP = new Uint8Array(512);
+  const LOG = new Uint8Array(256);
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    EXP[i] = x;
+    LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  const gfMul = (a, b) => (a === 0 || b === 0 ? 0 : EXP[LOG[a] + LOG[b]]);
+
+  // RS generator polynomial of degree ecCW
+  let gen = [1];
+  for (let i = 0; i < ecCW; i++) {
+    const next = new Array(gen.length + 1).fill(0);
+    for (let j = 0; j < gen.length; j++) {
+      next[j] ^= gen[j];
+      next[j + 1] ^= gfMul(gen[j], EXP[i]);
+    }
+    gen = next;
+  }
+
+  // Encode bits: mode 0100 (byte), length (8 bits for v1-v9), payload, terminator, pad bytes
+  const bits = [];
+  const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+  const maxBytes = Math.min(bytes.length, dataCW - 2);
+  pushBits(0b0100, 4);
+  pushBits(maxBytes, 8);
+  for (let i = 0; i < maxBytes; i++) pushBits(bytes[i], 8);
+  const totalBits = dataCW * 8;
+  for (let i = 0; i < 4 && bits.length < totalBits; i++) bits.push(0);
+  while (bits.length % 8 !== 0) bits.push(0);
+  const cw = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let b = 0;
+    for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+    cw.push(b);
+  }
+  const pads = [0xec, 0x11];
+  let pIdx = 0;
+  while (cw.length < dataCW) { cw.push(pads[pIdx & 1]); pIdx++; }
+
+  // Reed-Solomon ECC bytes (single block for v1-v4 ECC-L)
+  const ec = new Array(ecCW).fill(0);
+  for (let i = 0; i < cw.length; i++) {
+    const factor = cw[i] ^ ec[0];
+    ec.shift();
+    ec.push(0);
+    for (let j = 0; j < ecCW; j++) ec[j] ^= gfMul(gen[j + 1], factor);
+  }
+  const allCW = cw.concat(ec);
+
+  const grid = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
+  const reserved = Array.from({ length: size }, () => new Uint8Array(size));
+  const setMod = (r, c, v, res = true) => {
+    if (r < 0 || c < 0 || r >= size || c >= size) return;
+    grid[r][c] = v ? 1 : 0;
+    if (res) reserved[r][c] = 1;
+  };
+  const drawFinder = (r0, c0) => {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) {
+        const inside = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        const border = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+        const center = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+        setMod(r0 + dr, c0 + dc, inside && (border || center));
+      }
+    }
+  };
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  for (let i = 8; i < size - 8; i++) {
+    setMod(6, i, i % 2 === 0);
+    setMod(i, 6, i % 2 === 0);
+  }
+  for (const ac of aligns) {
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        const dark = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
+        setMod(ac + dr, ac + dc, dark);
+      }
+    }
+  }
+  setMod(size - 8, 8, true); // dark module
+
+  // Reserve format info strips
+  for (let i = 0; i <= 8; i++) {
+    if (!reserved[8][i]) reserved[8][i] = 1;
+    if (!reserved[i][8]) reserved[i][8] = 1;
+  }
+  for (let i = size - 8; i < size; i++) {
+    if (!reserved[8][i]) reserved[8][i] = 1;
+    if (!reserved[i][8]) reserved[i][8] = 1;
+  }
+
+  // Zig-zag data placement + Mask 0 ((r + c) % 2 === 0)
+  const dataBits = [];
+  for (const b of allCW) {
+    for (let i = 7; i >= 0; i--) dataBits.push((b >> i) & 1);
+  }
+  let bitIdx = 0;
+  let up = true;
+  for (let col = size - 1; col >= 1; col -= 2) {
+    if (col === 6) col--;
+    for (let k = 0; k < size; k++) {
+      const r = up ? size - 1 - k : k;
+      for (let dc = 0; dc < 2; dc++) {
+        const c = col - dc;
+        if (!reserved[r][c]) {
+          const bit = bitIdx < dataBits.length ? dataBits[bitIdx++] : 0;
+          grid[r][c] = bit ^ (((r + c) & 1) === 0 ? 1 : 0);
+        }
+      }
+    }
+    up = !up;
+  }
+
+  // Format bits for ECC-L (01) + Mask 0 (000) -> 111011111000100 (MSB first)
+  const fmt = "111011111000100";
+  const fmtA = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+  const fmtB = [[size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],[8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]];
+  for (let i = 0; i < 15; i++) {
+    const v = fmt[i] === "1" ? 1 : 0;
+    grid[fmtA[i][0]][fmtA[i][1]] = v;
+    grid[fmtB[i][0]][fmtB[i][1]] = v;
+  }
+
+  const q = 2;
+  const vb = size + q * 2;
+  let paths = "";
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (grid[r][c] === 1) paths += `M${c + q},${r + q}h1v1h-1z`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vb} ${vb}" shape-rendering="crispEdges"><rect width="${vb}" height="${vb}" fill="#fff"/><path d="${paths}" fill="#000"/></svg>`;
+}
+
+let lastMobileUrl = "http://127.0.0.1:8765";
+
 async function loadMobileInfo() {
   try {
     const data = await apiJson("/api/mobile/info");
-    if ($("mobile-lan-url") && data.url) {
-      $("mobile-lan-url").textContent = data.url;
+    if (data.url) {
+      lastMobileUrl = data.url;
+      if ($("mobile-lan-url")) $("mobile-lan-url").textContent = data.url;
+      if ($("mobile-modal-url")) $("mobile-modal-url").textContent = data.url;
+      if ($("mobile-qr-box")) $("mobile-qr-box").innerHTML = renderQrSvg(data.url);
     }
   } catch {
     // ignore
+  }
+}
+
+async function openMobileConnectModal() {
+  const modal = $("mobile-connect-modal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  await loadMobileInfo();
+  if ($("mobile-qr-box") && !$("mobile-qr-box").innerHTML.trim()) {
+    $("mobile-qr-box").innerHTML = renderQrSvg(lastMobileUrl);
   }
 }
 

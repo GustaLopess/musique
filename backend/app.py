@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.3.0")
+app = FastAPI(title="Musique", version="4.4.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -192,6 +192,10 @@ class SettingsUpdateRequest(BaseModel):
     downloads_dir: str | None = None
     ai_dir: str | None = None
     update_source: str | None = None
+    theme: str | None = None
+    palette: str | None = None
+    christmas: bool | None = None
+    ui_zoom: float | None = None
 
 
 def _remove_file_quiet(path: Path) -> None:
@@ -225,22 +229,70 @@ def serve_sw() -> FileResponse:
     return FileResponse(sw_path, media_type="application/javascript")
 
 
+def _get_active_port(request: Request | None = None) -> int:
+    env_port = os.environ.get("MUSIQUE_PORT")
+    if env_port:
+        try:
+            p = int(env_port)
+            if 1 <= p <= 65535:
+                return p
+        except ValueError:
+            pass
+    if request is not None and request.url.port:
+        return int(request.url.port)
+    return 8765
+
+
 @app.get("/api/mobile/info")
-def api_mobile_info() -> dict:
+def api_mobile_info(request: Request) -> dict:
     import socket
 
     lan_ip = "127.0.0.1"
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.connect(("8.8.8.8", 80))
-        lan_ip = sock.getsockname()[0]
+        cand = sock.getsockname()[0]
         sock.close()
+        if cand and not cand.startswith(("127.", "169.254.")):
+            lan_ip = cand
     except Exception:
         pass
+    if lan_ip == "127.0.0.1":
+        try:
+            _, _, addrs = socket.gethostbyname_ex(socket.gethostname())
+            for addr in addrs:
+                if addr and not addr.startswith(("127.", "169.254.")):
+                    lan_ip = addr
+                    break
+        except Exception:
+            pass
+    port = _get_active_port(request)
     return {
         "lan_ip": lan_ip,
-        "url": f"http://{lan_ip}:8765",
+        "port": port,
+        "url": f"http://{lan_ip}:{port}",
+        "lan_enabled": True,
     }
+
+
+@app.post("/api/mobile/firewall-allow")
+def api_mobile_firewall_allow(request: Request) -> dict:
+    port = _get_active_port(request)
+    if sys.platform != "win32":
+        return {"ok": True, "port": port}
+    import ctypes
+
+    rule_name = f"Musique LAN {port}"
+    try:
+        # Run single netsh add command directly (no cmd shell) via UAC elevation
+        netsh_args = (
+            f'advfirewall firewall add rule name="{rule_name}" dir=in action=allow '
+            f'protocol=TCP localport={port} profile=private'
+        )
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "netsh", netsh_args, None, 0)
+        return {"ok": int(rc) > 32, "port": port}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Não foi possível solicitar permissão do Firewall: {exc}") from exc
 
 
 _FFMPEG_RUBBERBAND_CACHE: dict[str, bool] = {}
@@ -1215,6 +1267,14 @@ def api_save_settings(payload: SettingsUpdateRequest) -> dict:
             updates["downloads_dir"] = payload.downloads_dir
         if payload.ai_dir is not None:
             updates["ai_dir"] = payload.ai_dir
+        if payload.theme is not None:
+            updates["theme"] = payload.theme
+        if payload.palette is not None:
+            updates["palette"] = payload.palette
+        if payload.christmas is not None:
+            updates["christmas"] = payload.christmas
+        if payload.ui_zoom is not None:
+            updates["ui_zoom"] = payload.ui_zoom
         # update_source is locked to the official repository (DEFAULT_UPDATE_SOURCE)
         return save_settings(updates)
     except Exception as exc:

@@ -122,16 +122,17 @@ def main() -> None:
             pass
     # Activate global Windows anti-CMD patch immediately before any subprocess runs
     import backend  # noqa: F401
-    use_lan = "--lan" in sys.argv
-    host = "0.0.0.0" if use_lan else "127.0.0.1"
+    local_only = "--local-only" in sys.argv
+    host = "127.0.0.1" if local_only else "0.0.0.0"
     display_host = "127.0.0.1"
     port = _find_free_port(host, 8765)
+    os.environ["MUSIQUE_PORT"] = str(port)
     url = f"http://{display_host}:{port}"
     force_browser = "--browser" in sys.argv
 
     print(f"\n  Musique rodando em: {url}")
-    if use_lan:
-        print("  Modo Wi-Fi (celular) ativado: use o IP local exibido na aba Versão.")
+    if not local_only:
+        print("  Acesso Wi-Fi (celular) ativado por padrão — clique no ícone de celular no app para ver o QR Code.")
     print("  Feche a janela do app para encerrar.\n")
 
     server = _run_server(host, port)

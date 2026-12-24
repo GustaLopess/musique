@@ -17,6 +17,7 @@
   --danger-soft: rgba(217, 92, 92, 0.14);
   --radius: 16px;
   --radius-sm: 10px;
+  --font-sans: "Futura", "Jost", "Century Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 * {
@@ -25,16 +26,21 @@
   padding: 0;
 }
 
+html, body {
+  overflow-x: hidden;
+}
+
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-  background:
-    radial-gradient(ellipse 80% 45% at 88% -5%, rgba(232, 156, 79, 0.14) 0%, transparent 60%),
-    radial-gradient(ellipse 65% 40% at 8% 105%, rgba(111, 156, 107, 0.08) 0%, transparent 55%),
-    var(--bg);
+  font-family: var(--font-sans);
+  background: var(--bg);
   color: var(--text);
   min-height: 100vh;
   line-height: 1.48;
   padding: 24px 18px 48px;
+}
+
+button, input, select, textarea {
+  font-family: var(--font-sans);
 }
 
 .app-shell {
@@ -257,14 +263,17 @@ select:focus {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent), #5249e8);
-  color: #fff;
-  box-shadow: 0 6px 18px rgba(108, 99, 255, 0.3);
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 1px solid var(--accent);
+  box-shadow: none;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--accent-hover), var(--accent));
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
   transform: translateY(-1px);
+  box-shadow: none;
 }
 
 .btn-secondary {
@@ -519,7 +528,7 @@ select:focus {
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), #22d3ee);
+  background: var(--accent);
   border-radius: 999px;
   transition: width 0.25s ease;
 }
@@ -539,7 +548,7 @@ select:focus {
 
 /* Mixer */
 .mixer-panel {
-  border-color: rgba(108, 99, 255, 0.45);
+  border-color: var(--accent-border);
 }
 
 .mixer-header {
@@ -1450,7 +1459,7 @@ textarea {
 
 /* Mini-REAPER DAW Mixer Styles */
 .daw-panel {
-  border-color: rgba(108, 99, 255, 0.35);
+  border-color: var(--accent-border);
 }
 
 .daw-readout-row {
@@ -3897,12 +3906,14 @@ h1, h2, h3, h4,
   color: var(--accent-fg) !important;
   border: 1px solid var(--accent) !important;
   background-image: none !important;
+  box-shadow: none !important;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-hover) !important;
   border-color: var(--accent-hover) !important;
   background-image: none !important;
+  box-shadow: none !important;
 }
 
 .btn-secondary {
@@ -4971,4 +4982,157 @@ body.has-daw-floating-bar {
   body.has-daw-floating-bar {
     padding-bottom: calc(178px + env(safe-area-inset-bottom));
   }
+
+  /* ---- Full Mobile Polish (Touch + Zero Overflow) ---- */
+  .app-shell {
+    overflow-x: hidden;
+    padding-inline: 0;
+  }
+
+  input[type="text"],
+  input[type="url"],
+  input[type="search"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .topbar {
+    gap: 8px;
+  }
+
+  .topbar .status-badges {
+    gap: 6px;
+    justify-content: flex-end;
+  }
+
+  #ambient-vol,
+  #btn-ambient-toggle #ambient-label {
+    display: none;
+  }
+
+  .topbar-mobile-btn span {
+    display: none;
+  }
+
+  .stem-strip {
+    grid-template-columns: 1fr !important;
+    gap: 8px;
+  }
+
+  .track-wave-col canvas {
+    height: 46px !important;
+  }
+
+  .eq-bands-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .modal-card {
+    width: calc(100vw - 24px);
+    max-height: 88dvh;
+    overflow-y: auto;
+    padding: 18px;
+  }
+
+  .daw-floating-bar {
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    padding: 8px 12px;
+    gap: 6px 10px;
+  }
+
+  .daw-fb-right {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .daw-fb-master-top {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 540px) {
+  .daw-key-circle {
+    width: 64px;
+    height: 64px;
+  }
+
+  #daw-key-circle-note {
+    font-size: 1.35rem;
+  }
+
+  .eq-bands-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-card {
+    padding: 14px;
+  }
+
+  .btn-lg {
+    width: 100%;
+  }
+}
+
+/* ---------- Modal Celular / QR Code ---------- */
+.topbar-mobile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-connect-card {
+  max-width: 420px;
+}
+
+.mobile-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.mobile-qr-box {
+  width: 204px;
+  height: 204px;
+  padding: 12px;
+  border-radius: 16px;
+  background: #ffffff;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+}
+
+.mobile-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.mobile-modal-url {
+  font-size: 0.9rem;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  word-break: break-all;
+}
+
+.mobile-steps {
+  margin: 0 0 14px 18px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mobile-steps strong {
+  color: var(--text);
 }
