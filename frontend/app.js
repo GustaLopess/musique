@@ -282,11 +282,136 @@ function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", mode);
   const btn = $("btn-theme-toggle");
   if (btn) btn.textContent = mode === "light" ? "Escuro" : "Claro";
+  const settingsBtn = $("btn-settings-theme");
+  if (settingsBtn) settingsBtn.textContent = mode === "light" ? "Mudar para Escuro" : "Mudar para Claro";
   try {
     localStorage.setItem("musique_theme", mode);
   } catch {
     // ignore
   }
+}
+
+/* ---------- Slider Dynamic Fill (--range-pct) ---------- */
+function syncRangeFill(input) {
+  if (!input || input.type !== "range") return;
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const val = Number(input.value || 0);
+  const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+  input.style.setProperty("--range-pct", `${pct.toFixed(2)}%`);
+}
+
+function syncAllRangeFills(root = document) {
+  root.querySelectorAll('input[type="range"]').forEach(syncRangeFill);
+}
+
+/* ---------- Splash Screen ---------- */
+function initSplash() {
+  const splash = $("app-splash");
+  if (!splash) return;
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const delay = reduceMotion ? 0 : 850;
+  setTimeout(() => {
+    splash.classList.add("splash-exit");
+    setTimeout(() => splash.remove(), 440);
+  }, delay);
+}
+
+/* ---------- Tema Natalino Opcional + Neve Leve ---------- */
+const snowState = { raf: null, flakes: [], canvas: null, ctx: null, running: false };
+
+function resizeSnowCanvas() {
+  if (!snowState.canvas) return;
+  snowState.canvas.width = window.innerWidth;
+  snowState.canvas.height = window.innerHeight;
+}
+
+function initSnowFlakes() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  snowState.flakes = Array.from({ length: 34 }, () => ({
+    x: Math.random() * w,
+    y: Math.random() * h,
+    r: 1.2 + Math.random() * 2.4,
+    speed: 0.4 + Math.random() * 0.9,
+    drift: (Math.random() - 0.5) * 0.4,
+    alpha: 0.25 + Math.random() * 0.45,
+  }));
+}
+
+function tickSnow() {
+  if (!snowState.running || !snowState.ctx || !snowState.canvas) return;
+  if (document.hidden) {
+    snowState.raf = requestAnimationFrame(tickSnow);
+    return;
+  }
+  const { ctx, canvas, flakes } = snowState;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  for (const f of flakes) {
+    f.y += f.speed;
+    f.x += f.drift + Math.sin(f.y * 0.015) * 0.2;
+    if (f.y > h + 6) {
+      f.y = -6;
+      f.x = Math.random() * w;
+    }
+    if (f.x > w + 6) f.x = -6;
+    if (f.x < -6) f.x = w + 6;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 250, 240, ${f.alpha})`;
+    ctx.fill();
+  }
+  snowState.raf = requestAnimationFrame(tickSnow);
+}
+
+function startSnow() {
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const canvas = $("snow-canvas");
+  if (!canvas || reduceMotion) return;
+  snowState.canvas = canvas;
+  snowState.ctx = canvas.getContext("2d");
+  canvas.classList.remove("hidden");
+  resizeSnowCanvas();
+  if (!snowState.flakes.length) initSnowFlakes();
+  if (!snowState.running) {
+    snowState.running = true;
+    snowState.raf = requestAnimationFrame(tickSnow);
+  }
+}
+
+function stopSnow() {
+  snowState.running = false;
+  if (snowState.raf) {
+    cancelAnimationFrame(snowState.raf);
+    snowState.raf = null;
+  }
+  const canvas = $("snow-canvas");
+  if (canvas) {
+    const ctx = canvas.getContext("2d");
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.classList.add("hidden");
+  }
+}
+
+function applyChristmasTheme(enabled) {
+  const on = Boolean(enabled);
+  if (on) {
+    document.documentElement.setAttribute("data-holiday", "christmas");
+    startSnow();
+  } else {
+    document.documentElement.removeAttribute("data-holiday");
+    stopSnow();
+  }
+  const toggle = $("toggle-christmas");
+  if (toggle) toggle.checked = on;
+  try {
+    localStorage.setItem("musique_christmas", on ? "1" : "0");
+  } catch {
+    // ignore
+  }
+  syncAllRangeFills();
 }
 
 function applyAccent(color) {
@@ -307,9 +432,11 @@ function initAppearance() {
   try {
     applyTheme(localStorage.getItem("musique_theme") || "dark");
     applyAccent(localStorage.getItem("musique_accent") || "#e89c4f");
+    applyChristmasTheme(localStorage.getItem("musique_christmas") === "1");
   } catch {
     applyTheme("dark");
     applyAccent("#e89c4f");
+    applyChristmasTheme(false);
   }
 }
 
@@ -488,29 +615,29 @@ async function loadSettings() {
     if ($("settings-downloads-dir") && data.downloads_dir) {
       $("settings-downloads-dir").textContent = data.downloads_dir;
     }
-    if ($("upd-source-input") && data.update_source) {
-      $("upd-source-input").value = data.update_source;
-    }
   } catch {
     // ignore
   }
 }
 
 let pendingUpdateUrl = "";
+let pendingUpdateVersion = "";
+let lastAlertedUpdateVersion = "";
+let currentTab = "home";
 
-async function saveUpdateSource() {
-  const val = ($("upd-source-input")?.value || "").trim();
-  try {
-    await apiJson("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ update_source: val }),
-    });
-    showToast("Fonte de atualizações salva!");
-    if (val) checkForUpdates(false);
-  } catch (err) {
-    showToast(err.message);
+function showUpdateAlertModal(version, notes) {
+  const modal = $("update-alert-modal");
+  if (!modal) return;
+  if ($("upd-modal-title")) {
+    $("upd-modal-title").textContent = `Nova versão disponível: v${version}!`;
   }
+  if ($("upd-modal-notes")) {
+    $("upd-modal-notes").textContent = notes || "Uma nova atualização oficial do Musique está pronta para instalar.";
+  }
+  if ($("btn-upd-modal-install")) {
+    $("btn-upd-modal-install").classList.toggle("hidden", !pendingUpdateUrl);
+  }
+  modal.classList.remove("hidden");
 }
 
 async function checkForUpdates(silent = false) {
@@ -518,32 +645,42 @@ async function checkForUpdates(silent = false) {
   const titleEl = $("upd-status-title");
   const notesEl = $("upd-notes");
   const installBtn = $("btn-upd-install");
+  const badgeBtn = $("btn-update-badge");
   if (btn) btn.disabled = true;
   try {
     const data = await apiJson("/api/updates/check");
     if (!data.configured) {
-      if (titleEl) titleEl.textContent = "Nenhuma fonte configurada";
+      if (titleEl) titleEl.textContent = "Repositório oficial indisponível";
       if (installBtn) installBtn.classList.add("hidden");
-      if (!silent) showToast("Informe um repositório GitHub ou URL version.json.");
       return;
     }
     if (data.update_available) {
       pendingUpdateUrl = data.download_url || "";
+      pendingUpdateVersion = data.latest_version || "";
       if (titleEl) titleEl.textContent = `Nova versão disponível: v${data.latest_version}!`;
       if (notesEl) notesEl.textContent = data.notes || `Atualize de v${data.current_version} para v${data.latest_version}.`;
       if (installBtn && pendingUpdateUrl) installBtn.classList.remove("hidden");
-      if ($("btn-update-badge")) $("btn-update-badge").classList.remove("hidden");
-      showToastCard({
-        title: `Atualização disponível: v${data.latest_version}`,
-        message: "Abra a aba Versão para atualizar com 1 clique.",
-        type: "info",
-        duration: 6000,
-      });
+      if (badgeBtn) {
+        badgeBtn.textContent = `v${data.latest_version} disponível!`;
+        badgeBtn.classList.remove("hidden");
+      }
+      if (data.latest_version && data.latest_version !== lastAlertedUpdateVersion) {
+        lastAlertedUpdateVersion = data.latest_version;
+        showUpdateAlertModal(data.latest_version, data.notes || "");
+        showToastCard({
+          title: `Atualização disponível: v${data.latest_version}`,
+          message: "Clique em 'Atualizar Agora' para instalar automaticamente.",
+          type: "info",
+          duration: 8000,
+        });
+        maybeNotify("Nova versão do Musique!", `v${data.latest_version} disponível para instalar.`);
+      }
     } else {
       pendingUpdateUrl = "";
+      pendingUpdateVersion = "";
       if (titleEl) titleEl.textContent = `Você já está na versão mais recente (v${data.current_version})`;
       if (installBtn) installBtn.classList.add("hidden");
-      if ($("btn-update-badge")) $("btn-update-badge").classList.add("hidden");
+      if (badgeBtn) badgeBtn.classList.add("hidden");
       if (!silent) showToast("O Musique já está atualizado!", "success");
     }
   } catch (err) {
@@ -557,6 +694,8 @@ async function checkForUpdates(silent = false) {
 async function installCloudUpdate() {
   if (!pendingUpdateUrl) return;
   if (!confirm("Baixar e instalar a nova versão agora? O Musique será fechado e reaberto automaticamente.")) return;
+  const updModal = $("update-alert-modal");
+  if (updModal) updModal.classList.add("hidden");
   setBusy(true);
   updateProgressUI({ message: "Iniciando download da atualização...", progress: 2, status: "downloading" });
   try {
@@ -620,6 +759,16 @@ async function pasteUrlFromClipboard() {
   }
 }
 
+function updateFloatingJobBar(message, pct, running) {
+  const bar = $("floating-job-bar");
+  if (!bar) return;
+  const shouldShow = running && currentTab !== "home";
+  bar.classList.toggle("hidden", !shouldShow);
+  if ($("floating-job-msg")) $("floating-job-msg").textContent = message || "Processando...";
+  if ($("floating-job-pct")) $("floating-job-pct").textContent = `${Math.round(pct)}%`;
+  if ($("floating-job-fill")) $("floating-job-fill").style.width = `${pct.toFixed(1)}%`;
+}
+
 function updateProgressUI({ message, progress, status, error }) {
   const banner = $("progress-banner");
   const fill = $("progress-fill");
@@ -629,7 +778,7 @@ function updateProgressUI({ message, progress, status, error }) {
   const cancelBtn = $("btn-cancel-job");
   const errEl = $("progress-error");
 
-  banner.classList.remove("hidden", "error", "done");
+  banner.classList.remove("hidden", "error", "done", "is-idle");
   errEl.classList.add("hidden");
 
   const pct = Math.max(0, Math.min(100, Number(progress || 0)));
@@ -638,6 +787,7 @@ function updateProgressUI({ message, progress, status, error }) {
   msgEl.textContent = message || "Processando...";
 
   const running = status !== "done" && status !== "error" && status !== "cancelled";
+  updateFloatingJobBar(message, pct, running);
   if (cancelBtn) {
     cancelBtn.classList.toggle("hidden", !running || !state.activeJobId);
   }
@@ -844,19 +994,37 @@ async function shutdownApp() {
 }
 
 /* Tabs */
+function switchTab(target) {
+  currentTab = target || "home";
+  document.querySelectorAll(".tab").forEach((b) => {
+    const active = b.dataset.tab === currentTab;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".tab-content").forEach((pane) => {
+    pane.classList.toggle("active", pane.id === `tab-${currentTab}`);
+  });
+  const bar = $("floating-job-bar");
+  if (bar) {
+    bar.classList.toggle("hidden", !state.activeJobId || currentTab === "home");
+  }
+  if (currentTab === "daw" && state.mixer.tracks.length) {
+    requestAnimationFrame(() => {
+      const dur = getMasterDuration();
+      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      const ratio = dur > 0 ? cur / dur : 0;
+      for (const t of state.mixer.tracks) {
+        syncWaveformCanvasSize(t);
+        drawWaveform(t, ratio, true);
+      }
+      syncAllRangeFills($("mixer-panel") || document);
+    });
+  }
+}
+
 function initTabs() {
   document.querySelectorAll(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.tab;
-      document.querySelectorAll(".tab").forEach((b) => {
-        const active = b === btn;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-selected", String(active));
-      });
-      document.querySelectorAll(".tab-content").forEach((pane) => {
-        pane.classList.toggle("active", pane.id === `tab-${target}`);
-      });
-    });
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 }
 
@@ -1285,10 +1453,44 @@ function renderDownloads(items) {
   }
 }
 
+function syncDawSelectors(items) {
+  const sel = $("daw-project-select");
+  if (sel) {
+    const prev = state.mixer.folder || sel.value || "";
+    sel.innerHTML = '<option value="">Selecionar faixa separada...</option>';
+    for (const item of items || []) {
+      const opt = document.createElement("option");
+      opt.value = item.folder;
+      opt.textContent = `${item.source_name || item.folder} (${MODE_SHORT[item.mode] || item.mode})`;
+      sel.appendChild(opt);
+    }
+    if (prev && (items || []).some((x) => x.folder === prev)) {
+      sel.value = prev;
+    }
+  }
+  const quick = $("daw-quick-list");
+  if (quick) {
+    quick.innerHTML = "";
+    for (const item of (items || []).slice(0, 6)) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "daw-quick-card";
+      const title = document.createElement("strong");
+      title.textContent = item.source_name || item.folder;
+      const meta = document.createElement("small");
+      meta.textContent = `${MODE_SHORT[item.mode] || item.mode} • ${(item.format || "mp3").toUpperCase()}`;
+      card.append(title, meta);
+      card.addEventListener("click", () => openMixer(item));
+      quick.appendChild(card);
+    }
+  }
+}
+
 function renderStemsLibrary(items) {
   const container = $("stems-list");
   container.innerHTML = "";
   if ($("stems-count")) $("stems-count").textContent = String((items || []).length);
+  syncDawSelectors(items || []);
   if (!items.length) {
     const p = document.createElement("p");
     p.className = "empty-state";
@@ -1326,10 +1528,9 @@ function renderStemsLibrary(items) {
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "btn btn-primary btn-sm";
-    openBtn.textContent = "Abrir Mixer";
+    openBtn.textContent = "Abrir na DAW";
     openBtn.addEventListener("click", () => {
       openMixer(item);
-      $("mixer-panel").scrollIntoView({ behavior: "smooth", block: "start" });
     });
 
     const zipLink = document.createElement("a");
@@ -1454,6 +1655,7 @@ function stopMixerAudio() {
     t.audio.pause();
   }
   $("btn-play-pause").innerHTML = "&#9654;";
+  if ($("daw-playing-dot")) $("daw-playing-dot").classList.add("hidden");
 }
 
 function closePitchPreview() {
@@ -1499,7 +1701,10 @@ function applyMixerPreset(preset) {
     if (preset === "vocals_only" && t.key === "vocals") t.solo = true;
     if (preset === "no_drums" && t.key === "drums") t.muted = true;
     if (preset === "no_guitar" && t.key === "guitar") t.muted = true;
-    if (t.slider) t.slider.value = String(t.volume);
+    if (t.slider) {
+      t.slider.value = String(t.volume);
+      syncRangeFill(t.slider);
+    }
     if (t.pctEl) t.pctEl.textContent = `${Math.round(t.volume * 100)}%`;
   }
   applyMixerVolumes();
@@ -1675,6 +1880,8 @@ function closeMixer() {
   if ($("mixer-key-transposed")) $("mixer-key-transposed").classList.add("hidden");
   state.mixer.keyInfo = null;
   $("mixer-panel").classList.add("hidden");
+  if ($("daw-empty-state")) $("daw-empty-state").classList.remove("hidden");
+  if ($("daw-project-select")) $("daw-project-select").value = "";
 }
 
 function applyMixerVolumes() {
@@ -1723,6 +1930,7 @@ function seekMixerTo(seconds) {
     }
   }
   $("seek-bar").value = String(target);
+  syncRangeFill($("seek-bar"));
   $("time-current").textContent = formatTime(target);
   const ratio = dur > 0 ? target / dur : 0;
   for (const t of state.mixer.tracks) {
@@ -1750,6 +1958,7 @@ function updateMixerTimeline() {
   }
   if (!state.mixer.seeking) {
     $("seek-bar").value = String(cur);
+    syncRangeFill($("seek-bar"));
     $("time-current").textContent = formatTimeDaw(cur);
   }
 
@@ -1846,6 +2055,8 @@ function resetMixerFx() {
   state.mixer.pitch = 0;
   $("mixer-speed").value = "1.0";
   $("mixer-pitch").value = "0";
+  syncRangeFill($("mixer-speed"));
+  syncRangeFill($("mixer-pitch"));
   $("mixer-speed-val").textContent = "1.00x";
   $("mixer-pitch-val").textContent = "0 st";
   applyMixerVolumes();
@@ -2067,7 +2278,11 @@ function openMixer(stemMeta) {
   buildDawRuler(0);
   loadMixerBpm(stemMeta.folder);
   loadMixerKey(stemMeta.folder);
+  if ($("daw-empty-state")) $("daw-empty-state").classList.add("hidden");
+  if ($("daw-project-select")) $("daw-project-select").value = stemMeta.folder;
   $("mixer-panel").classList.remove("hidden");
+  switchTab("daw");
+  requestAnimationFrame(() => syncAllRangeFills($("mixer-panel") || document));
 }
 
 function toggleMixerPlay() {
@@ -2082,6 +2297,7 @@ function toggleMixerPlay() {
   ensureAudioContext();
   state.mixer.playing = true;
   $("btn-play-pause").innerHTML = "&#10074;&#10074;";
+  if ($("daw-playing-dot")) $("daw-playing-dot").classList.remove("hidden");
   for (const t of state.mixer.tracks) {
     try {
       t.audio.currentTime = target;
@@ -2148,15 +2364,100 @@ function handleKeydown(e) {
 
 /* Init */
 function bindEvents() {
+  // Global dynamic fill for all styled range sliders
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.matches && e.target.matches('input[type="range"]')) {
+      syncRangeFill(e.target);
+    }
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.matches && e.target.matches('input[type="range"]')) {
+      syncRangeFill(e.target);
+    }
+  });
+
   if ($("btn-theme-toggle")) {
     $("btn-theme-toggle").addEventListener("click", () => {
       const cur = document.documentElement.getAttribute("data-theme") || "dark";
       applyTheme(cur === "dark" ? "light" : "dark");
     });
   }
+  if ($("btn-settings-theme")) {
+    $("btn-settings-theme").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+  }
+  if ($("toggle-christmas")) {
+    $("toggle-christmas").addEventListener("change", (e) => applyChristmasTheme(e.target.checked));
+  }
+  window.addEventListener("resize", () => {
+    if (snowState.running) resizeSnowCanvas();
+  });
+
   document.querySelectorAll(".accent-dot").forEach((dot) => {
     dot.addEventListener("click", () => applyAccent(dot.dataset.accent));
   });
+
+  // Changelog square card modal
+  if ($("btn-open-changelog")) {
+    $("btn-open-changelog").addEventListener("click", () => {
+      if ($("changelog-modal")) $("changelog-modal").classList.remove("hidden");
+    });
+  }
+  if ($("btn-changelog-close")) {
+    $("btn-changelog-close").addEventListener("click", () => {
+      if ($("changelog-modal")) $("changelog-modal").classList.add("hidden");
+    });
+  }
+  if ($("changelog-modal")) {
+    $("changelog-modal").addEventListener("click", (e) => {
+      if (e.target === $("changelog-modal")) $("changelog-modal").classList.add("hidden");
+    });
+  }
+
+  // Update alert modal
+  if ($("btn-upd-modal-later")) {
+    $("btn-upd-modal-later").addEventListener("click", () => {
+      if ($("update-alert-modal")) $("update-alert-modal").classList.add("hidden");
+    });
+  }
+  if ($("btn-upd-modal-install")) {
+    $("btn-upd-modal-install").addEventListener("click", installCloudUpdate);
+  }
+  if ($("update-alert-modal")) {
+    $("update-alert-modal").addEventListener("click", (e) => {
+      if (e.target === $("update-alert-modal")) $("update-alert-modal").classList.add("hidden");
+    });
+  }
+
+  // Close open modals with Escape
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if ($("changelog-modal")) $("changelog-modal").classList.add("hidden");
+      if ($("update-alert-modal")) $("update-alert-modal").classList.add("hidden");
+    }
+  });
+
+  // DAW tab quick selector & floating job bar
+  if ($("daw-project-select")) {
+    $("daw-project-select").addEventListener("change", (e) => {
+      const folder = e.target.value;
+      if (!folder) {
+        closeMixer();
+        return;
+      }
+      const match = (state.library.stems || []).find((s) => s.folder === folder);
+      if (match) openMixer(match);
+    });
+  }
+  if ($("btn-daw-go-home")) {
+    $("btn-daw-go-home").addEventListener("click", () => switchTab("home"));
+  }
+  if ($("btn-floating-open-home")) {
+    $("btn-floating-open-home").addEventListener("click", () => switchTab("home"));
+  }
+
   if ($("btn-onboarding-close")) {
     $("btn-onboarding-close").addEventListener("click", () => {
       $("onboarding-modal").classList.add("hidden");
@@ -2172,11 +2473,13 @@ function bindEvents() {
   }
   if ($("btn-update-badge")) {
     $("btn-update-badge").addEventListener("click", () => {
-      const verTab = document.querySelector('.tab[data-tab="version"]');
-      if (verTab) verTab.click();
+      if (pendingUpdateVersion) {
+        showUpdateAlertModal(pendingUpdateVersion, $("upd-notes")?.textContent || "");
+      } else {
+        switchTab("version");
+      }
     });
   }
-  if ($("btn-upd-save")) $("btn-upd-save").addEventListener("click", saveUpdateSource);
   if ($("btn-upd-check")) $("btn-upd-check").addEventListener("click", () => checkForUpdates(false));
   if ($("btn-upd-install")) $("btn-upd-install").addEventListener("click", installCloudUpdate);
   if ($("btn-pick-folder")) $("btn-pick-folder").addEventListener("click", pickDownloadsFolder);
@@ -2499,18 +2802,23 @@ async function loadMobileInfo() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  initSplash();
   initPwa();
   initAppearance();
   initAmbient();
   initZoom();
   initTabs();
   bindEvents();
+  syncAllRangeFills();
   syncDownloadButtonLabel();
   initOnboarding();
   loadHealth();
   loadMobileInfo();
-  loadSettings().then(() => {
-    if ($("upd-source-input")?.value?.trim()) checkForUpdates(true);
-  });
+  loadSettings();
   loadLibrary();
+  // Check official repository immediately and every 2m30 (150s) while visible
+  checkForUpdates(true);
+  setInterval(() => {
+    if (document.visibilityState === "visible") checkForUpdates(true);
+  }, 150000);
 });

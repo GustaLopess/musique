@@ -22,7 +22,7 @@ DEFAULT_UPDATE_SOURCE = "GustaLopess/musique"
 
 
 def get_settings() -> dict:
-    """Load persisted app settings (downloads dir, AI dir, update source)."""
+    """Load persisted app settings (downloads dir, AI dir). Update source is always locked to official repo."""
     defaults = {
         "downloads_dir": str(DOWNLOADS_DIR),
         "ai_dir": "",
@@ -38,11 +38,10 @@ def get_settings() -> dict:
                 ai_custom = str(data.get("ai_dir") or "").strip()
                 if ai_custom:
                     defaults["ai_dir"] = ai_custom
-                upd = str(data.get("update_source") or "").strip()
-                if upd:
-                    defaults["update_source"] = upd
         except Exception:
             pass
+    # Always enforce official repository regardless of persisted settings
+    defaults["update_source"] = DEFAULT_UPDATE_SOURCE
     return defaults
 
 
@@ -69,8 +68,7 @@ def save_settings(updates: dict) -> dict:
             current["ai_dir"] = str(target.resolve())
         else:
             current["ai_dir"] = ""
-    if "update_source" in updates:
-        current["update_source"] = str(updates["update_source"] or "").strip()
+    current["update_source"] = DEFAULT_UPDATE_SOURCE
     SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     return current
 

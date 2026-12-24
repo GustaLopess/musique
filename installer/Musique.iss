@@ -1,6 +1,6 @@
 ; Script do Inno Setup 6 para gerar o instalador Musique-Setup.exe
 #define MyAppName "Musique"
-#define MyAppVersion "2.12.1"
+#define MyAppVersion "3.0.0"
 #define MyAppPublisher "Musique"
 #define MyAppLauncher "iniciar_silencioso.vbs"
 
@@ -13,8 +13,8 @@ AppPublisher={#MyAppPublisher}
 VersionInfoCompany=Musique
 VersionInfoDescription=Instalador do Musique
 VersionInfoProductName=Musique
-VersionInfoProductVersion=2.12.1.0
-VersionInfoVersion=2.12.1.0
+VersionInfoProductVersion=3.0.0.0
+VersionInfoVersion=3.0.0.0
 DefaultDirName={localappdata}\Musique
 DefaultGroupName=Musique
 DisableProgramGroupPage=yes
@@ -39,7 +39,7 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 
 [Messages]
 WelcomeLabel1=Bem-vindo ao instalador do Musique!
-WelcomeLabel2=Este assistente vai instalar o Musique v2.1.0 no seu computador de forma rápida, leve e sem janelas técnicas.%n%nVocê poderá baixar vídeos e áudios do YouTube e Instagram (MP3/MP4) e, se quiser, ativar a separação de faixas por IA (CPU ou GPU, inclusive em outro disco) dentro do app.
+WelcomeLabel2=Este assistente vai instalar o Musique v{#MyAppVersion} no seu computador de forma rápida, leve e sem janelas técnicas.%n%nVocê poderá baixar vídeos e áudios do YouTube e Instagram (MP3/MP4) e, se quiser, ativar a separação de faixas por IA (CPU ou GPU, inclusive em outro disco) dentro do app.
 FinishedHeadingLabel=Musique instalado com sucesso!
 FinishedLabel=Tudo pronto! Clique em Concluir para começar a usar o Musique.
 

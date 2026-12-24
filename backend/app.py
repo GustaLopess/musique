@@ -23,6 +23,7 @@ from starlette.background import BackgroundTask
 
 from .config import (
     ALLOWED_AUDIO_EXTENSIONS,
+    DEFAULT_UPDATE_SOURCE,
     DOWNLOADS_DIR,
     FRONTEND_DIR,
     STEMS_DIR,
@@ -47,7 +48,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.12.1")
+app = FastAPI(title="Musique", version="3.0.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -1085,8 +1086,7 @@ def api_save_settings(payload: SettingsUpdateRequest) -> dict:
             updates["downloads_dir"] = payload.downloads_dir
         if payload.ai_dir is not None:
             updates["ai_dir"] = payload.ai_dir
-        if payload.update_source is not None:
-            updates["update_source"] = payload.update_source
+        # update_source is locked to the official repository (DEFAULT_UPDATE_SOURCE)
         return save_settings(updates)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Configuração inválida: {exc}") from exc
@@ -1160,24 +1160,32 @@ def _fetch_latest_release(source: str) -> dict:
 
 @app.get("/api/updates/check")
 def api_updates_check() -> dict:
-    source = str(get_settings().get("update_source") or "").strip()
-    if not source:
-        return {
-            "configured": False,
-            "current_version": app.version,
-            "update_available": False,
-        }
     try:
-        return _fetch_latest_release(source)
+        return _fetch_latest_release(DEFAULT_UPDATE_SOURCE)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Erro ao verificar atualizações: {exc}") from exc
+
+
+def _is_official_update_url(url: str) -> bool:
+    u = (url or "").strip()
+    if not u.startswith("https://"):
+        return False
+    allowed_prefixes = (
+        f"https://github.com/{DEFAULT_UPDATE_SOURCE}/releases/",
+        "https://objects.githubusercontent.com/",
+        "https://release-assets.githubusercontent.com/",
+    )
+    return any(u.startswith(prefix) for prefix in allowed_prefixes)
 
 
 @app.post("/api/updates/install")
 def api_updates_install(payload: UpdateInstallRequest) -> dict:
     url = (payload.download_url or "").strip()
-    if not (url.startswith("https://") or url.startswith("http://")):
-        raise HTTPException(status_code=400, detail="URL de download inválida.")
+    if not _is_official_update_url(url):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Atualizações permitidas apenas a partir do repositório oficial {DEFAULT_UPDATE_SOURCE}.",
+        )
 
     job = job_manager.create_job("update_app")
 
