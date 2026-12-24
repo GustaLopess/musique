@@ -308,8 +308,13 @@ def _separate_with_audio_separator(
         # Otherwise loop tries BS-Rofo-SW-Fixed.ckpt next if available
 
     if rc != 0:
+        log_path = STEMS_DIR.parent / "roformer_error.log"
+        try:
+            log_path.write_text("\n".join(tail_lines), encoding="utf-8")
+        except Exception:
+            pass
         excerpt = " | ".join(tail_lines[-10:]) or f"código {rc}"
-        raise RuntimeError(f"Erro ao executar BS-RoFormer SW: {excerpt}")
+        raise RuntimeError(f"Erro ao executar BS-RoFormer SW (detalhes em roformer_error.log): {excerpt}")
 
     wav_files = [p for p in sorted(tmp_out.glob("*.wav")) if p.name != "_input_stereo.wav"]
     if not wav_files:

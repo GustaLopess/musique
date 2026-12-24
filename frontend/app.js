@@ -2298,6 +2298,22 @@ function bindEvents() {
       installRoformerEngine(false);
     });
   }
+  if ($("btn-copy-roformer-log")) {
+    $("btn-copy-roformer-log").addEventListener("click", async () => {
+      try {
+        const data = await apiJson("/api/ai/roformer-log");
+        await navigator.clipboard.writeText(data.log || "").catch(() => {});
+        showToastCard({
+          title: data.exists ? "Log do RoFormer copiado!" : "Sem erros registrados",
+          message: (data.log || "").slice(-260),
+          type: data.exists ? "warning" : "info",
+          duration: 8000,
+        });
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  }
   if ($("btn-uninstall-ai")) {
     $("btn-uninstall-ai").addEventListener("click", uninstallAiEngine);
   }

@@ -1319,6 +1319,111 @@ textarea {
   border-radius: 16px;
 }
 
+/* Vertical Icon Sidebar Navigation (Desktop) */
+.app-workspace {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.workspace-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.sidebar-nav {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 10px 8px;
+  margin-bottom: 0;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+}
+
+.sidebar-nav .tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 12px 6px;
+  border-radius: 12px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  width: 100%;
+}
+
+.sidebar-nav .tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.sidebar-nav .tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(232, 156, 79, 0.28);
+  box-shadow: none;
+}
+
+.sidebar-nav .tab.active::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+
+.sidebar-nav .tab-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.sidebar-nav .tab-label {
+  display: block;
+  line-height: 1;
+}
+
+/* Mobile flips vertical sidebar into bottom navigation bar */
+@media (max-width: 768px) {
+  .app-workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sidebar-nav {
+    position: fixed;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    flex-direction: row;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-radius: 18px 18px 0 0;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .sidebar-nav .tab.active::before {
+    display: none;
+  }
+}
+
 /* Show icons cleanly on desktop tabs too */
 .tab-icon {
   display: inline-block;

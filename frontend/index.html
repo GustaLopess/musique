@@ -64,35 +64,34 @@
       </div>
     </header>
 
-    <main class="main-grid">
+    <main class="main-grid app-workspace">
+      <nav class="tabs sidebar-nav" role="tablist" aria-label="Navegação principal">
+        <button type="button" class="tab active" data-tab="youtube" role="tab" aria-selected="true" title="YouTube / Instagram → MP3 / MP4">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          </svg>
+          <span class="tab-label">Baixar</span>
+        </button>
+        <button type="button" class="tab" data-tab="local" role="tab" aria-selected="false" title="Separar Arquivo Local">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+          <span class="tab-label">Separar</span>
+        </button>
+        <button type="button" class="tab" data-tab="version" role="tab" aria-selected="false" title="Versão, IA e Configurações">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 10v6M12 7h.01" />
+          </svg>
+          <span class="tab-label">Versão</span>
+        </button>
+      </nav>
+
+      <div class="workspace-content">
       <section class="panel input-panel">
-        <div class="tabs" role="tablist">
-          <button type="button" class="tab active" data-tab="youtube" role="tab" aria-selected="true">
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M12 3v12m0 0-4-4m4 4 4-4" />
-              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-            </svg>
-            <span class="tab-label-desktop">YouTube / Instagram &rarr; MP3 / MP4</span>
-            <span class="tab-label-mobile">Baixar</span>
-          </button>
-          <button type="button" class="tab" data-tab="local" role="tab" aria-selected="false">
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M9 18V5l12-2v13" />
-              <circle cx="6" cy="18" r="3" />
-              <circle cx="18" cy="16" r="3" />
-            </svg>
-            <span class="tab-label-desktop">Separar Arquivo Local</span>
-            <span class="tab-label-mobile">Separar</span>
-          </button>
-          <button type="button" class="tab" data-tab="version" role="tab" aria-selected="false">
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 10v6M12 7h.01" />
-            </svg>
-            <span class="tab-label-desktop">Versão</span>
-            <span class="tab-label-mobile">Versão</span>
-          </button>
-        </div>
 
         <!-- Tab 1: YouTube / Instagram -->
         <div id="tab-youtube" class="tab-content active">
@@ -362,7 +361,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.10.3</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.11.0</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -468,6 +467,9 @@
               <button type="button" id="btn-install-roformer" class="btn btn-secondary">
                 Instalar BS-RoFormer (Estúdio)
               </button>
+              <button type="button" id="btn-copy-roformer-log" class="btn btn-ghost btn-sm" title="Copiar último erro do BS-RoFormer para diagnóstico">
+                Ver Erro RoFormer
+              </button>
               <button type="button" id="btn-uninstall-ai" class="btn btn-danger hidden">
                 Desinstalar Motor de IA
               </button>
@@ -478,8 +480,17 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.10.0</span>
+                <span class="mode-badge">v2.11.0</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Nova navegação lateral vertical com ícones:</strong> visual de aplicativo moderno (estilo DAW/Spotify) no desktop, virando barra inferior automaticamente no celular.</li>
+                <li><strong>Diagnóstico do BS-RoFormer:</strong> salva log detalhado em <code>roformer_error.log</code> e adiciona botão <strong>Ver Erro RoFormer</strong> na aba Versão.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.10.0</span>
               </div>
               <ul>
                 <li><strong>BS-RoFormer SW (6 Faixas Multi — Estúdio):</strong> substitui as opções antigas de RoFormer pelo modelo nativo <code>BS-Roformer-SW.ckpt</code>, separando Voz, Bateria, Baixo, Guitarra/Violão, Piano e Outros em um único passe otimizado (FP16 + prioridade suave).</li>
@@ -715,6 +726,7 @@
 
         <div id="mixer-tracks" class="mixer-tracks"></div>
       </section>
+      </div>
     </main>
   </div>
 

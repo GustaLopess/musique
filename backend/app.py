@@ -47,7 +47,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.10.3")
+app = FastAPI(title="Musique", version="2.11.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -814,6 +814,14 @@ def _is_safe_ai_entry(name: str) -> bool:
 
 class InstallRoformerRequest(BaseModel):
     force: bool = False
+
+
+@app.get("/api/ai/roformer-log")
+def api_roformer_log() -> dict:
+    log_path = STEMS_DIR.parent / "roformer_error.log"
+    if not log_path.is_file():
+        return {"exists": False, "log": "Nenhum erro do BS-RoFormer registrado ainda."}
+    return {"exists": True, "log": log_path.read_text(encoding="utf-8", errors="replace")[-4000:]}
 
 
 @app.post("/api/ai/install-roformer")
