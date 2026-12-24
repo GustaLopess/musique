@@ -47,7 +47,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.10.1")
+app = FastAPI(title="Musique", version="2.10.2")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -812,11 +812,16 @@ def _is_safe_ai_entry(name: str) -> bool:
     return any(low.startswith(f"{pfx}-") or low.startswith(f"{pfx}_") or low.startswith(f"{pfx}.") for pfx in _AI_PACKAGE_PREFIXES)
 
 
+class InstallRoformerRequest(BaseModel):
+    force: bool = False
+
+
 @app.post("/api/ai/install-roformer")
-def api_ai_install_roformer() -> dict:
-    """Install audio-separator (BS-RoFormer / Mel-Band RoFormer) for studio vocal separation."""
+def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> dict:
+    """Install or reinstall audio-separator (BS-RoFormer SW 6-stem engine)."""
+    force = bool(payload.force) if payload else False
     current = _ai_status()
-    if current.get("has_roformer"):
+    if current.get("has_roformer") and not force:
         raise HTTPException(status_code=409, detail="O motor Estúdio (BS-RoFormer) já está instalado!")
 
     ai_dir = get_ai_dir()
@@ -829,7 +834,7 @@ def api_ai_install_roformer() -> dict:
                 job.id,
                 status="downloading",
                 progress=10.0,
-                message=f"Instalando {pkg} (BS-RoFormer / Mel-Band RoFormer)...",
+                message=f"{'Reinstalando' if force else 'Instalando'} {pkg} (BS-RoFormer SW)...",
             )
             cmd = [
                 sys.executable,
@@ -839,26 +844,27 @@ def api_ai_install_roformer() -> dict:
                 "--no-cache-dir",
                 "--no-compile",
                 "--prefer-binary",
+                *(["--force-reinstall"] if force else []),
                 "--progress-bar",
                 "off",
                 *(["--target", str(ai_dir)] if ai_dir is not None else []),
                 pkg,
             ]
-            rc, tail = _run_pip_with_progress(cmd, job.id, 12.0, 96.0, "BS-RoFormer")
+            rc, tail = _run_pip_with_progress(cmd, job.id, 12.0, 96.0, "BS-RoFormer SW")
             if rc != 0:
                 raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
             job_manager.update(
                 job.id,
                 status="done",
                 progress=100.0,
-                message="Motor Estúdio (BS-RoFormer) instalado!",
+                message="Motor Estúdio (BS-RoFormer SW) pronto!",
                 result={"ai": _ai_status()},
             )
         except Exception as exc:
             job_manager.update(
                 job.id,
                 status="error",
-                message="Falha ao instalar BS-RoFormer.",
+                message="Falha ao instalar BS-RoFormer SW.",
                 error=str(exc),
             )
 

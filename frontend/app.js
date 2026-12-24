@@ -228,21 +228,28 @@ function syncAiButtons() {
     rofPill.textContent = hasRof ? "✓ Estúdio (RoFormer)" : "○ Estúdio (RoFormer)";
   }
   if (btnRof) {
+    btnRof.disabled = busy;
     if (hasRof) {
-      btnRof.disabled = true;
-      btnRof.textContent = "✓ BS-RoFormer já instalado";
+      btnRof.textContent = "✓ BS-RoFormer instalado (Reinstalar)";
     } else {
-      btnRof.disabled = busy;
       btnRof.textContent = "Instalar BS-RoFormer (Estúdio)";
     }
   }
 }
 
-async function installRoformerEngine() {
+async function installRoformerEngine(force = false) {
   setBusy(true);
-  updateProgressUI({ message: "Instalando motor Estúdio (BS-RoFormer)...", progress: 5, status: "downloading" });
+  updateProgressUI({
+    message: force ? "Reinstalando BS-RoFormer SW..." : "Instalando motor Estúdio (BS-RoFormer SW)...",
+    progress: 5,
+    status: "downloading",
+  });
   try {
-    const { job_id } = await apiJson("/api/ai/install-roformer", { method: "POST" });
+    const { job_id } = await apiJson("/api/ai/install-roformer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force }),
+    });
     pollJob(job_id);
   } catch (err) {
     setBusy(false);
@@ -2281,7 +2288,15 @@ function bindEvents() {
     $("btn-copy-mobile-url").addEventListener("click", () => copyText($("mobile-lan-url")?.textContent, "Link para celular"));
   }
   if ($("btn-install-roformer")) {
-    $("btn-install-roformer").addEventListener("click", installRoformerEngine);
+    $("btn-install-roformer").addEventListener("click", () => {
+      const hasRof = Boolean(state.aiStatus?.has_roformer);
+      if (hasRof) {
+        if (!confirm("Reinstalar/reparar o motor Estúdio (BS-RoFormer SW)?")) return;
+        installRoformerEngine(true);
+        return;
+      }
+      installRoformerEngine(false);
+    });
   }
   if ($("btn-uninstall-ai")) {
     $("btn-uninstall-ai").addEventListener("click", uninstallAiEngine);

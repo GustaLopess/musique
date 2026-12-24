@@ -195,6 +195,18 @@ def _low_priority_creationflags() -> int:
     return 0
 
 
+def _find_audio_separator_cmd() -> list[str]:
+    """Use audio-separator.exe when present, otherwise python -m audio_separator.utils.cli."""
+    scripts_dir = Path(sys.executable).parent
+    exe_cand = scripts_dir / ("audio-separator.exe" if sys.platform == "win32" else "audio-separator")
+    if exe_cand.is_file():
+        return [str(exe_cand)]
+    which_exe = shutil.which("audio-separator")
+    if which_exe:
+        return [which_exe]
+    return [sys.executable, "-m", "audio_separator.utils.cli"]
+
+
 def _separate_with_audio_separator(
     input_path: Path,
     model_filename: str,
@@ -206,14 +218,13 @@ def _separate_with_audio_separator(
     env: dict[str, str],
     progress_cb: ProgressCallback | None = None,
 ) -> dict:
-    """Run BS-RoFormer / Mel-Band RoFormer via audio-separator (optimized FP16 autocast + gentle CPU priority)."""
+    """Run BS-RoFormer SW via audio-separator (optimized FP16 autocast + gentle CPU priority)."""
     model_dir = Path(env.get("TORCH_HOME") or (TEMP_DIR / "models")) / "audio_separator"
     model_dir.mkdir(parents=True, exist_ok=True)
 
+    base_cmd = _find_audio_separator_cmd()
     cmd = [
-        sys.executable,
-        "-m",
-        "audio_separator.utils.cli",
+        *base_cmd,
         str(input_path),
         "--model_filename",
         model_filename,
