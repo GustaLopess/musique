@@ -9,16 +9,16 @@
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.1.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.1.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=3.1.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.1.1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.1.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.1.1" />
 </head>
 <body>
   <!-- Splash Screen de Abertura -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
     <div class="splash-inner">
       <div class="splash-logo-wrap">
-        <img src="/static/icon-192.png?v=3.1.0" alt="Musique" class="splash-logo" width="88" height="88" />
+        <img src="/static/icon-192.png?v=3.1.1" alt="Musique" class="splash-logo" width="88" height="88" />
       </div>
       <h1 class="splash-title">Musique</h1>
       <div class="splash-eq" aria-hidden="true">
@@ -35,7 +35,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=3.1.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=3.1.1" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -785,7 +785,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v3.1.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v3.1.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA e DAW em um só lugar.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -834,7 +834,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v3.1.0</h3>
+                  <h3>Novidades da v3.1.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -871,8 +871,16 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v3.1.0</span>
+            <span class="mode-badge">v3.1.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Fim definitivo das janelas pretas do CMD:</strong> patch global automático em todo subprocesso do Windows (FFmpeg, waveforms, detector de tom/BPM, <code>nvidia-smi</code>, <code>yt-dlp</code>, Demucs, BS-RoFormer SW, <code>pip</code> e <code>uv</code>) com <code>CREATE_NO_WINDOW</code> e <code>SW_HIDE</code>.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v3.1.0</span>
           </div>
           <ul>
             <li><strong>DAW de estúdio real (sem presets):</strong> display LCD digital (timecode, BPM, Tom + recalcular e ajuste manual), Master VU estéreo L/R, track headers numerados à esquerda, waveforms alinhadas à direita e agulha vertical contínua.</li>
@@ -986,6 +994,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=3.1.0"></script>
+  <script src="/static/app.js?v=3.1.1"></script>
 </body>
 </html>

@@ -77,6 +77,8 @@ def _run_server(host: str, port: int) -> uvicorn.Server:
 
 def main() -> None:
     _ensure_stdio()
+    # Activate global Windows anti-CMD patch immediately before any subprocess runs
+    import backend  # noqa: F401
     use_lan = "--lan" in sys.argv
     host = "0.0.0.0" if use_lan else "127.0.0.1"
     display_host = "127.0.0.1"
