@@ -361,7 +361,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.11.1</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.11.2</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -480,8 +480,17 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.11.1</span>
+                <span class="mode-badge">v2.11.2</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Correção definitiva do BS-RoFormer SW:</strong> executa explicitamente <code>audio_separator.utils.cli:main()</code> usando <code>python.exe</code> (com janela oculta) em vez de <code>pythonw.exe -m</code>, que saía instantaneamente com código 0 sem gerar faixas.</li>
+                <li><strong>Busca recursiva das faixas geradas</strong> e exibição da saída real do processo caso nenhuma faixa seja criada.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.11.1</span>
               </div>
               <ul>
                 <li><strong>Log garantido do BS-RoFormer SW:</strong> grava comando, ambiente, código de saída e qualquer erro ou instalação em <code>roformer_error.log</code> (mesmo quando falha antes de iniciar).</li>

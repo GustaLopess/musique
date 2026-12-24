@@ -190,10 +190,22 @@ def _convert_wav_to_mp3(src_wav: Path, dst_mp3: Path, ffmpeg_path: str) -> None:
 
 
 def _low_priority_creationflags() -> int:
-    """Keep separation gentle on Windows so the user's PC stays snappy and responsive."""
+    """Keep separation gentle and hidden on Windows so the user's PC stays snappy."""
     if sys.platform == "win32":
-        return getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
+        below = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
+        no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        return below | no_win
     return 0
+
+
+def _get_console_python() -> str:
+    """Return python.exe instead of pythonw.exe so subprocess stdout/stderr pipes work properly."""
+    exe = Path(sys.executable)
+    if sys.platform == "win32" and exe.name.lower() == "pythonw.exe":
+        cand = exe.with_name("python.exe")
+        if cand.is_file():
+            return str(cand)
+    return str(exe)
 
 
 def get_roformer_log_path() -> Path:
@@ -218,20 +230,23 @@ def append_roformer_log(message: str) -> None:
 
 
 def _find_audio_separator_cmd() -> list[str]:
-    """Use audio-separator.exe when present, otherwise python -m audio_separator.utils.cli."""
-    exe_name = "audio-separator.exe" if sys.platform == "win32" else "audio-separator"
-    candidates: list[Path] = [Path(sys.executable).parent / exe_name]
-    ai_dir = get_ai_dir()
-    if ai_dir is not None:
-        candidates.append(ai_dir / "bin" / exe_name)
-        candidates.append(ai_dir / "Scripts" / exe_name)
-    for cand in candidates:
-        if cand.is_file():
-            return [str(cand)]
-    which_exe = shutil.which("audio-separator")
-    if which_exe:
-        return [which_exe]
-    return [sys.executable, "-m", "audio_separator.utils.cli"]
+    """Always invoke audio_separator CLI reliably via console python.exe + explicit main().
+
+    Why: `pythonw.exe -m audio_separator.utils.cli` can exit immediately with rc=0 and no output
+    because `audio_separator/utils/cli.py` is registered as a console_script entrypoint (`cli:main`)
+    and may not run `main()` under `-m`, and `pythonw.exe` has no console stdout/stderr.
+    """
+    py_exe = _get_console_python()
+    return [
+        py_exe,
+        "-c",
+        (
+            "import sys; "
+            "from audio_separator.utils.cli import main; "
+            "sys.argv = ['audio-separator'] + sys.argv[1:]; "
+            "main()"
+        ),
+    ]
 
 
 def _separate_with_audio_separator(
@@ -271,6 +286,7 @@ def _separate_with_audio_separator(
         append_roformer_log(
             "=== INICIO BS-RoFormer SW ===\n"
             f"sys.executable={sys.executable}\n"
+            f"console_python={_get_console_python()}\n"
             f"base_cmd={base_cmd}\n"
             f"input={input_path} | sep_input={sep_input}\n"
             f"model_dir={model_dir}\n"
@@ -364,7 +380,11 @@ def _separate_with_audio_separator(
 
         wav_files = [p for p in sorted(tmp_out.glob("*.wav")) if p.name != "_input_stereo.wav"]
         if not wav_files:
-            raise RuntimeError("Nenhuma faixa foi gerada pelo modelo Estúdio (RoFormer).")
+            # Also check recursively in case audio-separator wrote into a subfolder
+            wav_files = [p for p in sorted(tmp_out.rglob("*.wav")) if p.name != "_input_stereo.wav"]
+        if not wav_files:
+            excerpt = " | ".join(tail_lines[-8:]) or "sem saída do processo"
+            raise RuntimeError(f"Nenhuma faixa foi gerada pelo modelo Estúdio (RoFormer). Saída: {excerpt}")
     except Exception as exc:
         append_roformer_log(f"EXCECAO BS-RoFormer SW: {exc}\n{traceback.format_exc()}")
         raise
