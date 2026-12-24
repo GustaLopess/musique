@@ -9,14 +9,14 @@
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.1.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.1.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.1.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.2.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.2.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.2.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.1.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.2.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -26,7 +26,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.1.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.2.0" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -412,8 +412,11 @@
           <div id="mixer-panel" class="panel mixer-panel daw-panel hidden">
             <div class="daw-console-bar">
               <div class="daw-session-info">
-                <span class="eyebrow">SESSÃO ATIVA</span>
-                <h2 id="mixer-title">Música</h2>
+                <div class="daw-title-row">
+                  <h2 id="mixer-title" class="daw-editable-title" title="Clique para renomear">Música</h2>
+                  <input type="text" id="mixer-title-input" class="daw-title-input hidden" maxlength="120" aria-label="Renomear sessão" />
+                  <button type="button" id="btn-mixer-rename" class="btn btn-ghost btn-xs daw-rename-btn" title="Renomear faixa" aria-label="Renomear faixa">✎</button>
+                </div>
                 <p id="mixer-subtitle" class="muted-sm">6 faixas</p>
               </div>
 
@@ -474,9 +477,13 @@
                   <button type="button" id="btn-bpm-inc" class="btn btn-secondary btn-xs" title="+1 BPM">+</button>
                 </div>
               </div>
-              <div class="fx-control">
-                <label for="mixer-pitch">Tom (tempo real): <strong id="mixer-pitch-val">0 st</strong></label>
-                <input type="range" id="mixer-pitch" min="-12" max="12" step="1" value="0" />
+              <div class="fx-control fx-pitch-control">
+                <label for="mixer-pitch">Tom: <strong id="mixer-pitch-val">0 st</strong> <span id="mixer-pitch-status" class="daw-pitch-status">Original</span></label>
+                <div class="bpm-slider-row">
+                  <button type="button" id="btn-pitch-dec" class="btn btn-secondary btn-xs" title="-1 semitom">&minus;</button>
+                  <input type="range" id="mixer-pitch" min="-12" max="12" step="1" value="0" />
+                  <button type="button" id="btn-pitch-inc" class="btn btn-secondary btn-xs" title="+1 semitom">+</button>
+                </div>
               </div>
               <div class="fx-actions">
                 <button type="button" id="btn-mute-all" class="btn btn-secondary btn-sm">Mutar todas</button>
@@ -727,7 +734,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.1.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.2.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -775,7 +782,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.1.0</h3>
+                  <h3>Novidades da v4.2.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -989,8 +996,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.1.0</span>
+            <span class="mode-badge">v4.2.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Mudança de tom em estúdio (processado):</strong> trocamos o delay em tempo real pelo processamento real via <strong>FFmpeg Rubber Band</strong> (com formantes preservados e transientes nítidos) + cache paralelo de stems, sem som metálico ou robótico.</li>
+            <li><strong>Renomear direto no título da DAW:</strong> clique no título da música (ou no ícone ✎) para renomear na hora — o novo nome vale também nas exportações de Mix, REAPER e ZIP.</li>
+            <li><strong>Cabeçalho da DAW mais limpo:</strong> removido o texto "SESSÃO ATIVA" acima do título.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.1.0</span>
           </div>
           <ul>
             <li><strong>Barra flutuante na DAW:</strong> o transporte (Voltar, Play/Pause, Stop, Loop A–B, LCD, seek e Master VU) agora desce para uma ilha flutuante limpa enquanto você mexe nas faixas.</li>
@@ -1070,6 +1087,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.1.0"></script>
+  <script src="/static/app.js?v=4.2.0"></script>
 </body>
 </html>

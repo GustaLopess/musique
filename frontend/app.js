@@ -92,11 +92,13 @@ const state = {
     baseBpm: 120,
     targetBpm: 120,
     pitch: 0,
+    appliedPitch: 0,
+    pitchReqSeq: 0,
+    pitchDebounceTimer: null,
     keyInfo: null, // { root, mode, note, note_pt, label }
     audioCtx: null,
     masterInput: null,
     masterGain: null,
-    pitchShifter: null,
     masterAnalyserL: null,
     masterAnalyserR: null,
     masterBufL: null,
@@ -1937,8 +1939,6 @@ function ensureMasterBus() {
     f.gain.value = state.mixer.eqEnabled ? (state.mixer.eqGains[i] || 0) : 0;
     return f;
   });
-  const pitchShifter = createRealtimePitchShifter(ctx);
-  pitchShifter.setSemitones(state.mixer.pitch || 0);
   const masterGain = ctx.createGain();
   masterGain.gain.value = 1.0;
 
@@ -1947,8 +1947,7 @@ function ensureMasterBus() {
     prev.connect(node);
     prev = node;
   }
-  prev.connect(pitchShifter.input);
-  pitchShifter.output.connect(masterGain);
+  prev.connect(masterGain);
   masterGain.connect(ctx.destination);
 
   let analyserL = null;
@@ -1966,7 +1965,6 @@ function ensureMasterBus() {
 
   state.mixer.masterInput = masterInput;
   state.mixer.eqNodes = eqNodes;
-  state.mixer.pitchShifter = pitchShifter;
   state.mixer.masterGain = masterGain;
   state.mixer.masterAnalyserL = analyserL;
   state.mixer.masterAnalyserR = analyserR;
@@ -3060,6 +3058,115 @@ async function exportReaperProject() {
   }
 }
 
+function setPitchStatus(text, mode = "") {
+  const el = $("mixer-pitch-status");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove("is-processing", "is-applied");
+  if (mode === "processing") el.classList.add("is-processing");
+  else if (mode === "applied") el.classList.add("is-applied");
+}
+
+async function swapMixerTrackSources(urlBuilder) {
+  const tracks = state.mixer.tracks;
+  if (!tracks.length) return;
+  const curTime = tracks[0].audio.currentTime || 0;
+  const wasPlaying = state.mixer.playing;
+  const speed = state.mixer.speed || 1.0;
+
+  for (const t of tracks) {
+    try { t.audio.pause(); } catch {}
+  }
+
+  await Promise.all(
+    tracks.map((t) => new Promise((resolve) => {
+      const nextUrl = urlBuilder(t);
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        t.audio.removeEventListener("loadedmetadata", done);
+        t.audio.removeEventListener("canplay", done);
+        t.audio.removeEventListener("error", done);
+        resolve();
+      };
+      const timer = setTimeout(done, 4500);
+      t.audio.addEventListener("loadedmetadata", () => { clearTimeout(timer); done(); }, { once: true });
+      t.audio.addEventListener("canplay", () => { clearTimeout(timer); done(); }, { once: true });
+      t.audio.addEventListener("error", () => { clearTimeout(timer); done(); }, { once: true });
+      t.audio.preservesPitch = true;
+      t.audio.src = nextUrl;
+      t.audio.load();
+    }))
+  );
+
+  for (const t of tracks) {
+    try {
+      const dur = Number.isFinite(t.audio.duration) ? t.audio.duration : 0;
+      t.audio.currentTime = dur > 0 ? Math.min(curTime, Math.max(0, dur - 0.05)) : curTime;
+      t.audio.playbackRate = speed;
+    } catch {}
+  }
+
+  if (wasPlaying) {
+    for (const t of tracks) {
+      t.audio.play().catch(() => {});
+    }
+    updateMixerTimeline();
+  }
+}
+
+async function applyProcessedPitch(semitones) {
+  const st = Math.max(-12, Math.min(12, Math.round(Number(semitones) || 0)));
+  state.mixer.pitch = st;
+  const sign = st > 0 ? "+" : "";
+  if ($("mixer-pitch")) {
+    $("mixer-pitch").value = String(st);
+    syncRangeFill($("mixer-pitch"));
+  }
+  if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = `${sign}${st} st`;
+  updateTransposedKeyBadge();
+
+  if (!state.mixer.folder || !state.mixer.tracks.length) {
+    setPitchStatus(st === 0 ? "Original" : "Pronto", st === 0 ? "" : "applied");
+    return;
+  }
+  if (st === state.mixer.appliedPitch) {
+    setPitchStatus(st === 0 ? "Original" : "Processado ✓", st === 0 ? "" : "applied");
+    return;
+  }
+
+  const folder = state.mixer.folder;
+  const seq = ++state.mixer.pitchReqSeq;
+  if (st === 0) {
+    setPitchStatus("Voltando...", "processing");
+    await swapMixerTrackSources((t) => `/api/files/stem/${encodeSegment(folder)}/${encodeSegment(t.filename)}`);
+    if (seq !== state.mixer.pitchReqSeq || state.mixer.folder !== folder) return;
+    state.mixer.appliedPitch = 0;
+    setPitchStatus("Original");
+    return;
+  }
+
+  setPitchStatus("Processando...", "processing");
+  try {
+    const res = await apiJson("/api/mixer/pitch-stems", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder, semitones: st }),
+    });
+    if (seq !== state.mixer.pitchReqSeq || state.mixer.folder !== folder) return;
+    await swapMixerTrackSources((t) => `/api/mixer/pitch-stem/${encodeSegment(folder)}/${st}/${encodeSegment(t.filename)}`);
+    if (seq !== state.mixer.pitchReqSeq || state.mixer.folder !== folder) return;
+    state.mixer.appliedPitch = st;
+    const eng = res && res.engine === "rubberband" ? "Estúdio" : "FFmpeg";
+    setPitchStatus(`${eng} ✓`, "applied");
+  } catch (err) {
+    if (seq !== state.mixer.pitchReqSeq) return;
+    showToast(err.message || "Erro ao processar o tom.", "error");
+    setPitchStatus(state.mixer.appliedPitch === 0 ? "Original" : `Em ${state.mixer.appliedPitch > 0 ? "+" : ""}${state.mixer.appliedPitch} st`, state.mixer.appliedPitch === 0 ? "" : "applied");
+  }
+}
+
 function resetMixerFx() {
   state.mixer.speed = 1.0;
   state.mixer.targetBpm = state.mixer.baseBpm || 120;
@@ -3074,7 +3181,12 @@ function resetMixerFx() {
     syncRangeFill($("mixer-pitch"));
   }
   if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = "0 st";
-  if (state.mixer.pitchShifter) state.mixer.pitchShifter.setSemitones(0);
+  clearTimeout(state.mixer.pitchDebounceTimer);
+  if (state.mixer.appliedPitch !== 0) {
+    applyProcessedPitch(0);
+  } else {
+    setPitchStatus("Original");
+  }
   updateTransposedKeyBadge();
   applyMixerVolumes();
 }
@@ -3122,9 +3234,12 @@ function openMixer(stemMeta) {
   state.mixer.targetBpm = Math.max(40, Math.min(260, Math.round((state.mixer.baseBpm || 120) * (state.mixer.speed || 1.0))));
   if ($("mixer-speed")) $("mixer-speed").value = String(state.mixer.targetBpm);
   if ($("mixer-bpm-val")) $("mixer-bpm-val").textContent = `${state.mixer.targetBpm} BPM`;
+  state.mixer.appliedPitch = 0;
+  state.mixer.pitchReqSeq = (state.mixer.pitchReqSeq || 0) + 1;
+  clearTimeout(state.mixer.pitchDebounceTimer);
   if ($("mixer-pitch")) $("mixer-pitch").value = String(state.mixer.pitch);
   if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = `${state.mixer.pitch > 0 ? "+" : ""}${state.mixer.pitch} st`;
-  if (state.mixer.pitchShifter) state.mixer.pitchShifter.setSemitones(state.mixer.pitch);
+  setPitchStatus("Original");
   updateLoopButtons();
 
   const container = $("mixer-tracks");
@@ -3467,6 +3582,9 @@ function openMixer(stemMeta) {
   $("mixer-panel").classList.remove("hidden");
   switchTab("daw");
   syncDawFloatingBar();
+  if (state.mixer.pitch !== 0) {
+    applyProcessedPitch(state.mixer.pitch);
+  }
   requestAnimationFrame(() => {
     drawEqCurve();
     syncAllRangeFills($("mixer-panel") || document);
@@ -4061,14 +4179,106 @@ function bindEvents() {
   if ($("btn-bpm-inc")) $("btn-bpm-inc").addEventListener("click", () => applyTargetBpm((state.mixer.targetBpm || 120) + 1));
 
   if ($("mixer-pitch")) {
-    $("mixer-pitch").addEventListener("input", (e) => {
-      state.mixer.pitch = Number(e.target.value);
-      const sign = state.mixer.pitch > 0 ? "+" : "";
-      if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = `${sign}${state.mixer.pitch} st`;
-      ensureMasterBus();
-      if (state.mixer.pitchShifter) state.mixer.pitchShifter.setSemitones(state.mixer.pitch);
+    const updatePitchPreviewLabel = (raw) => {
+      const st = Math.max(-12, Math.min(12, Math.round(Number(raw) || 0)));
+      state.mixer.pitch = st;
+      const sign = st > 0 ? "+" : "";
+      if ($("mixer-pitch-val")) $("mixer-pitch-val").textContent = `${sign}${st} st`;
+      syncRangeFill($("mixer-pitch"));
       updateTransposedKeyBadge();
+      return st;
+    };
+    const schedulePitch = (st) => {
+      clearTimeout(state.mixer.pitchDebounceTimer);
+      setPitchStatus("Aguardando...", "processing");
+      state.mixer.pitchDebounceTimer = setTimeout(() => applyProcessedPitch(st), 450);
+    };
+    $("mixer-pitch").addEventListener("input", (e) => {
+      const st = updatePitchPreviewLabel(e.target.value);
+      if (st !== state.mixer.appliedPitch) {
+        setPitchStatus("Solte p/ aplicar", "processing");
+      } else {
+        setPitchStatus(st === 0 ? "Original" : "Processado ✓", st === 0 ? "" : "applied");
+      }
     });
+    $("mixer-pitch").addEventListener("change", (e) => {
+      clearTimeout(state.mixer.pitchDebounceTimer);
+      applyProcessedPitch(Number(e.target.value));
+    });
+    if ($("btn-pitch-dec")) {
+      $("btn-pitch-dec").addEventListener("click", () => {
+        const next = updatePitchPreviewLabel((state.mixer.pitch || 0) - 1);
+        schedulePitch(next);
+      });
+    }
+    if ($("btn-pitch-inc")) {
+      $("btn-pitch-inc").addEventListener("click", () => {
+        const next = updatePitchPreviewLabel((state.mixer.pitch || 0) + 1);
+        schedulePitch(next);
+      });
+    }
+  }
+
+  // Renomear faixa direto no título da DAW
+  const startDawInlineRename = () => {
+    if (!state.mixer.folder) return;
+    const titleEl = $("mixer-title");
+    const inputEl = $("mixer-title-input");
+    const btnEl = $("btn-mixer-rename");
+    if (!titleEl || !inputEl) return;
+    inputEl.value = titleEl.textContent.trim();
+    titleEl.classList.add("hidden");
+    if (btnEl) btnEl.classList.add("hidden");
+    inputEl.classList.remove("hidden");
+    inputEl.focus();
+    inputEl.select();
+  };
+  const finishDawInlineRename = async (commit) => {
+    const titleEl = $("mixer-title");
+    const inputEl = $("mixer-title-input");
+    const btnEl = $("btn-mixer-rename");
+    if (!titleEl || !inputEl || inputEl.classList.contains("hidden")) return;
+    const oldTitle = titleEl.textContent.trim();
+    const newTitle = inputEl.value.trim().slice(0, 120);
+    inputEl.classList.add("hidden");
+    titleEl.classList.remove("hidden");
+    if (btnEl) btnEl.classList.remove("hidden");
+    if (!commit || !newTitle || newTitle === oldTitle || !state.mixer.folder) return;
+    try {
+      await apiJson("/api/library/stems/rename", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder: state.mixer.folder, new_title: newTitle }),
+      });
+      titleEl.textContent = newTitle;
+      const stItem = (state.library.stems || []).find((s) => s.folder === state.mixer.folder);
+      if (stItem) stItem.source_name = newTitle;
+      const sel = $("daw-project-select");
+      if (sel) {
+        const opt = Array.from(sel.options).find((o) => o.value === state.mixer.folder);
+        if (opt) opt.textContent = newTitle;
+      }
+      loadLibrary();
+      showToast("Nome atualizado!", "success");
+    } catch (err) {
+      showToast(err.message || "Erro ao renomear.", "error");
+    }
+  };
+  if ($("mixer-title")) $("mixer-title").addEventListener("click", startDawInlineRename);
+  if ($("btn-mixer-rename")) $("btn-mixer-rename").addEventListener("click", startDawInlineRename);
+  if ($("mixer-title-input")) {
+    $("mixer-title-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        finishDawInlineRename(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        finishDawInlineRename(false);
+      }
+    });
+    $("mixer-title-input").addEventListener("blur", () => finishDawInlineRename(true));
   }
 
   // Paletas de tema (Preto & Branco + Variações)

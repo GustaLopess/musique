@@ -3027,6 +3027,81 @@ input[type="range"]:hover::-moz-range-thumb {
   font-size: 1.25rem;
 }
 
+.daw-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.daw-editable-title {
+  margin: 0;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(460px, 55vw);
+}
+
+.daw-editable-title:hover {
+  background: var(--surface-2);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-border);
+  text-underline-offset: 4px;
+}
+
+.daw-title-input {
+  font-size: 1.18rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--accent);
+  background: var(--surface-2);
+  color: var(--text);
+  min-width: 180px;
+  max-width: min(460px, 60vw);
+  outline: none;
+}
+
+.daw-rename-btn {
+  opacity: 0.65;
+  flex-shrink: 0;
+  transition: opacity 0.14s ease;
+}
+
+.daw-rename-btn:hover {
+  opacity: 1;
+}
+
+.daw-pitch-status {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  vertical-align: middle;
+}
+
+.daw-pitch-status.is-processing {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.daw-pitch-status.is-applied {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .daw-lcd-bar {
   display: grid;
   grid-template-columns: auto minmax(260px, 1fr) 230px;

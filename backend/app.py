@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import array
+import hashlib
 import json
 import os
 import shutil
@@ -52,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.1.0")
+app = FastAPI(title="Musique", version="4.2.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -164,6 +165,11 @@ class MixerReaperExportRequest(BaseModel):
     bake_fx: bool = False
 
 
+class MixerPitchStemsRequest(BaseModel):
+    folder: str
+    semitones: int = 0
+
+
 class CommunityShareDownloadRequest(BaseModel):
     filename: str
     shared_by: str = "AnÃ´nimo"
@@ -235,6 +241,74 @@ def api_mobile_info() -> dict:
         "lan_ip": lan_ip,
         "url": f"http://{lan_ip}:8765",
     }
+
+
+_FFMPEG_RUBBERBAND_CACHE: dict[str, bool] = {}
+
+
+def _ffmpeg_has_rubberband(ffmpeg_path: str | None) -> bool:
+    """Detect once per ffmpeg binary whether the studio-grade rubberband filter is compiled in."""
+    if not ffmpeg_path:
+        return False
+    if ffmpeg_path in _FFMPEG_RUBBERBAND_CACHE:
+        return _FFMPEG_RUBBERBAND_CACHE[ffmpeg_path]
+    has_rb = False
+    try:
+        res = subprocess.run(
+            [ffmpeg_path, "-hide_banner", "-filters"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=8,
+            check=False,
+        )
+        out = (res.stdout or "") + "\n" + (res.stderr or "")
+        has_rb = " rubberband " in out
+    except Exception:
+        has_rb = False
+    _FFMPEG_RUBBERBAND_CACHE[ffmpeg_path] = has_rb
+    return has_rb
+
+
+def _build_pitch_filters(pitch_semitones: int, speed: float, ffmpeg_path: str | None) -> list[str]:
+    """Build FFmpeg pitch/speed filters preferring Rubber Band for transparent studio quality."""
+    pitch = max(-12, min(12, int(pitch_semitones or 0)))
+    spd = max(0.5, min(2.0, float(speed or 1.0)))
+    filters: list[str] = []
+    if pitch != 0:
+        pitch_ratio = 2.0 ** (pitch / 12.0)
+        if _ffmpeg_has_rubberband(ffmpeg_path):
+            rb = f"rubberband=pitch={pitch_ratio:.6f}:formant=preserved:transients=crisp:pitchq=quality"
+            if abs(spd - 1.0) > 0.005:
+                rb += f":tempo={spd:.6f}"
+            filters.append(rb)
+        else:
+            filters.append(f"asetrate=44100*{pitch_ratio:.6f}")
+            filters.append("aresample=44100")
+            filters.extend(_build_atempo_chain(spd / pitch_ratio))
+    elif abs(spd - 1.0) > 0.005:
+        filters.extend(_build_atempo_chain(spd))
+    return filters
+
+
+def _pitch_cache_dir(folder: str, semitones: int) -> Path:
+    digest = hashlib.md5(folder.encode("utf-8", errors="replace")).hexdigest()[:10]
+    safe_folder = sanitize_filename(folder, max_length=48)
+    return TEMP_DIR / "pitch_cache" / f"{safe_folder}_{digest}" / f"{int(semitones):+d}st"
+
+
+def _get_stem_display_name(folder_path: Path, fallback: str) -> str:
+    meta_file = folder_path / "meta.json"
+    if meta_file.is_file():
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            name = str(meta.get("source_name") or "").strip()
+            if name:
+                return name
+        except Exception:
+            pass
+    return fallback
 
 
 def _build_atempo_chain(ratio: float) -> list[str]:
@@ -2369,14 +2443,7 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
 
     speed = max(0.5, min(2.0, float(payload.speed or 1.0)))
     pitch = max(-12, min(12, int(payload.pitch_semitones or 0)))
-    post_filters: list[str] = []
-    if pitch != 0:
-        pitch_ratio = 2.0 ** (pitch / 12.0)
-        post_filters.append(f"asetrate=44100*{pitch_ratio:.6f}")
-        post_filters.append("aresample=44100")
-        post_filters.extend(_build_atempo_chain(speed / pitch_ratio))
-    elif abs(speed - 1.0) > 0.005:
-        post_filters.extend(_build_atempo_chain(speed))
+    post_filters: list[str] = _build_pitch_filters(pitch, speed, ffmpeg_path)
 
     # Apply real 5-band parametric EQ if enabled
     if payload.eq_enabled and payload.eq_gains and len(payload.eq_gains) == 5:
@@ -2416,7 +2483,8 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
         raise HTTPException(status_code=500, detail=f"Erro ao exportar mix: {proc.stderr[-300:]}")
 
     media_type = "audio/wav" if ext == "wav" else "audio/mpeg"
-    download_name = f"{sanitize_filename(payload.folder, max_length=75)}_mix.{ext}"
+    display_name = _get_stem_display_name(folder_path, payload.folder)
+    download_name = f"{sanitize_filename(display_name, max_length=75)}_mix.{ext}"
     return FileResponse(
         tmp_out_path,
         media_type=media_type,
@@ -2608,13 +2676,7 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse:
                     filters.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
                 if abs(eq_h) >= 0.1:
                     filters.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
-            if pitch != 0:
-                pitch_ratio = 2.0 ** (pitch / 12.0)
-                filters.append(f"asetrate=44100*{pitch_ratio:.6f}")
-                filters.append("aresample=44100")
-                filters.extend(_build_atempo_chain(speed / pitch_ratio))
-            elif abs(speed - 1.0) > 0.005:
-                filters.extend(_build_atempo_chain(speed))
+            filters.extend(_build_pitch_filters(pitch, speed, ffmpeg_path))
             if has_master_eq:
                 if abs(eq_gains[0]) >= 0.1:
                     filters.append(f"bass=g={eq_gains[0]:.2f}:f=60:w=0.7")
@@ -2660,7 +2722,8 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse:
         _cleanup_paths(temp_files)
         raise HTTPException(status_code=404, detail="Nenhuma faixa válida encontrada para exportar.")
 
-    safe_name = sanitize_filename(payload.folder, max_length=72)
+    display_name = _get_stem_display_name(folder_path, payload.folder)
+    safe_name = sanitize_filename(display_name, max_length=72)
     rpp_text = _build_reaper_rpp(
         tracks_info=tracks_info,
         bpm=float(payload.bpm or 120.0),
@@ -2693,6 +2756,96 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse:
     )
 
 
+@app.post("/api/mixer/pitch-stems")
+def api_mixer_pitch_stems(payload: MixerPitchStemsRequest) -> dict:
+    """Render studio-grade pitch-shifted stems via FFmpeg Rubber Band in parallel and cache them."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    semitones = max(-12, min(12, int(payload.semitones or 0)))
+    if semitones == 0:
+        return {"ok": True, "semitones": 0, "cached": True, "engine": "original", "files": {}}
+
+    ffmpeg_path = get_ffmpeg_path()
+    if not ffmpeg_path:
+        raise HTTPException(status_code=500, detail="FFmpeg não encontrado para processar o tom.")
+
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+
+    audio_files = [
+        p for p in sorted(folder_path.iterdir()) if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
+    ]
+    if not audio_files:
+        raise HTTPException(status_code=404, detail="Nenhuma faixa de áudio encontrada.")
+
+    cache_dir = _pitch_cache_dir(payload.folder, semitones)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    has_rb = _ffmpeg_has_rubberband(ffmpeg_path)
+    pf = _build_pitch_filters(semitones, 1.0, ffmpeg_path)
+    af_str = ",".join(pf)
+
+    def _render_one(src: Path) -> tuple[str, str]:
+        out_name = f"{src.stem}.mp3"
+        out_path = cache_dir / out_name
+        if out_path.is_file() and out_path.stat().st_size > 2048:
+            return src.name, out_name
+        tmp_path = cache_dir / f"{src.stem}.{uuid.uuid4().hex[:6]}.tmp.mp3"
+        cmd = [
+            ffmpeg_path,
+            "-y",
+            "-i",
+            str(src),
+            "-af",
+            af_str,
+            "-codec:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            "-q:a",
+            "4",
+            str(tmp_path),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        if proc.returncode != 0 or not tmp_path.is_file():
+            _remove_file_quiet(tmp_path)
+            raise RuntimeError(f"Erro ao processar {src.name}: {proc.stderr[-220:]}")
+        os.replace(str(tmp_path), str(out_path))
+        return src.name, out_name
+
+    files_map: dict[str, str] = {}
+    try:
+        with ThreadPoolExecutor(max_workers=min(4, max(1, len(audio_files)))) as ex:
+            for orig_name, out_name in ex.map(_render_one, audio_files):
+                files_map[orig_name] = out_name
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return {
+        "ok": True,
+        "semitones": semitones,
+        "engine": "rubberband" if has_rb else "ffmpeg",
+        "files": files_map,
+    }
+
+
+@app.get("/api/mixer/pitch-stem/{folder}/{semitones}/{filename}")
+def api_mixer_get_pitch_stem(folder: str, semitones: int, filename: str) -> FileResponse:
+    st = max(-12, min(12, int(semitones)))
+    cache_dir = _pitch_cache_dir(folder, st)
+    target_name = f"{Path(filename).stem}.mp3"
+    try:
+        file_path = safe_resolve(cache_dir, target_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Faixa processada não encontrada no cache.")
+    return FileResponse(file_path, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/files/stem-zip/{folder}")
 def api_file_stem_zip(folder: str) -> FileResponse:
     try:
@@ -2720,7 +2873,8 @@ def api_file_stem_zip(folder: str) -> FileResponse:
         _remove_file_quiet(tmp_zip_path)
         raise HTTPException(status_code=500, detail=f"Erro ao criar ZIP: {exc}") from exc
 
-    zip_filename = f"{sanitize_filename(folder, max_length=90)}.zip"
+    display_name = _get_stem_display_name(folder_path, folder)
+    zip_filename = f"{sanitize_filename(display_name, max_length=90)}.zip"
     return FileResponse(
         tmp_zip_path,
         media_type="application/zip",
