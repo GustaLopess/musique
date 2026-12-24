@@ -229,41 +229,52 @@ def _separate_with_audio_separator(
     if progress_cb:
         progress_cb(6.0, f"Iniciando {mode_label} (modo otimizado)...")
 
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-        creationflags=_low_priority_creationflags(),
-    )
-    tail_lines: list[str] = []
-    last_pct = 6.0
-    assert proc.stdout is not None
-    for raw in proc.stdout:
-        stripped = raw.strip()
-        if not stripped:
-            continue
-        tail_lines.append(stripped)
-        if len(tail_lines) > 40:
-            tail_lines.pop(0)
-        low = stripped.lower()
-        match = _PCT_RE.search(stripped)
-        if match and progress_cb:
-            p = max(0, min(100, int(match.group(1))))
-            mapped = 8.0 + p * 0.78
-            if mapped >= last_pct:
-                last_pct = mapped
-                lbl = "Baixando modelo Estúdio..." if "download" in low else "Separando em qualidade estúdio..."
-                progress_cb(mapped, f"{lbl} {p}%")
+    def _run_sep(cmd_args: list[str]) -> tuple[int, list[str]]:
+        proc = subprocess.Popen(
+            cmd_args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            creationflags=_low_priority_creationflags(),
+        )
+        lines: list[str] = []
+        last_pct = 6.0
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            stripped = raw.strip()
+            if not stripped:
+                continue
+            lines.append(stripped)
+            if len(lines) > 40:
+                lines.pop(0)
+            low = stripped.lower()
+            match = _PCT_RE.search(stripped)
+            if match and progress_cb:
+                p = max(0, min(100, int(match.group(1))))
+                mapped = 8.0 + p * 0.78
+                if mapped >= last_pct:
+                    last_pct = mapped
+                    lbl = "Baixando modelo BS-RoFormer SW (só na 1ª vez)..." if "download" in low else "Separando com BS-RoFormer SW..."
+                    progress_cb(mapped, f"{lbl} {p}%")
+        return proc.wait(), lines
 
-    rc = proc.wait()
+    rc, tail_lines = _run_sep(cmd)
+    # Retry cleanly without --use_autocast if the installed audio-separator/CPU rejects it
+    if rc != 0 and "--use_autocast" in cmd:
+        joined = " ".join(tail_lines).lower()
+        if "autocast" in joined or "unrecognized" in joined or "cuda" in joined or "device" in joined:
+            if progress_cb:
+                progress_cb(8.0, "Reexecutando BS-RoFormer SW em modo de compatibilidade...")
+            cmd_compat = [c for c in cmd if c != "--use_autocast"]
+            rc, tail_lines = _run_sep(cmd_compat)
+
     if rc != 0:
         excerpt = " | ".join(tail_lines[-8:]) or f"código {rc}"
         raise RuntimeError(
-            f"Erro ao executar audio-separator (verifique se está instalado na aba Versão): {excerpt}"
+            f"Erro ao executar BS-RoFormer SW: {excerpt}"
         )
 
     wav_files = sorted(tmp_out.glob("*.wav"))
