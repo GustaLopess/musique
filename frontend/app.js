@@ -89,10 +89,12 @@ const state = {
     master: 1.0,
     speed: 1.0,
     pitch: 0,
+    keyInfo: null, // { root, mode, note, note_pt, label }
+    audioCtx: null,
     loopA: null,
     loopB: null,
     pitchPreviewUrl: null,
-    tracks: [], // { key, label, filename, audio, volume, muted, solo, stripEl, muteBtn, soloBtn, slider, pctEl, canvas, peaks, color }
+    tracks: [], // { key, label, filename, audio, volume, pan, muted, solo, gainNode, panNode, analyser, vuFill, dbEl, stripEl, muteBtn, soloBtn, slider, pctEl, canvas, peaks, color }
     rafId: null,
     seeking: false,
   },
@@ -1364,6 +1366,94 @@ async function previewPitchInApp() {
   }
 }
 
+const NOTE_NAMES_EN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const NOTE_NAMES_PT = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"];
+
+function formatTimeDaw(seconds) {
+  const s = Math.max(0, Number(seconds || 0));
+  const m = Math.floor(s / 60);
+  const rem = Math.floor(s % 60);
+  const tenths = Math.floor((s - Math.floor(s)) * 10);
+  return `${m}:${String(rem).padStart(2, "0")}.${tenths}`;
+}
+
+function volumeToDb(vol) {
+  if (!vol || vol <= 0.001) return "-∞ dB";
+  const db = 20 * Math.log10(vol);
+  return `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
+}
+
+function updateTransposedKeyBadge() {
+  const el = $("mixer-key-transposed");
+  if (!el) return;
+  const k = state.mixer.keyInfo;
+  const st = state.mixer.pitch || 0;
+  if (!k || st === 0) {
+    el.classList.add("hidden");
+    return;
+  }
+  const newRoot = ((k.root + st) % 12 + 12) % 12;
+  const modeEn = k.mode === "minor" ? "minor" : "Major";
+  const modePt = k.mode === "minor" ? "menor" : "Maior";
+  const sign = st > 0 ? "+" : "";
+  el.textContent = `→ ${NOTE_NAMES_EN[newRoot]} ${modeEn} (${NOTE_NAMES_PT[newRoot]} ${modePt}, ${sign}${st} st)`;
+  el.classList.remove("hidden");
+}
+
+async function loadMixerKey(folder) {
+  const el = $("mixer-key");
+  if (!el) return;
+  state.mixer.keyInfo = null;
+  el.textContent = "Tom: ...";
+  el.classList.remove("hidden");
+  updateTransposedKeyBadge();
+  try {
+    const data = await apiJson(`/api/files/stem-key/${encodeSegment(folder)}`);
+    if (data && data.key && data.key.label) {
+      state.mixer.keyInfo = data.key;
+      el.textContent = `Tom: ${data.key.label}`;
+      updateTransposedKeyBadge();
+    } else {
+      el.classList.add("hidden");
+    }
+  } catch {
+    el.classList.add("hidden");
+  }
+}
+
+function buildDawRuler(duration) {
+  const ruler = $("daw-ruler");
+  if (!ruler) return;
+  ruler.innerHTML = "";
+  const dur = Math.max(0, duration || 0);
+  const ticks = 6;
+  for (let i = 0; i <= ticks; i++) {
+    const span = document.createElement("span");
+    span.textContent = dur > 0 ? formatTime((dur * i) / ticks) : "";
+    ruler.appendChild(span);
+  }
+  const playhead = document.createElement("div");
+  playhead.id = "daw-playhead";
+  playhead.className = "daw-playhead";
+  ruler.appendChild(playhead);
+}
+
+function ensureAudioContext() {
+  if (!state.mixer.audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try {
+      state.mixer.audioCtx = new Ctx();
+    } catch {
+      return null;
+    }
+  }
+  if (state.mixer.audioCtx.state === "suspended") {
+    state.mixer.audioCtx.resume().catch(() => {});
+  }
+  return state.mixer.audioCtx;
+}
+
 async function loadMixerBpm(folder) {
   const el = $("mixer-bpm");
   if (!el) return;
@@ -1392,6 +1482,9 @@ function closeMixer() {
   state.mixer.folder = null;
   $("mixer-tracks").innerHTML = "";
   if ($("mixer-bpm")) $("mixer-bpm").classList.add("hidden");
+  if ($("mixer-key")) $("mixer-key").classList.add("hidden");
+  if ($("mixer-key-transposed")) $("mixer-key-transposed").classList.add("hidden");
+  state.mixer.keyInfo = null;
   $("mixer-panel").classList.add("hidden");
 }
 
@@ -1400,7 +1493,19 @@ function applyMixerVolumes() {
   const master = Math.max(0, Math.min(1, state.mixer.master ?? 1.0));
   for (const t of state.mixer.tracks) {
     const audible = anySolo ? t.solo && !t.muted : !t.muted;
-    t.audio.volume = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
+    const effectiveVol = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
+    if (t.gainNode) {
+      t.gainNode.gain.value = effectiveVol;
+      t.audio.volume = 1.0;
+    } else {
+      t.audio.volume = effectiveVol;
+    }
+    if (t.panNode) {
+      t.panNode.pan.value = Math.max(-1, Math.min(1, t.pan || 0));
+    }
+    if (t.dbEl) {
+      t.dbEl.textContent = audible ? volumeToDb(effectiveVol) : "-∞ dB";
+    }
     t.audio.playbackRate = state.mixer.speed;
     t.stripEl.classList.toggle("muted-strip", !audible);
     t.muteBtn.classList.toggle("active-mute", t.muted);
@@ -1442,7 +1547,7 @@ function updateMixerTimeline() {
   const duration = getMasterDuration();
   if (duration > 0) {
     $("seek-bar").max = String(duration);
-    $("time-total").textContent = formatTime(duration);
+    $("time-total").textContent = formatTimeDaw(duration);
   }
   const cur = master.currentTime || 0;
   if (
@@ -1456,12 +1561,31 @@ function updateMixerTimeline() {
   }
   if (!state.mixer.seeking) {
     $("seek-bar").value = String(cur);
-    $("time-current").textContent = formatTime(cur);
+    $("time-current").textContent = formatTimeDaw(cur);
   }
 
   const ratio = duration > 0 ? cur / duration : 0;
+  const playhead = $("daw-playhead");
+  if (playhead) {
+    playhead.style.left = `${(ratio * 100).toFixed(2)}%`;
+  }
   for (const t of state.mixer.tracks) {
     drawWaveform(t, ratio);
+    // Live VU meter update via Web Audio AnalyserNode
+    if (t.vuFill && t.analyser) {
+      if (state.mixer.playing) {
+        if (!t.vuBuf) t.vuBuf = new Uint8Array(t.analyser.fftSize);
+        t.analyser.getByteTimeDomainData(t.vuBuf);
+        let peak = 0;
+        for (let j = 0; j < t.vuBuf.length; j += 2) {
+          const amp = Math.abs(t.vuBuf[j] - 128) / 128;
+          if (amp > peak) peak = amp;
+        }
+        t.vuFill.style.width = `${Math.min(100, Math.round(peak * 180))}%`;
+      } else {
+        t.vuFill.style.width = "0%";
+      }
+    }
   }
 
   if (state.mixer.playing) {
@@ -1562,7 +1686,8 @@ function openMixer(stemMeta) {
       const dur = getMasterDuration();
       if (dur > 0) {
         $("seek-bar").max = String(dur);
-        $("time-total").textContent = formatTime(dur);
+        $("time-total").textContent = formatTimeDaw(dur);
+        buildDawRuler(dur);
       }
     });
 
@@ -1605,6 +1730,57 @@ function openMixer(stemMeta) {
     pctEl.className = "vol-pct";
     pctEl.textContent = "50%";
 
+    const dbEl = document.createElement("span");
+    dbEl.className = "db-readout";
+    dbEl.textContent = volumeToDb(0.5);
+
+    const panWrap = document.createElement("label");
+    panWrap.className = "pan-wrap";
+    panWrap.title = "Pan Stereo (Esquerda / Centro / Direita)";
+    const panText = document.createElement("span");
+    panText.textContent = "C";
+    const panSlider = document.createElement("input");
+    panSlider.type = "range";
+    panSlider.min = "-1";
+    panSlider.max = "1";
+    panSlider.step = "0.05";
+    panSlider.value = "0";
+    panWrap.append(panSlider, panText);
+
+    const vuMeter = document.createElement("div");
+    vuMeter.className = "vu-meter";
+    vuMeter.title = "Nível ao vivo (VU)";
+    const vuFill = document.createElement("div");
+    vuFill.className = "vu-fill";
+    vuMeter.appendChild(vuFill);
+
+    // Wire Web Audio graph (optional, graceful fallback)
+    let gainNode = null;
+    let panNode = null;
+    let analyser = null;
+    const ctx = ensureAudioContext();
+    if (ctx && typeof ctx.createMediaElementSource === "function") {
+      try {
+        const src = ctx.createMediaElementSource(audio);
+        gainNode = ctx.createGain();
+        panNode = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(gainNode);
+        if (panNode) {
+          gainNode.connect(panNode);
+          panNode.connect(analyser);
+        } else {
+          gainNode.connect(analyser);
+        }
+        analyser.connect(ctx.destination);
+      } catch {
+        gainNode = null;
+        panNode = null;
+        analyser = null;
+      }
+    }
+
     const dlLink = document.createElement("a");
     dlLink.className = "btn btn-secondary btn-sm";
     dlLink.href = `/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`;
@@ -1621,8 +1797,15 @@ function openMixer(stemMeta) {
       filename: stem.filename,
       audio,
       volume: 0.5,
+      pan: 0,
       muted: false,
       solo: false,
+      gainNode,
+      panNode,
+      analyser,
+      vuFill,
+      vuBuf: null,
+      dbEl,
       stripEl: strip,
       muteBtn,
       soloBtn,
@@ -1649,6 +1832,27 @@ function openMixer(stemMeta) {
       applyMixerVolumes();
     });
 
+    slider.addEventListener("dblclick", () => {
+      track.volume = 0.5;
+      slider.value = "0.5";
+      pctEl.textContent = "50%";
+      applyMixerVolumes();
+    });
+
+    panSlider.addEventListener("input", () => {
+      track.pan = Number(panSlider.value);
+      if (Math.abs(track.pan) < 0.04) panText.textContent = "C";
+      else panText.textContent = track.pan < 0 ? `L${Math.round(-track.pan * 100)}` : `R${Math.round(track.pan * 100)}`;
+      applyMixerVolumes();
+    });
+
+    panSlider.addEventListener("dblclick", () => {
+      track.pan = 0;
+      panSlider.value = "0";
+      panText.textContent = "C";
+      applyMixerVolumes();
+    });
+
     canvas.addEventListener("click", (e) => {
       const dur = getMasterDuration();
       if (dur <= 0) return;
@@ -1657,7 +1861,7 @@ function openMixer(stemMeta) {
       seekMixerTo(ratio * dur);
     });
 
-    strip.append(labelWrap, msBtns, slider, pctEl, dlLink, canvas);
+    strip.append(labelWrap, msBtns, slider, pctEl, dbEl, panWrap, vuMeter, dlLink, canvas);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
     loadTrackPeaks(stemMeta.folder, track);
@@ -1671,7 +1875,9 @@ function openMixer(stemMeta) {
   }
 
   applyMixerVolumes();
+  buildDawRuler(0);
   loadMixerBpm(stemMeta.folder);
+  loadMixerKey(stemMeta.folder);
   $("mixer-panel").classList.remove("hidden");
 }
 
@@ -1682,6 +1888,7 @@ function toggleMixerPlay() {
     return;
   }
   const target = state.mixer.tracks[0].audio.currentTime || 0;
+  ensureAudioContext();
   state.mixer.playing = true;
   $("btn-play-pause").innerHTML = "&#10074;&#10074;";
   for (const t of state.mixer.tracks) {
@@ -1956,6 +2163,16 @@ function bindEvents() {
   $("btn-separate-local").addEventListener("click", startLocalSeparation);
 
   // Mixer controls
+  if ($("btn-rewind")) $("btn-rewind").addEventListener("click", () => seekMixerTo(0));
+  if ($("daw-ruler")) {
+    $("daw-ruler").addEventListener("click", (e) => {
+      const dur = getMasterDuration();
+      if (dur <= 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      seekMixerTo(ratio * dur);
+    });
+  }
   $("btn-play-pause").addEventListener("click", toggleMixerPlay);
   $("btn-stop").addEventListener("click", stopAndResetMixer);
   $("btn-mixer-close").addEventListener("click", closeMixer);
@@ -1973,6 +2190,7 @@ function bindEvents() {
     state.mixer.pitch = Number(e.target.value);
     const sign = state.mixer.pitch > 0 ? "+" : "";
     $("mixer-pitch-val").textContent = `${sign}${state.mixer.pitch} st`;
+    updateTransposedKeyBadge();
   });
   $("btn-fx-reset").addEventListener("click", resetMixerFx);
 

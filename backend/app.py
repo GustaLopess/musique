@@ -47,7 +47,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="2.5.1")
+app = FastAPI(title="Musique", version="2.6.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -1266,6 +1266,147 @@ def api_rename_stems(payload: RenameStemsRequest) -> dict:
     meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     _invalidate_library_cache()
     return {"ok": True, "source_name": new_title}
+
+
+_NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+_NOTE_NAMES_PT = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"]
+# Krumhansl-Schmuckler tonal profiles
+_MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+_MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+
+
+def _estimate_key(audio_path: Path) -> dict | None:
+    """Estimate musical key (e.g. G Major / E minor) using FFT chromagram + Krumhansl profiles."""
+    ffmpeg_path = get_ffmpeg_path()
+    if not ffmpeg_path:
+        return None
+    cmd = [
+        ffmpeg_path,
+        "-v",
+        "error",
+        "-t",
+        "75",
+        "-i",
+        str(audio_path),
+        "-ac",
+        "1",
+        "-ar",
+        "11025",
+        "-f",
+        "s16le",
+        "-",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    usable = len(proc.stdout) - (len(proc.stdout) % 2)
+    if usable < 22050:
+        return None
+
+    try:
+        import numpy as np  # type: ignore
+
+        samples = np.frombuffer(proc.stdout[:usable], dtype=np.int16).astype(np.float32)
+        sr = 11025.0
+        frame_len = 4096
+        hop = 2048
+        if samples.size < frame_len:
+            return None
+        window = np.hanning(frame_len).astype(np.float32)
+        freqs = np.fft.rfftfreq(frame_len, d=1.0 / sr)
+        valid = (freqs >= 65.0) & (freqs <= 2100.0)
+        v_freqs = freqs[valid]
+        midi = 69.0 + 12.0 * np.log2(v_freqs / 440.0)
+        pitch_classes = (np.round(midi).astype(int)) % 12
+
+        chroma = np.zeros(12, dtype=np.float64)
+        n_frames = 1 + (samples.size - frame_len) // hop
+        for i in range(0, n_frames, 2):  # step 2 for speed
+            seg = samples[i * hop : i * hop + frame_len] * window
+            mag = np.abs(np.fft.rfft(seg))[valid]
+            np.add.at(chroma, pitch_classes, mag)
+
+        if float(chroma.sum()) <= 0:
+            return None
+        chroma = chroma / (float(np.linalg.norm(chroma)) or 1.0)
+        maj = np.array(_MAJOR_PROFILE, dtype=np.float64)
+        minp = np.array(_MINOR_PROFILE, dtype=np.float64)
+        maj = (maj - maj.mean()) / (np.linalg.norm(maj - maj.mean()) or 1.0)
+        minp = (minp - minp.mean()) / (np.linalg.norm(minp - minp.mean()) or 1.0)
+        c_norm = chroma - chroma.mean()
+        c_norm = c_norm / (np.linalg.norm(c_norm) or 1.0)
+
+        best_score = -999.0
+        best_root = 0
+        best_mode = "major"
+        for r in range(12):
+            rotated = np.roll(c_norm, -r)
+            s_maj = float(np.dot(rotated, maj))
+            s_min = float(np.dot(rotated, minp))
+            if s_maj > best_score:
+                best_score = s_maj
+                best_root = r
+                best_mode = "major"
+            if s_min > best_score:
+                best_score = s_min
+                best_root = r
+                best_mode = "minor"
+
+        label_en = f"{_NOTE_NAMES[best_root]} {'Major' if best_mode == 'major' else 'minor'}"
+        label_pt = f"{_NOTE_NAMES_PT[best_root]} {'Maior' if best_mode == 'major' else 'menor'}"
+        return {
+            "root": best_root,
+            "mode": best_mode,
+            "note": _NOTE_NAMES[best_root],
+            "note_pt": _NOTE_NAMES_PT[best_root],
+            "label": f"{label_en} ({label_pt})",
+        }
+    except Exception:
+        return None
+
+
+@app.get("/api/files/stem-key/{folder}")
+def api_file_stem_key(folder: str) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+    cache_file = folder_path / ".key.json"
+    if cache_file.is_file():
+        try:
+            data = json.loads(cache_file.read_text(encoding="utf-8"))
+            if "key" in data:
+                return data
+        except Exception:
+            pass
+    # Prefer harmonic stems (piano/guitar/other/no_vocals) for cleanest key detection
+    candidates = [
+        folder_path / "no_vocals.mp3",
+        folder_path / "no_vocals.wav",
+        folder_path / "other.mp3",
+        folder_path / "other.wav",
+        folder_path / "guitar.mp3",
+        folder_path / "guitar.wav",
+        folder_path / "piano.mp3",
+        folder_path / "piano.wav",
+        folder_path / "bass.mp3",
+        folder_path / "bass.wav",
+    ]
+    target = next((p for p in candidates if p.is_file()), None)
+    if not target:
+        audio_files = sorted(
+            p for p in folder_path.iterdir() if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
+        )
+        target = audio_files[0] if audio_files else None
+    key_info = _estimate_key(target) if target else None
+    result = {"key": key_info}
+    try:
+        cache_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return result
 
 
 @app.get("/api/files/stem-bpm/{folder}")

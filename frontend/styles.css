@@ -1313,6 +1313,151 @@ textarea {
   border-radius: 16px;
 }
 
+/* Show icons cleanly on desktop tabs too */
+.tab-icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+}
+
+/* Mini-REAPER DAW Mixer Styles */
+.daw-panel {
+  border-color: rgba(108, 99, 255, 0.35);
+}
+
+.daw-readout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.daw-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.daw-pill-key {
+  border-color: rgba(34, 211, 238, 0.45);
+  color: #22d3ee;
+}
+
+[data-theme="light"] .daw-pill-key {
+  color: #0284c7;
+}
+
+.daw-pill-accent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.daw-transport {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.daw-timecode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92rem;
+  font-weight: 700;
+  min-width: 54px;
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.daw-ruler {
+  height: 22px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  margin: 8px 0 10px;
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.daw-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f97316;
+  pointer-events: none;
+  left: 0;
+}
+
+.daw-track-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.pan-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.pan-wrap input[type="range"] {
+  width: 68px;
+}
+
+.vu-meter {
+  width: 84px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+[data-theme="light"] .vu-meter {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.vu-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e 0%, #facc15 72%, #ef4444 100%);
+  transition: width 0.06s linear;
+}
+
+.db-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  min-width: 56px;
+  text-align: right;
+}
+
 /* Desktop vs Mobile tab labels */
 .tab {
   display: inline-flex;

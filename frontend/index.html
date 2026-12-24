@@ -357,7 +357,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.5.1</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.6.0</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -473,8 +473,18 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.5.0</span>
+                <span class="mode-badge">v2.6.0</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Verificador automático de Tom da Música</strong> (ex.: <code>G Major / Sol Maior</code>) com atualização dinâmica ao transpor semitons!</li>
+                <li><strong>Mini-REAPER (DAW) no desktop:</strong> Pan Stereo (L/C/R), medidor VU ao vivo por faixa, régua de tempo clicável, leitura em decibéis (<code>dB</code>), botão rebobinar, duplo clique no fader para resetar, timecode <code>MM:SS.d</code> e visual DAW mais limpo e intuitivo.</li>
+                <li>Ícones visíveis nas abas também no desktop para navegação mais rápida.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.5.0</span>
               </div>
               <ul>
                 <li><strong>Qualidade de separação Demucs aprimorada:</strong> novo seletor de <code>--shifts</code> e <code>--overlap</code> (Rápida / Alta / Máxima) e <code>htdemucs_ft</code> como padrão mais limpo.</li>
@@ -581,15 +591,17 @@
         </div>
       </section>
 
-      <!-- Multitrack Stem Mixer -->
-      <section id="mixer-panel" class="panel mixer-panel hidden">
-        <div class="mixer-header">
+      <!-- Multitrack Stem Mixer (Mini-REAPER DAW) -->
+      <section id="mixer-panel" class="panel mixer-panel daw-panel hidden">
+        <div class="mixer-header daw-header">
           <div>
-            <span class="eyebrow">MIXER MULTITRACK</span>
+            <span class="eyebrow">MINI-REAPER • MIXER MULTITRACK</span>
             <h2 id="mixer-title">Música</h2>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="daw-readout-row">
               <p id="mixer-subtitle" class="muted">6 faixas</p>
-              <span id="mixer-bpm" class="mode-badge hidden">BPM: --</span>
+              <span id="mixer-bpm" class="daw-pill hidden">BPM: --</span>
+              <span id="mixer-key" class="daw-pill daw-pill-key hidden">Tom: --</span>
+              <span id="mixer-key-transposed" class="daw-pill daw-pill-accent hidden"></span>
             </div>
           </div>
           <div class="mixer-actions">
@@ -604,22 +616,25 @@
           </div>
         </div>
 
-        <div class="transport">
+        <div class="transport daw-transport">
+          <button type="button" id="btn-rewind" class="transport-btn" title="Voltar ao início">|&#9664;&#9664;</button>
           <button type="button" id="btn-play-pause" class="transport-btn play-btn" title="Tocar / Pausar (Espaço)">
             &#9654;
           </button>
           <button type="button" id="btn-stop" class="transport-btn" title="Parar">
             &#9632;
           </button>
-          <span id="time-current" class="timecode">0:00</span>
-          <input type="range" id="seek-bar" min="0" max="100" step="0.1" value="0" />
-          <span id="time-total" class="timecode">0:00</span>
+          <span id="time-current" class="timecode daw-timecode">0:00.0</span>
+          <input type="range" id="seek-bar" min="0" max="100" step="0.05" value="0" />
+          <span id="time-total" class="timecode daw-timecode">0:00.0</span>
           <div class="loop-controls" title="Loop A–B">
             <button type="button" id="btn-loop-a" class="btn btn-secondary btn-sm">A</button>
             <button type="button" id="btn-loop-b" class="btn btn-secondary btn-sm">B</button>
             <button type="button" id="btn-loop-clear" class="btn btn-ghost btn-sm hidden">&times;</button>
           </div>
         </div>
+
+        <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
 
         <div class="presets-bar">
           <span class="version-label">Presets:</span>
