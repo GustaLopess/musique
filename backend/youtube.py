@@ -271,6 +271,28 @@ def fetch_video_info(url: str) -> dict:
     return dict(result)
 
 
+def _clean_artist_title(info: dict, platform: str, video_id: str) -> str:
+    """Build a clean 'Artist - Title' filename with NO trailing YouTube [id]."""
+    title = _extract_title(info, platform, video_id)
+    # Strip any trailing bracketed YouTube-like id if already present inside title
+    title = re.sub(r"\s*\[[A-Za-z0-9_-]{8,16}\]\s*$", "", title).strip()
+    artist = (
+        info.get("artist")
+        or info.get("uploader")
+        or info.get("channel")
+        or ""
+    ).strip()
+    if artist.lower().endswith(" - topic"):
+        artist = artist[:-8].strip()
+    if artist.lower() in {"canal desconhecido", "perfil desconhecido", "unknown", ""}:
+        return title
+    low_t = title.lower()
+    low_a = artist.lower()
+    if " - " in title or " – " in title or low_t.startswith(low_a):
+        return title
+    return f"{artist} - {title}"
+
+
 def download_mp3(
     url: str,
     bitrate: str = "192",
@@ -296,10 +318,10 @@ def download_mp3(
 
     downloads_dir = get_downloads_dir()
     info = fetch_video_info(target_url)
-    safe_title = sanitize_filename(info["title"], max_length=90)
-    video_id = sanitize_filename(info["id"], max_length=20) if info["id"] else ""
-    suffix = "_trecho" if (start_sec is not None or end_sec is not None) else ""
-    base_name = f"{safe_title}{suffix} [{video_id}]" if video_id else f"{safe_title}{suffix}"
+    clean_display = _clean_artist_title(info, platform, info["id"])
+    safe_title = sanitize_filename(clean_display, max_length=100)
+    suffix = " (trecho)" if (start_sec is not None or end_sec is not None) else ""
+    base_name = f"{safe_title}{suffix}"
     output_template = str(downloads_dir / f"{base_name}.%(ext)s")
     final_mp3 = downloads_dir / f"{base_name}.mp3"
 
@@ -380,7 +402,7 @@ def download_mp3(
 
     return {
         "filename": final_mp3.name,
-        "title": info["title"],
+        "title": clean_display,
         "path": str(final_mp3),
         "size_bytes": final_mp3.stat().st_size,
         "duration": info["duration"],
@@ -425,10 +447,10 @@ def download_mp4(
 
     downloads_dir = get_downloads_dir()
     info = fetch_video_info(target_url)
-    safe_title = sanitize_filename(info["title"], max_length=90)
-    video_id = sanitize_filename(info["id"], max_length=20) if info["id"] else ""
-    suffix = "_trecho" if (start_sec is not None or end_sec is not None) else ""
-    base_name = f"{safe_title}{suffix} [{video_id}]" if video_id else f"{safe_title}{suffix}"
+    clean_display = _clean_artist_title(info, platform, info["id"])
+    safe_title = sanitize_filename(clean_display, max_length=100)
+    suffix = " (trecho)" if (start_sec is not None or end_sec is not None) else ""
+    base_name = f"{safe_title}{suffix}"
     output_template = str(downloads_dir / f"{base_name}.%(ext)s")
     final_mp4 = downloads_dir / f"{base_name}.mp4"
 
@@ -490,7 +512,7 @@ def download_mp4(
 
     return {
         "filename": final_mp4.name,
-        "title": info["title"],
+        "title": clean_display,
         "path": str(final_mp4),
         "size_bytes": final_mp4.stat().st_size,
         "duration": info["duration"],

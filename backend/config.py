@@ -236,3 +236,20 @@ def safe_resolve(base_dir: Path, *parts: str) -> Path:
     if not candidate.is_relative_to(base_resolved) or candidate == base_resolved:
         raise ValueError("Caminho inválido ou fora do diretório permitido.")
     return candidate
+
+
+def get_python_executable() -> str:
+    """Return console python.exe even when hosted inside Musique.exe or pythonw.exe."""
+    import sys
+
+    exe = Path(sys.executable)
+    if exe.name.lower() in {"musique.exe", "pythonw.exe"}:
+        candidates = [
+            BASE_DIR / ".venv" / "Scripts" / "python.exe",
+            Path(r"D:\video-mp3-env\.venv\Scripts\python.exe"),
+            exe.with_name("python.exe"),
+        ]
+        for cand in candidates:
+            if cand.is_file():
+                return str(cand)
+    return str(exe)

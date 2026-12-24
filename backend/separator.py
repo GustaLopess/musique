@@ -20,6 +20,7 @@ from .config import (
     TEMP_DIR,
     get_ai_dir,
     get_ffmpeg_path,
+    get_python_executable,
     sanitize_filename,
 )
 
@@ -199,13 +200,16 @@ def _low_priority_creationflags() -> int:
 
 
 def _get_console_python() -> str:
-    """Return python.exe instead of pythonw.exe so subprocess stdout/stderr pipes work properly."""
-    exe = Path(sys.executable)
-    if sys.platform == "win32" and exe.name.lower() == "pythonw.exe":
-        cand = exe.with_name("python.exe")
-        if cand.is_file():
-            return str(cand)
-    return str(exe)
+    """Return python.exe instead of pythonw.exe/Musique.exe so subprocess stdout/stderr pipes work."""
+    return get_python_executable()
+
+
+def _with_split_tag(stem_name: str) -> str:
+    """Append [S] to split/separated track display names without duplicating."""
+    clean = re.sub(r"\s*\[[A-Za-z0-9_-]{8,16}\]\s*$", "", str(stem_name or "")).strip()
+    if clean.endswith("[S]"):
+        return clean
+    return f"{clean} [S]" if clean else "Faixa [S]"
 
 
 def get_roformer_log_path() -> Path:
@@ -446,7 +450,7 @@ def _separate_with_audio_separator(
     stems_meta.sort(key=_order_key)
     meta = {
         "folder": folder_name,
-        "source_name": input_path.stem,
+        "source_name": _with_split_tag(input_path.stem),
         "mode": mode,
         "mode_label": mode_label,
         "format": output_format,
@@ -510,7 +514,7 @@ def _separate_hybrid_roformer_6s(
     shifts, overlap = DEMUCS_QUALITY_PRESETS.get(quality, ("1", "0.25"))
     device_args = ["-d", device] if device in {"cpu", "cuda"} else []
     demucs_cmd = [
-        sys.executable,
+        _get_console_python(),
         "-m",
         "demucs",
         "-n",
@@ -538,7 +542,7 @@ def _separate_hybrid_roformer_6s(
         shutil.rmtree(stage2_dir, ignore_errors=True)
         stage2_dir.mkdir(parents=True, exist_ok=True)
         cpu_cmd = [
-            sys.executable,
+            _get_console_python(),
             "-m",
             "demucs",
             "-n",
@@ -617,7 +621,7 @@ def _separate_hybrid_roformer_6s(
 
     meta = {
         "folder": folder_name,
-        "source_name": input_path.stem,
+        "source_name": _with_split_tag(input_path.stem),
         "mode": "roformer_6stems",
         "mode_label": mode_label,
         "format": output_format,
@@ -720,7 +724,7 @@ def separate_audio(
     device_args = ["-d", device] if device in {"cpu", "cuda"} else []
     quality_args = ["--shifts", shifts, "--overlap", overlap]
     cmd = [
-        sys.executable,
+        _get_console_python(),
         "-m",
         "demucs",
         "-n",
@@ -751,7 +755,7 @@ def separate_audio(
             shutil.rmtree(tmp_out, ignore_errors=True)
             tmp_out.mkdir(parents=True, exist_ok=True)
             cpu_cmd = [
-                sys.executable,
+                _get_console_python(),
                 "-m",
                 "demucs",
                 "-n",

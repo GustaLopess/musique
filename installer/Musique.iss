@@ -1,8 +1,8 @@
 ; Script do Inno Setup 6 para gerar o instalador Musique-Setup.exe
 #define MyAppName "Musique"
-#define MyAppVersion "3.2.1"
+#define MyAppVersion "4.0.0"
 #define MyAppPublisher "Musique"
-#define MyAppLauncher "iniciar_silencioso.vbs"
+#define MyAppLauncher "Musique.exe"
 
 [Setup]
 AppId={{8F2E4A1B-6C9D-4F3A-9E2B-5A7D1C3E8F90}
@@ -13,8 +13,8 @@ AppPublisher={#MyAppPublisher}
 VersionInfoCompany=Musique
 VersionInfoDescription=Instalador do Musique
 VersionInfoProductName=Musique
-VersionInfoProductVersion=3.2.1.0
-VersionInfoVersion=3.2.1.0
+VersionInfoProductVersion=4.0.0.0
+VersionInfoVersion=4.0.0.0
 DefaultDirName={localappdata}\Musique
 DefaultGroupName=Musique
 DisableProgramGroupPage=yes
@@ -47,6 +47,7 @@ FinishedLabel=Tudo pronto! Clique em Concluir para começar a usar o Musique.
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
+Source: "..\Musique.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\run.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\requirements-ai.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -64,14 +65,14 @@ Name: "{app}\stems"
 Name: "{app}\temp"
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\{#MyAppLauncher}"""; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppLauncher}"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"
 Name: "{group}\Atualizar yt-dlp e Reparar"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\installer\setup_env.ps1"" -UpdateOnly -Silent"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"
 Name: "{group}\Abrir Pasta Downloads"; Filename: "{app}\downloads"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\{#MyAppLauncher}"""; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppLauncher}"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\{#MyAppLauncher}"""; Description: "Abrir {#MyAppName} agora"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#MyAppLauncher}"; Description: "Abrir {#MyAppName} agora"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"
@@ -341,7 +342,7 @@ begin
   Cmd := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "' +
          'foreach ($p in 8765,8766) { try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:$p/api/shutdown -TimeoutSec 1 | Out-Null } catch {} }; ' +
          'Start-Sleep -Milliseconds 350; ' +
-         'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match ''(Musique|StudioMP3|video-mp3).*run\.py'' } | ' +
+         'Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''Musique.exe'' -or $_.CommandLine -match ''(Musique|StudioMP3|video-mp3).*run\.py'' } | ' +
          'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }' +
          '"';
   Exec(PsExe, Cmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
@@ -365,8 +366,8 @@ begin
   begin
     ShellExec(
       'open',
-      ExpandConstant('{sys}\wscript.exe'),
-      '"' + ExpandConstant('{app}\{#MyAppLauncher}') + '"',
+      ExpandConstant('{app}\{#MyAppLauncher}'),
+      '',
       ExpandConstant('{app}'),
       SW_SHOWNORMAL,
       ewNoWait,

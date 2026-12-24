@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import array
 import json
@@ -36,6 +36,7 @@ from .config import (
     get_downloads_dir,
     get_drive_free_gb,
     get_ffmpeg_path,
+    get_python_executable,
     get_settings,
     safe_resolve,
     sanitize_filename,
@@ -51,7 +52,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="3.2.1")
+app = FastAPI(title="Musique", version="4.0.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -135,6 +136,7 @@ class MixerTrackSetting(BaseModel):
     filename: str
     volume: float = 1.0
     muted: bool = False
+    eq: list[float] | None = None
 
 
 class MixerExportRequest(BaseModel):
@@ -149,13 +151,13 @@ class MixerExportRequest(BaseModel):
 
 class CommunityShareDownloadRequest(BaseModel):
     filename: str
-    shared_by: str = "Anônimo"
+    shared_by: str = "AnÃ´nimo"
     title: str = ""
 
 
 class CommunityShareStemsRequest(BaseModel):
     folder: str
-    shared_by: str = "Anônimo"
+    shared_by: str = "AnÃ´nimo"
     title: str = ""
     daw_state: dict | None = None
 
@@ -182,7 +184,7 @@ def _remove_file_quiet(path: Path) -> None:
 def serve_index() -> FileResponse:
     index_path = FRONTEND_DIR / "index.html"
     if not index_path.exists():
-        raise HTTPException(status_code=404, detail="Interface não encontrada.")
+        raise HTTPException(status_code=404, detail="Interface nÃ£o encontrada.")
     return FileResponse(index_path)
 
 
@@ -190,7 +192,7 @@ def serve_index() -> FileResponse:
 def serve_manifest() -> FileResponse:
     manifest_path = FRONTEND_DIR / "manifest.json"
     if not manifest_path.exists():
-        raise HTTPException(status_code=404, detail="Manifest não encontrado.")
+        raise HTTPException(status_code=404, detail="Manifest nÃ£o encontrado.")
     return FileResponse(manifest_path, media_type="application/manifest+json")
 
 
@@ -198,7 +200,7 @@ def serve_manifest() -> FileResponse:
 def serve_sw() -> FileResponse:
     sw_path = FRONTEND_DIR / "sw.js"
     if not sw_path.exists():
-        raise HTTPException(status_code=404, detail="Service Worker não encontrado.")
+        raise HTTPException(status_code=404, detail="Service Worker nÃ£o encontrado.")
     return FileResponse(sw_path, media_type="application/javascript")
 
 
@@ -381,7 +383,7 @@ def _ai_status() -> dict:
     if has_torch and has_demucs:
         engine_type = "cuda" if cuda_build else "cpu"
 
-    install_target = ai_dir if ai_dir is not None else Path(sys.executable).parent
+    install_target = ai_dir if ai_dir is not None else Path(get_python_executable()).parent
     return {
         "installed": has_torch and has_demucs,
         "torch": has_torch,
@@ -538,7 +540,7 @@ def _run_pip_with_progress(
                 job_id,
                 status="downloading",
                 progress=round(pct, 1),
-                message=f"{stage_label}: extraindo e instalando pacotes (pode levar 1–3 min)...",
+                message=f"{stage_label}: extraindo e instalando pacotes (pode levar 1â€“3 min)...",
             )
         elif "successfully installed" in low:
             pct = end_pct
@@ -546,7 +548,7 @@ def _run_pip_with_progress(
                 job_id,
                 status="downloading",
                 progress=round(pct, 1),
-                message=f"{stage_label}: concluído!",
+                message=f"{stage_label}: concluÃ­do!",
             )
 
     return proc.wait(), lines
@@ -559,7 +561,7 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
         try:
             save_settings({"ai_dir": payload.ai_dir.strip()})
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Pasta de IA inválida: {exc}") from exc
+            raise HTTPException(status_code=400, detail=f"Pasta de IA invÃ¡lida: {exc}") from exc
 
     current_ai = _ai_status()
     target_mode = payload.mode
@@ -571,12 +573,12 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
         if target_mode == "cuda" and current_ai["engine_type"] == "cuda":
             raise HTTPException(
                 status_code=409,
-                detail="O motor de IA para GPU (CUDA) já está instalado!",
+                detail="O motor de IA para GPU (CUDA) jÃ¡ estÃ¡ instalado!",
             )
         if target_mode == "cpu" and current_ai["engine_type"] in {"cpu", "cuda"}:
             raise HTTPException(
                 status_code=409,
-                detail="O motor de IA já está instalado (CPU/GPU pronto para uso)!",
+                detail="O motor de IA jÃ¡ estÃ¡ instalado (CPU/GPU pronto para uso)!",
             )
 
     if target_mode == "cuda" and not detect_gpu().get("available"):
@@ -586,7 +588,7 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
         )
 
     ai_dir = get_ai_dir()
-    disk_check_path = ai_dir if ai_dir is not None else Path(sys.executable).parent
+    disk_check_path = ai_dir if ai_dir is not None else Path(get_python_executable()).parent
     free_gb = get_drive_free_gb(disk_check_path)
     drive_label = disk_check_path.resolve().anchor or str(disk_check_path)
 
@@ -597,7 +599,7 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"Espaço insuficiente em {drive_label} ({free_gb:.1f} GB livres). "
+                f"EspaÃ§o insuficiente em {drive_label} ({free_gb:.1f} GB livres). "
                 f"O modo {kind_label} precisa de pelo menos {min_gb:.0f} GB. "
                 "Clique em 'Escolher Pasta / Disco de IA' para instalar em outro disco."
             ),
@@ -627,10 +629,10 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                     job.id,
                     status="downloading",
                     progress=10.0,
-                    message=f"Removendo versão anterior do PyTorch antes de instalar {label}...",
+                    message=f"Removendo versÃ£o anterior do PyTorch antes de instalar {label}...",
                 )
                 subprocess.run(
-                    [sys.executable, "-m", "pip", "uninstall", "-y", "torch", "torchaudio"],
+                    [get_python_executable(), "-m", "pip", "uninstall", "-y", "torch", "torchaudio"],
                     capture_output=True,
                     check=False,
                 )
@@ -645,7 +647,7 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
             )
             try:
                 uv_prep = subprocess.run(
-                    [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--quiet", "--prefer-binary", "uv"],
+                    [get_python_executable(), "-m", "pip", "install", "--no-cache-dir", "--quiet", "--prefer-binary", "uv"],
                     capture_output=True,
                     timeout=45,
                     check=False,
@@ -665,14 +667,14 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
             if use_uv:
                 uv_target = ["--target", str(ai_dir)] if ai_dir is not None else []
                 torch_cmd = [
-                    sys.executable,
+                    get_python_executable(),
                     "-m",
                     "uv",
                     "pip",
                     "install",
                     "--no-cache",
                     "--python",
-                    sys.executable,
+                    get_python_executable(),
                     *uv_target,
                     "torch",
                     "torchaudio",
@@ -681,7 +683,7 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                 ]
             else:
                 torch_cmd = [
-                    sys.executable,
+                    get_python_executable(),
                     "-m",
                     "pip",
                     "install",
@@ -705,10 +707,10 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                     job.id,
                     status="downloading",
                     progress=16.0,
-                    message=f"Alternando para instalador padrão ({label})...",
+                    message=f"Alternando para instalador padrÃ£o ({label})...",
                 )
                 fallback_cmd = [
-                    sys.executable,
+                    get_python_executable(),
                     "-m",
                     "pip",
                     "install",
@@ -726,7 +728,7 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                 ]
                 rc, tail = _run_pip_with_progress(fallback_cmd, job.id, 16.0, 74.0, f"PyTorch {label}")
             if rc != 0:
-                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
+                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou cÃ³digo {rc}")
 
             job_manager.update(
                 job.id,
@@ -736,20 +738,20 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
             )
             if use_uv:
                 demucs_cmd = [
-                    sys.executable,
+                    get_python_executable(),
                     "-m",
                     "uv",
                     "pip",
                     "install",
                     "--no-cache",
                     "--python",
-                    sys.executable,
+                    get_python_executable(),
                     *(["--target", str(ai_dir)] if ai_dir is not None else []),
                     "demucs>=4.0.1",
                 ]
             else:
                 demucs_cmd = [
-                    sys.executable,
+                    get_python_executable(),
                     "-m",
                     "pip",
                     "install",
@@ -763,7 +765,7 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
                 ]
             rc2, tail2 = _run_pip_with_progress(demucs_cmd, job.id, 75.0, 98.0, "Demucs")
             if rc2 != 0:
-                raise RuntimeError(" | ".join(tail2[-8:])[-500:] or f"pip retornou código {rc2}")
+                raise RuntimeError(" | ".join(tail2[-8:])[-500:] or f"pip retornou cÃ³digo {rc2}")
 
             if ai_dir is not None:
                 (ai_dir / "torch_cache").mkdir(parents=True, exist_ok=True)
@@ -809,7 +811,7 @@ def api_pick_ai_folder() -> dict:
             return {"ok": True, "ai_dir": chosen, "ai": _ai_status()}
         return {"cancelled": True, "ai": _ai_status()}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Não foi possível abrir o seletor: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"NÃ£o foi possÃ­vel abrir o seletor: {exc}") from exc
 
 
 _AI_PACKAGE_PREFIXES = (
@@ -867,7 +869,7 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
     force = bool(payload.force) if payload else False
     current = _ai_status()
     if current.get("has_roformer") and not force:
-        raise HTTPException(status_code=409, detail="O motor Estúdio (BS-RoFormer) já está instalado!")
+        raise HTTPException(status_code=409, detail="O motor EstÃºdio (BS-RoFormer) jÃ¡ estÃ¡ instalado!")
 
     ai_dir = get_ai_dir()
     pkg = "audio-separator[gpu]" if current.get("has_cuda") else "audio-separator[cpu]"
@@ -882,7 +884,7 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
                 message=f"{'Reinstalando' if force else 'Instalando'} {pkg} (BS-RoFormer SW)...",
             )
             cmd = [
-                sys.executable,
+                get_python_executable(),
                 "-m",
                 "pip",
                 "install",
@@ -899,12 +901,12 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
             rc, tail = _run_pip_with_progress(cmd, job.id, 12.0, 96.0, "BS-RoFormer SW")
             append_roformer_log(f"INSTALL EXIT rc={rc}\n" + "\n".join(tail[-30:]))
             if rc != 0:
-                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
+                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou cÃ³digo {rc}")
             job_manager.update(
                 job.id,
                 status="done",
                 progress=100.0,
-                message="Motor Estúdio (BS-RoFormer SW) pronto!",
+                message="Motor EstÃºdio (BS-RoFormer SW) pronto!",
                 result={"ai": _ai_status()},
             )
         except Exception as exc:
@@ -928,7 +930,7 @@ def api_ai_uninstall() -> dict:
 
     # 1. Remove from default venv via pip (only touches torch/torchaudio/demucs)
     proc = subprocess.run(
-        [sys.executable, "-m", "pip", "uninstall", "-y", "demucs", "torch", "torchaudio"],
+        [get_python_executable(), "-m", "pip", "uninstall", "-y", "demucs", "torch", "torchaudio"],
         capture_output=True,
         text=True,
         check=False,
@@ -981,7 +983,7 @@ def api_cache_clear() -> dict:
 def api_update_ytdlp() -> dict:
     try:
         proc = subprocess.run(
-            [sys.executable, "-m", "pip", "install", "--no-cache-dir", "-U", "yt-dlp"],
+            [get_python_executable(), "-m", "pip", "install", "--no-cache-dir", "-U", "yt-dlp"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -992,7 +994,7 @@ def api_update_ytdlp() -> dict:
         if proc.returncode != 0:
             raise RuntimeError((proc.stderr or proc.stdout)[-400:])
         ver_proc = subprocess.run(
-            [sys.executable, "-c", "import yt_dlp; print(yt_dlp.version.__version__)"],
+            [get_python_executable(), "-c", "import yt_dlp; print(yt_dlp.version.__version__)"],
             capture_output=True,
             text=True,
             check=False,
@@ -1107,7 +1109,7 @@ def api_save_settings(payload: SettingsUpdateRequest) -> dict:
         # update_source is locked to the official repository (DEFAULT_UPDATE_SOURCE)
         return save_settings(updates)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Configuração inválida: {exc}") from exc
+        raise HTTPException(status_code=400, detail=f"ConfiguraÃ§Ã£o invÃ¡lida: {exc}") from exc
 
 
 def _parse_version_tuple(ver: str) -> tuple[int, ...]:
@@ -1132,7 +1134,7 @@ def _fetch_latest_release(source: str) -> dict:
         url = f"https://api.github.com/repos/{src.strip('/')}/releases/latest"
         is_github_api = True
     else:
-        raise ValueError("Use um repositório GitHub (ex.: usuario/musique) ou URL https://.../version.json.")
+        raise ValueError("Use um repositÃ³rio GitHub (ex.: usuario/musique) ou URL https://.../version.json.")
 
     import time
 
@@ -1188,7 +1190,7 @@ def api_updates_check() -> dict:
     try:
         return _fetch_latest_release(DEFAULT_UPDATE_SOURCE)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Erro ao verificar atualizações: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Erro ao verificar atualizaÃ§Ãµes: {exc}") from exc
 
 
 def _is_official_update_url(url: str) -> bool:
@@ -1208,6 +1210,7 @@ _UPDATE_ALLOWED_TOP = frozenset(
         "backend",
         "frontend",
         "installer",
+        "musique.exe",
         "run.py",
         "iniciar.bat",
         "iniciar_silencioso.vbs",
@@ -1219,20 +1222,19 @@ _UPDATE_ALLOWED_TOP = frozenset(
 
 
 def _spawn_app_restart() -> None:
-    """Launch a detached helper script that waits for port 8765 to free and restarts run.py visibly."""
-    exe = Path(sys.executable)
-    py_exe = exe
-    if sys.platform == "win32" and exe.name.lower() == "python.exe":
-        cand = exe.with_name("pythonw.exe")
-        if cand.is_file():
-            py_exe = cand
+    """Launch a detached helper script that waits for port 8765 to free and restarts Musique.exe visibly."""
+    py_exe = Path(get_python_executable())
+    musique_exe = BASE_DIR / "Musique.exe"
     run_py = BASE_DIR / "run.py"
+    launch_cmd = [str(musique_exe)] if musique_exe.is_file() else [
+        str(py_exe.with_name("pythonw.exe") if py_exe.with_name("pythonw.exe").is_file() else py_exe),
+        str(run_py),
+    ]
     helper_path = TEMP_DIR / "_musique_restart.py"
     helper_src = (
         "import socket, subprocess, sys, time\n"
         "from pathlib import Path\n"
-        f"PY_EXE = {str(py_exe)!r}\n"
-        f"RUN_PY = {str(run_py)!r}\n"
+        f"LAUNCH_CMD = {launch_cmd!r}\n"
         f"BASE_DIR = {str(BASE_DIR)!r}\n"
         "time.sleep(0.9)\n"
         "deadline = time.time() + 5.0\n"
@@ -1247,7 +1249,7 @@ def _spawn_app_restart() -> None:
         "flags = 0\n"
         "if sys.platform == 'win32':\n"
         "    flags = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)\n"
-        "subprocess.Popen([PY_EXE, RUN_PY], cwd=BASE_DIR, close_fds=True, creationflags=flags)\n"
+        "subprocess.Popen(LAUNCH_CMD, cwd=BASE_DIR, close_fds=True, creationflags=flags)\n"
         "try:\n"
         "    Path(__file__).unlink(missing_ok=True)\n"
         "except Exception:\n"
@@ -1270,7 +1272,7 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
     if not _is_official_update_url(url):
         raise HTTPException(
             status_code=400,
-            detail=f"Atualizações permitidas apenas a partir do repositório oficial {DEFAULT_UPDATE_SOURCE}.",
+            detail=f"AtualizaÃ§Ãµes permitidas apenas a partir do repositÃ³rio oficial {DEFAULT_UPDATE_SOURCE}.",
         )
 
     is_zip = url.lower().split("?")[0].endswith(".zip")
@@ -1286,7 +1288,7 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                 job.id,
                 status="downloading",
                 progress=3.0,
-                message="Baixando atualização dentro do app..." if is_zip else "Baixando atualização na nuvem...",
+                message="Baixando atualizaÃ§Ã£o dentro do app..." if is_zip else "Baixando atualizaÃ§Ã£o na nuvem...",
             )
             req = urllib.request.Request(url, headers={"User-Agent": "Musique-Updater/3.2"})
             with urllib.request.urlopen(req, timeout=60) as resp:
@@ -1306,14 +1308,14 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                                 job.id,
                                 status="downloading",
                                 progress=round(pct, 1),
-                                message=f"Baixando atualização... {int(pct)}%",
+                                message=f"Baixando atualizaÃ§Ã£o... {int(pct)}%",
                             )
 
             if is_zip:
                 if not dest.is_file() or dest.stat().st_size < 10_000 or not zipfile.is_zipfile(dest):
-                    raise RuntimeError("O pacote de atualização baixado está inválido ou incompleto.")
+                    raise RuntimeError("O pacote de atualizaÃ§Ã£o baixado estÃ¡ invÃ¡lido ou incompleto.")
 
-                job_manager.update(job.id, status="downloading", progress=68.0, message="Aplicando atualização dentro do app...")
+                job_manager.update(job.id, status="downloading", progress=68.0, message="Aplicando atualizaÃ§Ã£o dentro do app...")
                 with zipfile.ZipFile(dest, "r") as zf:
                     members = [m for m in zf.infolist() if not m.is_dir()]
                     total_m = max(1, len(members))
@@ -1352,9 +1354,9 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                 threading.Thread(target=_exit_soon, daemon=True).start()
             else:
                 if not dest.is_file() or dest.stat().st_size < 100_000:
-                    raise RuntimeError("O instalador baixado parece incompleto ou inválido.")
+                    raise RuntimeError("O instalador baixado parece incompleto ou invÃ¡lido.")
 
-                job_manager.update(job.id, status="done", progress=100.0, message="Iniciando atualização silenciosa...")
+                job_manager.update(job.id, status="done", progress=100.0, message="Iniciando atualizaÃ§Ã£o silenciosa...")
                 subprocess.Popen([str(dest), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
 
                 def _exit_soon_exe() -> None:
@@ -1397,14 +1399,14 @@ def api_pick_folder() -> dict:
             return save_settings({"downloads_dir": chosen})
         return {"cancelled": True, **get_settings()}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Não foi possível abrir o seletor: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"NÃ£o foi possÃ­vel abrir o seletor: {exc}") from exc
 
 
 @app.post("/api/jobs/{job_id}/cancel")
 def api_cancel_job(job_id: str) -> dict:
     ok = job_manager.cancel(job_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+        raise HTTPException(status_code=404, detail="Tarefa nÃ£o encontrada.")
     return {"ok": True}
 
 
@@ -1416,11 +1418,11 @@ def api_rename_download(payload: RenameDownloadRequest) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not src.is_file():
-        raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
+        raise HTTPException(status_code=404, detail="Arquivo nÃ£o encontrado.")
     new_stem = sanitize_filename(payload.new_title, max_length=95)
     dst = dl_dir / f"{new_stem}{src.suffix.lower()}"
     if dst.exists() and dst.resolve() != src.resolve():
-        raise HTTPException(status_code=409, detail="Já existe um arquivo com esse nome.")
+        raise HTTPException(status_code=409, detail="JÃ¡ existe um arquivo com esse nome.")
     src.rename(dst)
     _invalidate_library_cache()
     return {"ok": True, "filename": dst.name, "title": dst.stem}
@@ -1434,11 +1436,11 @@ def api_rename_stems(payload: RenameStemsRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     meta_file = folder_path / "meta.json"
     if not meta_file.is_file():
-        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
     meta = json.loads(meta_file.read_text(encoding="utf-8"))
     new_title = (payload.new_title or "").strip()[:120]
     if not new_title:
-        raise HTTPException(status_code=400, detail="Informe um nome válido.")
+        raise HTTPException(status_code=400, detail="Informe um nome vÃ¡lido.")
     meta["source_name"] = new_title
     meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     _invalidate_library_cache()
@@ -1446,7 +1448,7 @@ def api_rename_stems(payload: RenameStemsRequest) -> dict:
 
 
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-_NOTE_NAMES_PT = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"]
+_NOTE_NAMES_PT = ["DÃ³", "DÃ³#", "RÃ©", "RÃ©#", "Mi", "FÃ¡", "FÃ¡#", "Sol", "Sol#", "LÃ¡", "LÃ¡#", "Si"]
 # Ensemble of 3 established tonal profiles (EDMA, Shaath, Temperley)
 _MAJOR_PROFILES = [
     [1.00, 0.29, 0.50, 0.25, 0.72, 0.59, 0.29, 0.82, 0.26, 0.58, 0.28, 0.55],  # EDMA
@@ -1682,7 +1684,7 @@ def api_analyze_download(filename: str) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not audio_path.is_file():
-        raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
+        raise HTTPException(status_code=404, detail="Arquivo nÃ£o encontrado.")
     return {
         "filename": audio_path.name,
         "key": _estimate_key(audio_path),
@@ -1697,7 +1699,7 @@ def api_file_stem_key(folder: str, force: bool = False) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not folder_path.is_dir():
-        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
     cache_file = folder_path / ".key.json"
     if not force and cache_file.is_file():
         try:
@@ -1776,7 +1778,7 @@ def api_file_stem_bpm(folder: str) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not folder_path.is_dir():
-        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
     cache_file = folder_path / ".bpm.json"
     if cache_file.is_file():
         try:
@@ -1841,7 +1843,7 @@ def api_download(payload: DownloadRequest) -> dict:
 
             total_items = len(target_urls)
             if total_items == 0:
-                raise RuntimeError("Nenhum link válido encontrado.")
+                raise RuntimeError("Nenhum link vÃ¡lido encontrado.")
 
             # Only allow trim on single-item download
             trim_start = payload.start_time if total_items == 1 else None
@@ -1908,7 +1910,7 @@ def api_download(payload: DownloadRequest) -> dict:
                 done_msg = (
                     f"{len(downloads)}/{total_items} baixados com sucesso!"
                     if total_items > 1
-                    else "Download concluído!"
+                    else "Download concluÃ­do!"
                 )
                 if errors:
                     done_msg += f" ({len(errors)} falha(s))"
@@ -1925,7 +1927,7 @@ def api_download(payload: DownloadRequest) -> dict:
                 job.id,
                 status="separating",
                 progress=36.0,
-                message="Preparando separação de faixas...",
+                message="Preparando separaÃ§Ã£o de faixas...",
             )
 
             def _sep_cb(pct: float, msg: str) -> None:
@@ -1943,7 +1945,7 @@ def api_download(payload: DownloadRequest) -> dict:
 
             final_msg = "MP3 baixado e faixas separadas!"
             if sep_result.get("fallback_to_cpu"):
-                final_msg += " (concluído em modo CPU)"
+                final_msg += " (concluÃ­do em modo CPU)"
             job_manager.update(
                 job.id,
                 status="done",
@@ -1974,12 +1976,12 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
         append_roformer_log(f"BLOQUEADO /api/separate/existing: has_roformer=False | ai={ai}")
         raise HTTPException(
             status_code=400,
-            detail="O motor Estúdio (BS-RoFormer) ainda não foi instalado. Clique em 'Instalar BS-RoFormer (Estúdio)' na aba Versão.",
+            detail="O motor EstÃºdio (BS-RoFormer) ainda nÃ£o foi instalado. Clique em 'Instalar BS-RoFormer (EstÃºdio)' na aba VersÃ£o.",
         )
     if not is_roformer and not ai["installed"]:
         raise HTTPException(
             status_code=400,
-            detail="O motor de IA (Demucs) ainda não foi instalado. Clique em 'Instalar Motor de IA' na aba Versão.",
+            detail="O motor de IA (Demucs) ainda nÃ£o foi instalado. Clique em 'Instalar Motor de IA' na aba VersÃ£o.",
         )
     try:
         audio_path = safe_resolve(get_downloads_dir(), payload.filename)
@@ -1987,7 +1989,7 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if not audio_path.is_file():
-        raise HTTPException(status_code=404, detail="Arquivo MP3 não encontrado na biblioteca.")
+        raise HTTPException(status_code=404, detail="Arquivo MP3 nÃ£o encontrado na biblioteca.")
 
     job = job_manager.create_job("separate_existing")
 
@@ -1997,7 +1999,7 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
                 job.id,
                 status="separating",
                 progress=1.0,
-                message="Preparando separação de faixas...",
+                message="Preparando separaÃ§Ã£o de faixas...",
             )
 
             def _sep_cb(pct: float, msg: str) -> None:
@@ -2013,7 +2015,7 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
             )
             msg = "Faixas separadas com sucesso!"
             if sep_result.get("fallback_to_cpu"):
-                msg += " (concluído em modo CPU)"
+                msg += " (concluÃ­do em modo CPU)"
             job_manager.update(
                 job.id,
                 status="done",
@@ -2052,15 +2054,15 @@ async def api_separate_local(
         append_roformer_log(f"BLOQUEADO /api/separate/local: has_roformer=False | ai={ai}")
         raise HTTPException(
             status_code=400,
-            detail="O motor Estúdio (BS-RoFormer) ainda não foi instalado. Clique em 'Instalar BS-RoFormer (Estúdio)' na aba Versão.",
+            detail="O motor EstÃºdio (BS-RoFormer) ainda nÃ£o foi instalado. Clique em 'Instalar BS-RoFormer (EstÃºdio)' na aba VersÃ£o.",
         )
     if not is_roformer and not ai["installed"]:
         raise HTTPException(
             status_code=400,
-            detail="O motor de IA (Demucs) ainda não foi instalado. Clique em 'Instalar Motor de IA' na aba Versão.",
+            detail="O motor de IA (Demucs) ainda nÃ£o foi instalado. Clique em 'Instalar Motor de IA' na aba VersÃ£o.",
         )
     if stem_mode not in STEM_MODES:
-        raise HTTPException(status_code=400, detail="Modo de separação inválido.")
+        raise HTTPException(status_code=400, detail="Modo de separaÃ§Ã£o invÃ¡lido.")
     if stem_format not in {"mp3", "wav"}:
         stem_format = "mp3"
 
@@ -2069,7 +2071,7 @@ async def api_separate_local(
     if ext not in ALLOWED_AUDIO_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Formato não suportado ({ext}). Use MP3, WAV, M4A, FLAC ou OGG.",
+            detail=f"Formato nÃ£o suportado ({ext}). Use MP3, WAV, M4A, FLAC ou OGG.",
         )
 
     safe_stem = sanitize_filename(Path(orig_name).stem, max_length=85)
@@ -2092,7 +2094,7 @@ async def api_separate_local(
                 job.id,
                 status="separating",
                 progress=1.0,
-                message="Preparando separação do arquivo local...",
+                message="Preparando separaÃ§Ã£o do arquivo local...",
             )
 
             def _sep_cb(pct: float, msg: str) -> None:
@@ -2108,7 +2110,7 @@ async def api_separate_local(
             )
             msg = "Faixas separadas com sucesso!"
             if sep_result.get("fallback_to_cpu"):
-                msg += " (concluído em modo CPU)"
+                msg += " (concluÃ­do em modo CPU)"
             job_manager.update(
                 job.id,
                 status="done",
@@ -2136,7 +2138,7 @@ async def api_separate_local(
 def api_get_job(job_id: str) -> dict:
     job = job_manager.get(job_id)
     if not job:
-        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+        raise HTTPException(status_code=404, detail="Tarefa nÃ£o encontrada.")
     return job
 
 
@@ -2210,7 +2212,7 @@ def api_file_download(filename: str) -> FileResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
+        raise HTTPException(status_code=404, detail="Arquivo nÃ£o encontrado.")
     media_type = "video/mp4" if path.suffix.lower() == ".mp4" else "audio/mpeg"
     return FileResponse(path, media_type=media_type, filename=path.name)
 
@@ -2222,7 +2224,7 @@ def api_file_stem(folder: str, filename: str) -> FileResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Faixa não encontrada.")
+        raise HTTPException(status_code=404, detail="Faixa nÃ£o encontrada.")
     media_type = "audio/mpeg" if path.suffix.lower() == ".mp3" else "audio/wav"
     return FileResponse(path, media_type=media_type, filename=path.name)
 
@@ -2234,7 +2236,7 @@ def api_file_stem_peaks(folder: str, filename: str, bins: int = 180) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Faixa não encontrada.")
+        raise HTTPException(status_code=404, detail="Faixa nÃ£o encontrada.")
 
     cache_file = path.parent / f".peaks_{path.stem}.json"
     if cache_file.is_file():
@@ -2258,14 +2260,14 @@ def api_file_stem_peaks(folder: str, filename: str, bins: int = 180) -> dict:
 def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
     ffmpeg_path = get_ffmpeg_path()
     if not ffmpeg_path:
-        raise HTTPException(status_code=500, detail="FFmpeg não encontrado para exportar a mix.")
+        raise HTTPException(status_code=500, detail="FFmpeg nÃ£o encontrado para exportar a mix.")
 
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not folder_path.is_dir():
-        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
 
     active_tracks = [t for t in payload.tracks if not t.muted and t.volume > 0.001]
     if not active_tracks:
@@ -2284,11 +2286,20 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
             continue
         cmd.extend(["-i", str(track_path)])
         vol = max(0.0, min(2.0, float(tr.volume)))
-        filter_parts.append(f"[{len(input_labels)}:a]volume={vol:.4f}[a{len(input_labels)}]")
+        t_chain = [f"volume={vol:.4f}"]
+        if tr.eq and len(tr.eq) == 3:
+            eq_l, eq_m, eq_h = (max(-12.0, min(12.0, float(v))) for v in tr.eq)
+            if abs(eq_l) >= 0.1:
+                t_chain.append(f"bass=g={eq_l:.2f}:f=100:w=0.7")
+            if abs(eq_m) >= 0.1:
+                t_chain.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
+            if abs(eq_h) >= 0.1:
+                t_chain.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
+        filter_parts.append(f"[{len(input_labels)}:a]{','.join(t_chain)}[a{len(input_labels)}]")
         input_labels.append(f"[a{len(input_labels)}]")
 
     if not input_labels:
-        raise HTTPException(status_code=404, detail="Nenhuma faixa válida encontrada.")
+        raise HTTPException(status_code=404, detail="Nenhuma faixa vÃ¡lida encontrada.")
 
     mix_chain = f"{''.join(input_labels)}amix=inputs={len(input_labels)}:normalize=0:dropout_transition=0[mixed]"
     filter_parts.append(mix_chain)
@@ -2358,13 +2369,13 @@ def api_file_stem_zip(folder: str) -> FileResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not folder_path.is_dir():
-        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
 
     audio_files = [
         p for p in sorted(folder_path.iterdir()) if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
     ]
     if not audio_files:
-        raise HTTPException(status_code=404, detail="Nenhuma faixa de áudio encontrada nessa pasta.")
+        raise HTTPException(status_code=404, detail="Nenhuma faixa de Ã¡udio encontrada nessa pasta.")
 
     tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
     tmp_zip_path = Path(tmp_zip.name)
@@ -2518,23 +2529,79 @@ def api_community_tracks(q: str = "", kind: str = "") -> dict:
         raise HTTPException(status_code=502, detail=f"Erro ao conectar ao servidor compartilhado: {exc}") from exc
 
 
+def _validate_community_author(raw: str) -> str:
+    name = str(raw or "").strip()[:60]
+    if len(name) < 2 or name.lower() in {"anonimo", "anÃ´nimo", "unknown"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Defina seu apelido antes de compartilhar na Comunidade.",
+        )
+    return name
+
+
+@app.delete("/api/community/tracks/{track_id}")
+def api_community_delete(track_id: str) -> dict:
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    clean_id = urllib.parse.quote(track_id.strip(), safe="")
+    try:
+        get_req = urllib.request.Request(
+            f"{SUPABASE_URL}/rest/v1/shared_tracks?id=eq.{clean_id}&select=id,file_path",
+            headers=_supabase_headers(),
+        )
+        with urllib.request.urlopen(get_req, timeout=15) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+        if not rows:
+            raise HTTPException(status_code=404, detail="MÃºsica nÃ£o encontrada no servidor.")
+        file_path = str(rows[0].get("file_path") or "").strip()
+
+        if file_path:
+            encoded_path = urllib.parse.quote(file_path, safe="/")
+            del_obj_req = urllib.request.Request(
+                f"{SUPABASE_URL}/storage/v1/object/{_COMMUNITY_BUCKET}/{encoded_path}",
+                headers=_supabase_headers(),
+                method="DELETE",
+            )
+            try:
+                with urllib.request.urlopen(del_obj_req, timeout=20) as resp:
+                    resp.read()
+            except urllib.error.HTTPError as err:
+                if err.code != 404:
+                    pass
+
+        del_row_req = urllib.request.Request(
+            f"{SUPABASE_URL}/rest/v1/shared_tracks?id=eq.{clean_id}",
+            headers=_supabase_headers(),
+            method="DELETE",
+        )
+        with urllib.request.urlopen(del_row_req, timeout=15) as resp:
+            resp.read()
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Erro ao excluir mÃºsica compartilhada: {exc}") from exc
+
+
 @app.post("/api/community/share-download")
 def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict:
+    shared_by = _validate_community_author(payload.shared_by)
     try:
         file_path = safe_resolve(get_downloads_dir(), payload.filename)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Arquivo não encontrado na biblioteca.")
+        raise HTTPException(status_code=404, detail="Arquivo nÃ£o encontrado na biblioteca.")
     if file_path.suffix.lower() not in {".mp3", ".wav", ".m4a"}:
-        raise HTTPException(status_code=400, detail="Por enquanto, apenas áudios (MP3/WAV/M4A) podem ser compartilhados.")
+        raise HTTPException(status_code=400, detail="Por enquanto, apenas Ã¡udios (MP3/WAV/M4A) podem ser compartilhados.")
 
     size = file_path.stat().st_size
     if size <= 0 or size > _COMMUNITY_MAX_BYTES:
-        raise HTTPException(status_code=400, detail="O arquivo precisa ter até 50 MB para compartilhar no servidor gratuito.")
+        raise HTTPException(status_code=400, detail="O arquivo precisa ter atÃ© 50 MB para compartilhar no servidor gratuito.")
 
     title = (payload.title or file_path.stem).strip()[:180]
-    shared_by = (payload.shared_by or "Anônimo").strip()[:60] or "Anônimo"
     key_info = _estimate_key(file_path)
     bpm = _estimate_bpm(file_path)
 
@@ -2605,12 +2672,14 @@ def _normalize_daw_state_for_pack(daw_state: dict | None, filename_map: dict[str
 def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
+    shared_by = _validate_community_author(payload.shared_by)
+
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not folder_path.is_dir():
-        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
 
     audio_files = [
         p for p in sorted(folder_path.iterdir())
@@ -2708,7 +2777,6 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
                 bpm_val = None
 
         title = (payload.title or meta.get("source_name") or payload.folder).strip()[:180]
-        shared_by = (payload.shared_by or "Anônimo").strip()[:60] or "Anônimo"
         remote_name = f"stems/{uuid.uuid4().hex[:10]}_{_storage_safe_slug(title, 50)}.zip"
         public_url = _supabase_upload_file(remote_name, tmp_zip_path.read_bytes(), "application/zip")
         row = _supabase_insert_track({
@@ -2727,7 +2795,7 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Falha ao compartilhar sessão DAW: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Falha ao compartilhar sessÃ£o DAW: {exc}") from exc
     finally:
         _remove_file_quiet(tmp_zip_path)
         shutil.rmtree(pack_dir, ignore_errors=True)
@@ -2746,12 +2814,12 @@ def api_community_import(track_id: str) -> dict:
         with urllib.request.urlopen(req, timeout=15) as resp:
             rows = json.loads(resp.read().decode("utf-8"))
         if not rows:
-            raise HTTPException(status_code=404, detail="Música não encontrada no servidor.")
+            raise HTTPException(status_code=404, detail="MÃºsica nÃ£o encontrada no servidor.")
         track = rows[0]
         public_url = str(track.get("public_url") or "")
         expected_prefix = f"{SUPABASE_URL}/storage/v1/object/public/{_COMMUNITY_BUCKET}/"
         if not public_url.startswith(expected_prefix):
-            raise HTTPException(status_code=400, detail="URL de arquivo inválida.")
+            raise HTTPException(status_code=400, detail="URL de arquivo invÃ¡lida.")
 
         dl_req = urllib.request.Request(public_url, headers={"User-Agent": "Musique-App/3.1"})
         with urllib.request.urlopen(dl_req, timeout=120) as dl_resp:
@@ -2838,7 +2906,7 @@ def api_community_import(track_id: str) -> dict:
 def api_open_folder(payload: OpenFolderRequest) -> dict:
     if payload.target == "ai":
         ai_d = get_ai_dir()
-        base = ai_d if ai_d is not None else Path(sys.executable).parent
+        base = ai_d if ai_d is not None else Path(get_python_executable()).parent
     else:
         base = get_downloads_dir() if payload.target == "downloads" else STEMS_DIR
     if payload.folder:
@@ -2850,12 +2918,12 @@ def api_open_folder(payload: OpenFolderRequest) -> dict:
         target_path = base.resolve()
 
     if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Pasta não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta nÃ£o encontrada.")
 
     try:
         os.startfile(str(target_path))  # type: ignore[attr-defined]
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Não foi possível abrir a pasta: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"NÃ£o foi possÃ­vel abrir a pasta: {exc}") from exc
     return {"ok": True}
 
 
@@ -2866,7 +2934,7 @@ def api_delete_download(filename: str) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
+        raise HTTPException(status_code=404, detail="Arquivo nÃ£o encontrado.")
     path.unlink()
     _invalidate_library_cache()
     return {"ok": True}
@@ -2879,7 +2947,7 @@ def api_delete_stems(folder: str) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not folder_path.is_dir():
-        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
     shutil.rmtree(folder_path)
     _invalidate_library_cache()
     return {"ok": True}
