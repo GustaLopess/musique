@@ -31,6 +31,13 @@
         </button>
         <span id="gpu-badge" class="badge badge-neutral">GPU...</span>
         <span id="ffmpeg-badge" class="badge badge-neutral">FFmpeg</span>
+        <div class="ambient-control" title="Música ambiente de fundo (suave, pausa ao tocar no mixer)">
+          <button type="button" id="btn-ambient-toggle" class="btn btn-secondary btn-sm ambient-btn" aria-pressed="false">
+            <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="ambient-label">Ambiente</span>
+          </button>
+          <input type="range" id="ambient-vol" min="0" max="0.4" step="0.01" value="0.18" title="Volume da música ambiente" />
+        </div>
         <div class="toolbar-group">
           <div class="zoom-controls" title="Zoom da interface (Ctrl +/- / Ctrl 0)">
             <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" title="Diminuir zoom">&minus;</button>
@@ -38,11 +45,11 @@
             <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" title="Aumentar zoom">+</button>
           </div>
           <div class="accent-dots" title="Cor de destaque">
-            <button type="button" class="accent-dot" data-accent="#6c63ff" style="background:#6c63ff" aria-label="Roxo"></button>
-            <button type="button" class="accent-dot" data-accent="#22d3ee" style="background:#22d3ee" aria-label="Ciano"></button>
-            <button type="button" class="accent-dot" data-accent="#ec4899" style="background:#ec4899" aria-label="Rosa"></button>
-            <button type="button" class="accent-dot" data-accent="#22c55e" style="background:#22c55e" aria-label="Verde"></button>
-            <button type="button" class="accent-dot" data-accent="#f97316" style="background:#f97316" aria-label="Laranja"></button>
+            <button type="button" class="accent-dot" data-accent="#e89c4f" style="background:#e89c4f" aria-label="Âmbar"></button>
+            <button type="button" class="accent-dot" data-accent="#6c63ff" style="background:#6c63ff" aria-label="Violeta"></button>
+            <button type="button" class="accent-dot" data-accent="#22a89a" style="background:#22a89a" aria-label="Verde-água"></button>
+            <button type="button" class="accent-dot" data-accent="#d96b78" style="background:#d96b78" aria-label="Coral"></button>
+            <button type="button" class="accent-dot" data-accent="#6f9c6b" style="background:#6f9c6b" aria-label="Sálvia"></button>
           </div>
           <button type="button" id="btn-theme-toggle" class="btn btn-secondary btn-sm" title="Alternar tema claro/escuro">
             Claro
@@ -357,7 +364,7 @@
           <div class="version-hero">
             <div>
               <span class="eyebrow">SOBRE O APLICATIVO</span>
-              <h2>Musique <span id="ver-app" class="mode-badge">v2.7.0</span></h2>
+              <h2>Musique <span id="ver-app" class="mode-badge">v2.8.0</span></h2>
               <p class="muted">YouTube &amp; Instagram em MP3/MP4 + separação de faixas por IA</p>
             </div>
             <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -473,8 +480,17 @@
             <h3>Novidades</h3>
             <div class="changelog-item">
               <div class="changelog-head">
-                <span class="mode-badge">v2.7.0</span>
+                <span class="mode-badge">v2.8.0</span>
                 <span class="muted">Atual</span>
+              </div>
+              <ul>
+                <li><strong>Novo visual estúdio quente:</strong> paleta inspirada em equipamentos analógicos (carvão quente + âmbar e modo claro papel creme), com micro-animações suaves e barra de progresso animada.</li>
+                <li><strong>Música ambiente de fundo:</strong> acordes lo-fi quentes gerados ao vivo (sem pesar nada), com botão de mutar, controle de volume agradável e pausa automática ao tocar faixas no Mini-REAPER.</li>
+              </ul>
+            </div>
+            <div class="changelog-item">
+              <div class="changelog-head">
+                <span class="mode-badge">v2.7.0</span>
               </div>
               <ul>
                 <li><strong>Detector de Tom &amp; BPM direto na biblioteca:</strong> novo botão <strong>Tom &amp; BPM</strong> em qualquer MP3/MP4 baixado (sem precisar separar faixas!).</li>

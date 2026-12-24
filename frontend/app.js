@@ -301,11 +301,154 @@ function applyAccent(color) {
 function initAppearance() {
   try {
     applyTheme(localStorage.getItem("musique_theme") || "dark");
-    applyAccent(localStorage.getItem("musique_accent") || "#6c63ff");
+    applyAccent(localStorage.getItem("musique_accent") || "#e89c4f");
   } catch {
     applyTheme("dark");
-    applyAccent("#6c63ff");
+    applyAccent("#e89c4f");
   }
+}
+
+/* Warm synthesized ambient studio pad (zero external downloads, copyright-free) */
+const ambient = {
+  ctx: null,
+  masterGain: null,
+  filter: null,
+  playing: false,
+  timer: null,
+  chordIdx: 0,
+  volume: 0.18,
+  // Warm lo-fi maj7/min7 chord progression: Fmaj7 -> Em7 -> Dm7 -> Cmaj7
+  chords: [
+    [174.61, 220.0, 261.63, 329.63],
+    [164.81, 196.0, 246.94, 293.66],
+    [146.83, 174.61, 220.0, 261.63],
+    [130.81, 164.81, 196.0, 246.94],
+  ],
+};
+
+function ensureAmbientGraph() {
+  if (!ambient.ctx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return false;
+    ambient.ctx = new Ctx();
+    ambient.filter = ambient.ctx.createBiquadFilter();
+    ambient.filter.type = "lowpass";
+    ambient.filter.frequency.value = 620;
+    ambient.filter.Q.value = 0.7;
+    ambient.masterGain = ambient.ctx.createGain();
+    ambient.masterGain.gain.value = 0.0001;
+    ambient.filter.connect(ambient.masterGain);
+    ambient.masterGain.connect(ambient.ctx.destination);
+  }
+  if (ambient.ctx.state === "suspended") {
+    ambient.ctx.resume().catch(() => {});
+  }
+  return true;
+}
+
+function playAmbientChord() {
+  if (!ambient.playing || !ambient.ctx || !ambient.filter) return;
+  const now = ambient.ctx.currentTime;
+  const freqs = ambient.chords[ambient.chordIdx % ambient.chords.length];
+  ambient.chordIdx += 1;
+  const dur = 7.2;
+
+  for (const f of freqs) {
+    const osc = ambient.ctx.createOscillator();
+    const g = ambient.ctx.createGain();
+    osc.type = f < 200 ? "sine" : "triangle";
+    osc.frequency.setValueAtTime(f, now);
+    osc.detune.setValueAtTime((Math.random() - 0.5) * 6, now);
+
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 1.8);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(g);
+    g.connect(ambient.filter);
+    osc.start(now);
+    osc.stop(now + dur + 0.1);
+  }
+}
+
+function syncAmbientUI() {
+  const btn = $("btn-ambient-toggle");
+  const lbl = $("ambient-label");
+  if (btn) {
+    btn.classList.toggle("playing", ambient.playing);
+    btn.setAttribute("aria-pressed", String(ambient.playing));
+  }
+  if (lbl) lbl.textContent = ambient.playing ? "Tocando" : "Ambiente";
+}
+
+function startAmbient() {
+  if (!ensureAmbientGraph()) return;
+  ambient.playing = true;
+  const now = ambient.ctx.currentTime;
+  ambient.masterGain.gain.cancelScheduledValues(now);
+  ambient.masterGain.gain.setTargetAtTime(Math.max(0.0001, ambient.volume), now, 0.4);
+  playAmbientChord();
+  clearInterval(ambient.timer);
+  ambient.timer = setInterval(playAmbientChord, 6400);
+  syncAmbientUI();
+  try {
+    localStorage.setItem("musique_ambient_on", "1");
+  } catch {
+    // ignore
+  }
+}
+
+function stopAmbient(persist = true) {
+  ambient.playing = false;
+  clearInterval(ambient.timer);
+  ambient.timer = null;
+  if (ambient.ctx && ambient.masterGain) {
+    const now = ambient.ctx.currentTime;
+    ambient.masterGain.gain.cancelScheduledValues(now);
+    ambient.masterGain.gain.setTargetAtTime(0.0001, now, 0.25);
+  }
+  syncAmbientUI();
+  if (persist) {
+    try {
+      localStorage.setItem("musique_ambient_on", "0");
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function toggleAmbient() {
+  if (ambient.playing) stopAmbient(true);
+  else startAmbient();
+}
+
+function initAmbient() {
+  try {
+    const savedVol = Number(localStorage.getItem("musique_ambient_vol"));
+    if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 0.4) {
+      ambient.volume = savedVol;
+    }
+  } catch {
+    // ignore
+  }
+  const slider = $("ambient-vol");
+  if (slider) {
+    slider.value = String(ambient.volume);
+    slider.addEventListener("input", (e) => {
+      ambient.volume = Number(e.target.value);
+      if (ambient.ctx && ambient.masterGain && ambient.playing) {
+        ambient.masterGain.gain.setTargetAtTime(Math.max(0.0001, ambient.volume), ambient.ctx.currentTime, 0.12);
+      }
+      try {
+        localStorage.setItem("musique_ambient_vol", String(ambient.volume));
+      } catch {
+        // ignore
+      }
+    });
+  }
+  const btn = $("btn-ambient-toggle");
+  if (btn) btn.addEventListener("click", toggleAmbient);
+  syncAmbientUI();
 }
 
 function maybeNotify(title, body) {
@@ -1919,6 +2062,8 @@ function toggleMixerPlay() {
     return;
   }
   const target = state.mixer.tracks[0].audio.currentTime || 0;
+  // Gently pause ambient music when listening to the mixer so they don't clash
+  if (ambient.playing) stopAmbient(false);
   ensureAudioContext();
   state.mixer.playing = true;
   $("btn-play-pause").innerHTML = "&#10074;&#10074;";
@@ -2300,6 +2445,7 @@ async function loadMobileInfo() {
 document.addEventListener("DOMContentLoaded", () => {
   initPwa();
   initAppearance();
+  initAmbient();
   initZoom();
   initTabs();
   bindEvents();
