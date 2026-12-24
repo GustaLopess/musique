@@ -16,6 +16,7 @@ _GUI_EXES = frozenset(
         "wscript.exe",
         "musique-setup-update.exe",
         "musique-setup.exe",
+        "musique.exe",
     }
 )
 

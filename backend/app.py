@@ -52,7 +52,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.0.1")
+app = FastAPI(title="Musique", version="4.1.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -136,6 +136,9 @@ class MixerTrackSetting(BaseModel):
     filename: str
     volume: float = 1.0
     muted: bool = False
+    pan: float = 0.0
+    solo: bool = False
+    label: str = ""
     eq: list[float] | None = None
 
 
@@ -147,6 +150,18 @@ class MixerExportRequest(BaseModel):
     pitch_semitones: int = 0
     eq_gains: list[float] | None = None
     eq_enabled: bool = True
+
+
+class MixerReaperExportRequest(BaseModel):
+    folder: str
+    tracks: list[MixerTrackSetting]
+    master_volume: float = 1.0
+    bpm: float = 120.0
+    speed: float = 1.0
+    pitch_semitones: int = 0
+    eq_gains: list[float] | None = None
+    eq_enabled: bool = True
+    bake_fx: bool = False
 
 
 class CommunityShareDownloadRequest(BaseModel):
@@ -1210,6 +1225,7 @@ _UPDATE_ALLOWED_TOP = frozenset(
         "backend",
         "frontend",
         "installer",
+        "app_icon.ico",
         "musique.exe",
         "run.py",
         "iniciar.bat",
@@ -1222,22 +1238,22 @@ _UPDATE_ALLOWED_TOP = frozenset(
 
 
 def _spawn_app_restart() -> None:
-    """Launch a detached helper script that waits for port 8765 to free and restarts Musique.exe visibly."""
+    """Launch a windowless helper script that waits for port 8765, swaps Musique.exe.new, and restarts Musique.exe."""
     py_exe = Path(get_python_executable())
+    pyw_candidate = py_exe.with_name("pythonw.exe")
+    has_pyw = pyw_candidate.is_file()
+    helper_exe = pyw_candidate if has_pyw else py_exe
     musique_exe = BASE_DIR / "Musique.exe"
     run_py = BASE_DIR / "run.py"
-    launch_cmd = [str(musique_exe)] if musique_exe.is_file() else [
-        str(py_exe.with_name("pythonw.exe") if py_exe.with_name("pythonw.exe").is_file() else py_exe),
-        str(run_py),
-    ]
+    launch_cmd = [str(musique_exe)] if musique_exe.is_file() else [str(helper_exe), str(run_py)]
     helper_path = TEMP_DIR / "_musique_restart.py"
     helper_src = (
-        "import socket, subprocess, sys, time\n"
+        "import os, shutil, socket, subprocess, sys, time\n"
         "from pathlib import Path\n"
         f"LAUNCH_CMD = {launch_cmd!r}\n"
-        f"BASE_DIR = {str(BASE_DIR)!r}\n"
+        f"BASE_DIR = Path({str(BASE_DIR)!r})\n"
         "time.sleep(0.9)\n"
-        "deadline = time.time() + 5.0\n"
+        "deadline = time.time() + 6.0\n"
         "while time.time() < deadline:\n"
         "    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n"
         "        s.settimeout(0.25)\n"
@@ -1246,24 +1262,45 @@ def _spawn_app_restart() -> None:
         "            time.sleep(0.2)\n"
         "        except OSError:\n"
         "            break\n"
+        "new_exe = BASE_DIR / 'Musique.exe.new'\n"
+        "cur_exe = BASE_DIR / 'Musique.exe'\n"
+        "if new_exe.is_file():\n"
+        "    for _ in range(20):\n"
+        "        try:\n"
+        "            os.replace(str(new_exe), str(cur_exe))\n"
+        "            break\n"
+        "        except OSError:\n"
+        "            time.sleep(0.2)\n"
+        "inst_ico = BASE_DIR / 'installer' / 'app_icon.ico'\n"
+        "root_ico = BASE_DIR / 'app_icon.ico'\n"
+        "if inst_ico.is_file() and not root_ico.is_file():\n"
+        "    try:\n"
+        "        shutil.copy2(str(inst_ico), str(root_ico))\n"
+        "    except Exception:\n"
+        "        pass\n"
         "flags = 0\n"
         "if sys.platform == 'win32':\n"
-        "    flags = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)\n"
-        "subprocess.Popen(LAUNCH_CMD, cwd=BASE_DIR, close_fds=True, creationflags=flags)\n"
+        "    flags = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)\n"
+        "subprocess.Popen(LAUNCH_CMD, cwd=str(BASE_DIR), close_fds=True, creationflags=flags)\n"
         "try:\n"
         "    Path(__file__).unlink(missing_ok=True)\n"
         "except Exception:\n"
         "    pass\n"
     )
     helper_path.write_text(helper_src, encoding="utf-8")
-    flags = 0
+    kwargs: dict = {"cwd": str(BASE_DIR), "close_fds": True}
     if sys.platform == "win32":
-        flags = (
-            getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-            | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-        )
-    subprocess.Popen([str(py_exe), str(helper_path)], cwd=str(BASE_DIR), close_fds=True, creationflags=flags)
+        cng = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        if has_pyw:
+            # pythonw.exe is GUI subsystem -> zero console window, never combine DETACHED_PROCESS + CREATE_NO_WINDOW
+            kwargs["creationflags"] = cng
+        else:
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | cng
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
+            si.wShowWindow = 0
+            kwargs["startupinfo"] = si
+    subprocess.Popen([str(helper_exe), str(helper_path)], **kwargs)
 
 
 @app.post("/api/updates/install")
@@ -1330,11 +1367,27 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                         if not str(target).startswith(str(BASE_DIR.resolve())):
                             continue
                         target.parent.mkdir(parents=True, exist_ok=True)
-                        with zf.open(member) as src_f, target.open("wb") as dst_f:
-                            shutil.copyfileobj(src_f, dst_f)
+                        try:
+                            with zf.open(member) as src_f, target.open("wb") as dst_f:
+                                shutil.copyfileobj(src_f, dst_f)
+                        except PermissionError:
+                            if target.name.lower() == "musique.exe":
+                                staged = BASE_DIR / "Musique.exe.new"
+                                with zf.open(member) as src_f, staged.open("wb") as dst_f:
+                                    shutil.copyfileobj(src_f, dst_f)
+                            else:
+                                raise
                         if idx % 5 == 0 or idx == total_m:
                             pct = 68.0 + (idx / total_m) * 28.0
                             job_manager.update(job.id, status="downloading", progress=round(pct, 1), message="Aplicando arquivos atualizados...")
+
+                inst_ico = BASE_DIR / "installer" / "app_icon.ico"
+                root_ico = BASE_DIR / "app_icon.ico"
+                if inst_ico.is_file():
+                    try:
+                        shutil.copy2(str(inst_ico), str(root_ico))
+                    except Exception:
+                        pass
 
                 dest.unlink(missing_ok=True)
                 job_manager.update(
@@ -2359,6 +2412,274 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse:
         media_type=media_type,
         filename=download_name,
         background=BackgroundTask(_remove_file_quiet, tmp_out_path),
+    )
+
+
+def _probe_audio_duration(audio_path: Path, ffmpeg_path: str | None) -> float:
+    """Return audio duration in seconds via ffprobe or ffmpeg stderr, defaulting to 180.0."""
+    import re
+
+    ffprobe_cmd = None
+    if ffmpeg_path:
+        cand = Path(ffmpeg_path).with_name("ffprobe.exe" if sys.platform == "win32" else "ffprobe")
+        if cand.is_file():
+            ffprobe_cmd = str(cand)
+    if not ffprobe_cmd:
+        ffprobe_cmd = shutil.which("ffprobe")
+
+    if ffprobe_cmd:
+        try:
+            res = subprocess.run(
+                [ffprobe_cmd, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(audio_path)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            val = float((res.stdout or "").strip())
+            if val > 0.1:
+                return val
+        except Exception:
+            pass
+
+    if ffmpeg_path:
+        try:
+            res = subprocess.run(
+                [ffmpeg_path, "-i", str(audio_path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+                check=False,
+            )
+            m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", res.stderr or "")
+            if m:
+                val = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+                if val > 0.1:
+                    return val
+        except Exception:
+            pass
+    return 180.0
+
+
+def _rpp_escape(text: str) -> str:
+    return str(text or "").replace("\\", "/").replace('"', "'").replace("\r", " ").replace("\n", " ").strip()
+
+
+def _build_reaper_rpp(
+    tracks_info: list[dict],
+    bpm: float,
+    speed: float,
+    pitch_semitones: int,
+    master_volume: float,
+    baked: bool,
+) -> str:
+    """Generate a valid REAPER 7 .RPP project file referencing Audio/<filename> stems."""
+    # BGR integer palette for visual separation in REAPER
+    peakcols = [
+        23309026, 20013775, 29795410, 22962815, 28617315, 25008568,
+        19773045, 26711955, 24024215, 21261145, 27503178, 22108090,
+    ]
+    eff_bpm = max(20.0, min(320.0, float(bpm or 120.0) * float(speed or 1.0)))
+    m_vol = max(0.0, min(2.0, float(master_volume if master_volume is not None else 1.0)))
+    item_rate = 1.0 if baked else max(0.25, min(4.0, float(speed or 1.0)))
+    item_pitch = 0.0 if baked else float(max(-12, min(12, int(pitch_semitones or 0))))
+
+    lines = [
+        '<REAPER_PROJECT 0.1 "7.0/win64" 1700000000',
+        "  RIPPLE 0",
+        "  GROUPOVERRIDE 0 0 0",
+        "  AUTOXFADE 1",
+        "  SAMPLERATE 44100 0 0",
+        f"  TEMPO {eff_bpm:.2f} 4 4",
+        "  PLAYRATE 1 0 0.25 4",
+        '  RECORD_PATH "Audio" ""',
+        f"  MASTER_VOLUME {m_vol:.6f} 0 -1 -1 1",
+        "  MASTER_NCH 2 2",
+    ]
+    for idx, tr in enumerate(tracks_info):
+        tr_guid = str(uuid.uuid4()).upper()
+        item_guid = str(uuid.uuid4()).upper()
+        col = peakcols[idx % len(peakcols)]
+        name = _rpp_escape(tr.get("name") or f"Track {idx + 1}")
+        rel_file = _rpp_escape(tr["file"])
+        vol = max(0.0, min(2.0, float(tr.get("volume", 1.0))))
+        pan = max(-1.0, min(1.0, float(tr.get("pan", 0.0))))
+        muted = 1 if tr.get("muted") else 0
+        solo = 1 if tr.get("solo") else 0
+        raw_dur = max(0.5, float(tr.get("duration", 180.0)))
+        length = raw_dur if baked else (raw_dur / item_rate)
+        src_type = "MP3" if rel_file.lower().endswith(".mp3") else "WAVE"
+        lines.extend(
+            [
+                f"  <TRACK {{{tr_guid}}}",
+                f'    NAME "{name}"',
+                f"    PEAKCOL {col}",
+                f"    VOLPAN {vol:.6f} {pan:.6f} -1 -1 1",
+                f"    MUTESOLO {muted} {solo} 0",
+                "    IPHASE 0",
+                "    NCHAN 2",
+                "    FX 1",
+                f"    TRACKID {{{tr_guid}}}",
+                "    <ITEM",
+                "      POSITION 0",
+                "      SNAPOFFS 0",
+                f"      LENGTH {length:.6f}",
+                "      LOOP 0",
+                "      ALLTAKES 0",
+                "      FADEIN 1 0.005 0 1 0 0 0",
+                "      FADEOUT 1 0.005 0 1 0 0 0",
+                "      MUTE 0 0",
+                f"      IGUID {{{item_guid}}}",
+                f'      NAME "{name}"',
+                "      VOLPAN 1 0 1 -1",
+                "      SOFFS 0",
+                f"      PLAYRATE {item_rate:.6f} 1 {item_pitch:.4f} -1 0 0.0025",
+                "      CHANMODE 0",
+                f"      <SOURCE {src_type}",
+                f'        FILE "Audio/{rel_file}"',
+                "      >",
+                "    >",
+                "  >",
+            ]
+        )
+    lines.append(">")
+    return "\n".join(lines) + "\n"
+
+
+def _cleanup_paths(paths: list[Path]) -> None:
+    for p in paths:
+        _remove_file_quiet(p)
+
+
+@app.post("/api/mixer/export-reaper")
+def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+
+    ffmpeg_path = get_ffmpeg_path()
+    speed = max(0.5, min(2.0, float(payload.speed or 1.0)))
+    pitch = max(-12, min(12, int(payload.pitch_semitones or 0)))
+    eq_gains = [max(-12.0, min(12.0, float(g))) for g in (payload.eq_gains or [])] if payload.eq_gains else []
+    has_master_eq = bool(payload.eq_enabled and len(eq_gains) == 5 and any(abs(g) >= 0.1 for g in eq_gains))
+    has_track_eq = any(
+        tr.eq and len(tr.eq) == 3 and any(abs(float(v)) >= 0.1 for v in tr.eq)
+        for tr in payload.tracks
+    )
+    do_bake = bool(payload.bake_fx and ffmpeg_path and (abs(speed - 1.0) > 0.005 or pitch != 0 or has_master_eq or has_track_eq))
+
+    temp_files: list[Path] = []
+    audio_entries: list[tuple[str, Path]] = []
+    tracks_info: list[dict] = []
+
+    for tr in payload.tracks:
+        try:
+            track_path = safe_resolve(folder_path, tr.filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not track_path.is_file():
+            continue
+
+        arc_name = sanitize_filename(track_path.stem, max_length=72) + (".wav" if do_bake else track_path.suffix.lower())
+        use_path = track_path
+
+        if do_bake and ffmpeg_path:
+            filters: list[str] = []
+            if tr.eq and len(tr.eq) == 3:
+                eq_l, eq_m, eq_h = (max(-12.0, min(12.0, float(v))) for v in tr.eq)
+                if abs(eq_l) >= 0.1:
+                    filters.append(f"bass=g={eq_l:.2f}:f=100:w=0.7")
+                if abs(eq_m) >= 0.1:
+                    filters.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
+                if abs(eq_h) >= 0.1:
+                    filters.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
+            if pitch != 0:
+                pitch_ratio = 2.0 ** (pitch / 12.0)
+                filters.append(f"asetrate=44100*{pitch_ratio:.6f}")
+                filters.append("aresample=44100")
+                filters.extend(_build_atempo_chain(speed / pitch_ratio))
+            elif abs(speed - 1.0) > 0.005:
+                filters.extend(_build_atempo_chain(speed))
+            if has_master_eq:
+                if abs(eq_gains[0]) >= 0.1:
+                    filters.append(f"bass=g={eq_gains[0]:.2f}:f=60:w=0.7")
+                if abs(eq_gains[1]) >= 0.1:
+                    filters.append(f"equalizer=f=250:t=q:w=1.1:g={eq_gains[1]:.2f}")
+                if abs(eq_gains[2]) >= 0.1:
+                    filters.append(f"equalizer=f=1000:t=q:w=1.1:g={eq_gains[2]:.2f}")
+                if abs(eq_gains[3]) >= 0.1:
+                    filters.append(f"equalizer=f=4000:t=q:w=1.2:g={eq_gains[3]:.2f}")
+                if abs(eq_gains[4]) >= 0.1:
+                    filters.append(f"treble=g={eq_gains[4]:.2f}:f=12000:w=0.7")
+
+            tmp_wav = tempfile.NamedTemporaryFile(delete=False, suffix=".wav", dir=str(TEMP_DIR))
+            tmp_wav_path = Path(tmp_wav.name)
+            tmp_wav.close()
+            temp_files.append(tmp_wav_path)
+            cmd = [ffmpeg_path, "-y", "-i", str(track_path)]
+            if filters:
+                cmd.extend(["-af", ",".join(filters)])
+            cmd.extend(["-codec:a", "pcm_s16le", str(tmp_wav_path)])
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+            if proc.returncode == 0 and tmp_wav_path.is_file():
+                use_path = tmp_wav_path
+            else:
+                _cleanup_paths(temp_files)
+                raise HTTPException(status_code=500, detail=f"Erro ao renderizar faixa para o REAPER: {proc.stderr[-250:]}")
+
+        dur = _probe_audio_duration(use_path, ffmpeg_path)
+        audio_entries.append((f"Audio/{arc_name}", use_path))
+        tracks_info.append(
+            {
+                "name": tr.label or track_path.stem,
+                "file": arc_name,
+                "volume": tr.volume,
+                "pan": tr.pan,
+                "muted": tr.muted,
+                "solo": tr.solo,
+                "duration": dur,
+            }
+        )
+
+    if not tracks_info:
+        _cleanup_paths(temp_files)
+        raise HTTPException(status_code=404, detail="Nenhuma faixa válida encontrada para exportar.")
+
+    safe_name = sanitize_filename(payload.folder, max_length=72)
+    rpp_text = _build_reaper_rpp(
+        tracks_info=tracks_info,
+        bpm=float(payload.bpm or 120.0),
+        speed=speed,
+        pitch_semitones=pitch,
+        master_volume=float(payload.master_volume if payload.master_volume is not None else 1.0),
+        baked=do_bake,
+    )
+
+    tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
+    tmp_zip_path = Path(tmp_zip.name)
+    tmp_zip.close()
+    temp_files.append(tmp_zip_path)
+
+    try:
+        with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            zf.writestr(f"{safe_name}.rpp", rpp_text.encode("utf-8"))
+            for arc, src_path in audio_entries:
+                compress = zipfile.ZIP_STORED if arc.lower().endswith(".mp3") else zipfile.ZIP_DEFLATED
+                zf.write(src_path, arcname=arc, compress_type=compress)
+    except Exception as exc:
+        _cleanup_paths(temp_files)
+        raise HTTPException(status_code=500, detail=f"Erro ao gerar ZIP do REAPER: {exc}") from exc
+
+    return FileResponse(
+        tmp_zip_path,
+        media_type="application/zip",
+        filename=f"{safe_name}_REAPER.zip",
+        background=BackgroundTask(_cleanup_paths, temp_files),
     )
 
 

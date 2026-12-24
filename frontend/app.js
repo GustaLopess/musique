@@ -684,7 +684,14 @@ async function checkForUpdates(silent = false) {
       }
       if (data.latest_version && data.latest_version !== lastAlertedUpdateVersion) {
         lastAlertedUpdateVersion = data.latest_version;
-        showUpdateAlertModal(data.latest_version, data.notes || "");
+        const splash = $("app-splash");
+        const splashVisible = splash && !splash.classList.contains("is-hidden") && !splash.classList.contains("hidden");
+        const openModal = () => showUpdateAlertModal(data.latest_version, data.notes || "");
+        if (splashVisible) {
+          setTimeout(openModal, 900);
+        } else {
+          openModal();
+        }
         showToastCard({
           title: `Atualização disponível: v${data.latest_version}`,
           message: "Clique em 'Atualizar Agora' para instalar automaticamente.",
@@ -709,9 +716,9 @@ async function checkForUpdates(silent = false) {
   }
 }
 
-async function installCloudUpdate() {
+async function installCloudUpdate(skipConfirm = false) {
   if (!pendingUpdateUrl) return;
-  if (!confirm("Atualizar o Musique agora? O app será atualizado internamente e reiniciado na hora.")) return;
+  if (!skipConfirm && !confirm("Atualizar o Musique agora? O app será atualizado internamente e reiniciado na hora.")) return;
   const updModal = $("update-alert-modal");
   if (updModal) updModal.classList.add("hidden");
   setBusy(true);
@@ -1011,6 +1018,20 @@ async function shutdownApp() {
     '<div style="display:grid;place-items:center;min-height:100vh;color:#eef1f7;font-family:sans-serif;text-align:center;padding:24px;"><div><h2>Musique encerrado</h2><p style="color:#93a0b8;margin-top:8px;">Você já pode fechar esta janela.</p></div></div>';
 }
 
+function syncDawFloatingBar() {
+  const bar = $("daw-floating-bar");
+  const show = currentTab === "daw" && Boolean(state.mixer.folder);
+  if (bar) bar.classList.toggle("hidden", !show);
+  document.body.classList.toggle("has-daw-floating-bar", show);
+  if (show) {
+    const spBar = $("spotify-player");
+    const spAudio = $("sp-audio");
+    if (spAudio && !spAudio.paused) spAudio.pause();
+    if (spBar) spBar.classList.add("hidden");
+    document.body.classList.remove("has-spotify-player");
+  }
+}
+
 /* Tabs */
 function switchTab(target) {
   currentTab = target || "home";
@@ -1022,6 +1043,7 @@ function switchTab(target) {
   document.querySelectorAll(".tab-content").forEach((pane) => {
     pane.classList.toggle("active", pane.id === `tab-${currentTab}`);
   });
+  syncDawFloatingBar();
   const bar = $("floating-job-bar");
   if (bar) {
     bar.classList.toggle("hidden", !state.activeJobId || currentTab === "home");
@@ -1040,6 +1062,7 @@ function switchTab(target) {
       }
       drawEqCurve();
       syncAllRangeFills($("mixer-panel") || document);
+      if ($("daw-floating-bar")) syncAllRangeFills($("daw-floating-bar"));
     });
   }
 }
@@ -1729,7 +1752,7 @@ function stopMixerAudio() {
   for (const t of state.mixer.tracks) {
     t.audio.pause();
   }
-  $("btn-play-pause").innerHTML = "&#9654;";
+  if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PLAY;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.add("hidden");
   if ($("master-vu-l")) $("master-vu-l").style.width = "0%";
   if ($("master-vu-r")) $("master-vu-r").style.width = "0%";
@@ -2771,6 +2794,7 @@ function closeMixer() {
   $("mixer-panel").classList.add("hidden");
   if ($("daw-empty-state")) $("daw-empty-state").classList.remove("hidden");
   if ($("daw-project-select")) $("daw-project-select").value = "";
+  syncDawFloatingBar();
 }
 
 function applyMixerVolumes() {
@@ -2911,17 +2935,22 @@ function updateMixerTimeline() {
   }
 }
 
-async function exportMixerMix() {
+async function exportMixerMix(format = "mp3", triggerBtn = null) {
   if (!state.mixer.folder || !state.mixer.tracks.length) return;
-  const btn = $("btn-mixer-export");
-  const prev = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "Exportando...";
+  const ext = format === "wav" ? "wav" : "mp3";
+  const btn = triggerBtn || $(ext === "wav" ? "btn-exp-wav" : "btn-exp-mp3");
+  const prev = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Exportando...";
+  }
 
   const anySolo = state.mixer.tracks.some((t) => t.solo);
   const tracks = state.mixer.tracks.map((t) => ({
     filename: t.filename,
     volume: t.volume,
+    pan: t.pan ?? 0,
+    solo: Boolean(t.solo),
     muted: anySolo ? !(t.solo && !t.muted) : t.muted,
     eq: [...(t.eqGains || [0, 0, 0])],
   }));
@@ -2933,7 +2962,7 @@ async function exportMixerMix() {
       body: JSON.stringify({
         folder: state.mixer.folder,
         tracks,
-        output_format: $("export-format").value || "mp3",
+        output_format: ext,
         speed: state.mixer.speed,
         pitch_semitones: state.mixer.pitch,
         eq_gains: state.mixer.eqGains,
@@ -2947,19 +2976,87 @@ async function exportMixerMix() {
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const ext = $("export-format").value || "mp3";
     a.href = url;
     a.download = `${state.mixer.folder}_mix.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    showToast("Mix exportada com sucesso!");
+    if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
+    showToast(`Mix ${ext.toUpperCase()} exportada com sucesso!`, "success");
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, "error");
   } finally {
-    btn.disabled = false;
-    btn.textContent = prev;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  }
+}
+
+async function exportReaperProject() {
+  if (!state.mixer.folder || !state.mixer.tracks.length) return;
+  const btn = $("btn-exp-reaper");
+  const prev = btn ? btn.textContent : "";
+  const bakeFx = Boolean($("exp-reaper-bake")?.checked);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = bakeFx ? "Renderizando e gerando..." : "Gerando .RPP...";
+  }
+
+  const tracks = state.mixer.tracks.map((t) => ({
+    filename: t.filename,
+    label: t.label || t.filename.replace(/\.[^.]+$/, ""),
+    volume: t.volume,
+    pan: t.pan ?? 0,
+    muted: Boolean(t.muted),
+    solo: Boolean(t.solo),
+    eq: [...(t.eqGains || [0, 0, 0])],
+  }));
+
+  try {
+    const res = await fetch("/api/mixer/export-reaper", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        tracks,
+        master_volume: state.mixer.master ?? 1.0,
+        bpm: state.mixer.baseBpm || 120,
+        speed: state.mixer.speed || 1.0,
+        pitch_semitones: state.mixer.pitch || 0,
+        eq_gains: state.mixer.eqGains,
+        eq_enabled: state.mixer.eqEnabled,
+        bake_fx: bakeFx,
+      }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `Erro HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${state.mixer.folder}_REAPER.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
+    showToastCard({
+      title: "Projeto REAPER pronto!",
+      message: "Extraia o ZIP e abra o arquivo .rpp direto no REAPER.",
+      type: "success",
+      duration: 5000,
+    });
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
   }
 }
 
@@ -2997,7 +3094,9 @@ function openMixer(stemMeta) {
   $("mixer-title").textContent = stemMeta.source_name || stemMeta.folder;
   const devInfo = stemMeta.fallback_to_cpu ? " • CPU (fallback)" : stemMeta.device === "cpu" ? " • CPU" : "";
   $("mixer-subtitle").textContent = `${MODE_SHORT[stemMeta.mode] || stemMeta.mode} • ${(stemMeta.format || "mp3").toUpperCase()}${devInfo}`;
-  $("btn-mixer-zip").href = `/api/files/stem-zip/${encodeSegment(stemMeta.folder)}`;
+  const zipHref = `/api/files/stem-zip/${encodeSegment(stemMeta.folder)}`;
+  if ($("btn-mixer-zip")) $("btn-mixer-zip").href = zipHref;
+  if ($("btn-exp-zip")) $("btn-exp-zip").href = zipHref;
   $("time-current").textContent = "0:00";
   $("time-total").textContent = "0:00";
   $("seek-bar").value = "0";
@@ -3367,9 +3466,11 @@ function openMixer(stemMeta) {
   if ($("daw-project-select")) $("daw-project-select").value = stemMeta.folder;
   $("mixer-panel").classList.remove("hidden");
   switchTab("daw");
+  syncDawFloatingBar();
   requestAnimationFrame(() => {
     drawEqCurve();
     syncAllRangeFills($("mixer-panel") || document);
+    if ($("daw-floating-bar")) syncAllRangeFills($("daw-floating-bar"));
   });
   if (savedState) {
     showToastCard({
@@ -3392,7 +3493,7 @@ function toggleMixerPlay() {
   if (ambient.playing) stopAmbient(false);
   ensureAudioContext();
   state.mixer.playing = true;
-  $("btn-play-pause").innerHTML = "&#10074;&#10074;";
+  if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PAUSE;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.remove("hidden");
   for (const t of state.mixer.tracks) {
     try {
@@ -3519,7 +3620,7 @@ function bindEvents() {
     });
   }
   if ($("btn-upd-modal-install")) {
-    $("btn-upd-modal-install").addEventListener("click", installCloudUpdate);
+    $("btn-upd-modal-install").addEventListener("click", () => installCloudUpdate(true));
   }
   if ($("update-alert-modal")) {
     $("update-alert-modal").addEventListener("click", (e) => {
@@ -3532,6 +3633,7 @@ function bindEvents() {
     if (e.key === "Escape") {
       if ($("changelog-modal")) $("changelog-modal").classList.add("hidden");
       if ($("update-alert-modal")) $("update-alert-modal").classList.add("hidden");
+      if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
     }
   });
 
@@ -3898,7 +4000,30 @@ function bindEvents() {
   $("btn-play-pause").addEventListener("click", toggleMixerPlay);
   $("btn-stop").addEventListener("click", stopAndResetMixer);
   $("btn-mixer-close").addEventListener("click", closeMixer);
-  if ($("btn-mixer-export")) $("btn-mixer-export").addEventListener("click", exportMixerMix);
+  if ($("btn-daw-export-open")) {
+    $("btn-daw-export-open").addEventListener("click", () => {
+      if (!state.mixer.folder || !state.mixer.tracks.length) {
+        showToast("Abra uma faixa na DAW antes de exportar.");
+        return;
+      }
+      if ($("btn-exp-zip")) $("btn-exp-zip").href = `/api/files/stem-zip/${encodeSegment(state.mixer.folder)}`;
+      if ($("daw-export-modal")) $("daw-export-modal").classList.remove("hidden");
+    });
+  }
+  if ($("btn-daw-export-close")) {
+    $("btn-daw-export-close").addEventListener("click", () => {
+      if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
+    });
+  }
+  if ($("daw-export-modal")) {
+    $("daw-export-modal").addEventListener("click", (e) => {
+      if (e.target === $("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
+    });
+  }
+  if ($("btn-exp-reaper")) $("btn-exp-reaper").addEventListener("click", exportReaperProject);
+  if ($("btn-exp-mp3")) $("btn-exp-mp3").addEventListener("click", (e) => exportMixerMix("mp3", e.currentTarget));
+  if ($("btn-exp-wav")) $("btn-exp-wav").addEventListener("click", (e) => exportMixerMix("wav", e.currentTarget));
+  if ($("btn-mixer-export")) $("btn-mixer-export").addEventListener("click", () => exportMixerMix("mp3"));
   if ($("btn-mixer-share-cloud")) $("btn-mixer-share-cloud").addEventListener("click", shareCurrentDawToCommunity);
   if ($("btn-mixer-folder")) {
     $("btn-mixer-folder").addEventListener("click", () => {

@@ -3880,31 +3880,89 @@ body,
   to { opacity: 1; transform: scale(1); }
 }
 
-/* ---------- Paletas de Tema na Aba Config ---------- */
-.theme-settings-block {
+/* ---------- Paletas de Tema na Aba Config (Responsivo) ---------- */
+.theme-settings-card {
+  display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 14px;
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 16px 18px;
+}
+
+.theme-settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.theme-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .theme-palette-grid {
+  width: 100%;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .palette-chip {
-  display: inline-flex;
+  width: 100%;
+  min-width: 0;
+  display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1.5px solid var(--border);
   color: var(--text);
   cursor: pointer;
   font-size: 0.84rem;
+  text-align: left;
   transition: border-color 0.16s ease, transform 0.14s ease, background-color 0.16s ease;
+}
+
+.palette-chip strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .theme-settings-card {
+    padding: 14px;
+  }
+
+  .theme-settings-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .theme-controls-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .theme-palette-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .palette-chip {
+    padding: 9px 10px;
+    font-size: 0.8rem;
+  }
 }
 
 .palette-chip:hover {
@@ -4391,8 +4449,183 @@ body,
   margin-left: 2px;
 }
 
-body.has-spotify-player {
-  padding-bottom: 102px;
+body.has-spotify-player,
+body.has-daw-floating-bar {
+  padding-bottom: 108px;
+}
+
+/* ---------- Barra Flutuante da DAW (Ilha Flutuante) ---------- */
+.daw-floating-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 945;
+  width: min(920px, calc(100vw - 28px));
+  display: grid;
+  grid-template-columns: minmax(150px, 210px) minmax(0, 1fr) minmax(150px, 200px);
+  align-items: center;
+  gap: 18px;
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  animation: toastSlideIn 0.24s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.daw-floating-bar:hover {
+  border-color: var(--accent-border);
+}
+
+.daw-fb-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.daw-fb-lcd {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.daw-fb-time {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.daw-fb-time.muted {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.daw-fb-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.daw-fb-loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.daw-fb-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.daw-fb-seek {
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.daw-fb-seek input[type="range"] {
+  width: 100%;
+}
+
+.daw-fb-right {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.daw-fb-master-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+}
+
+.daw-fb-right input[type="range"] {
+  width: 100%;
+}
+
+.daw-fb-vu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.daw-floating-bar:hover .sp-range::-webkit-slider-thumb,
+.daw-floating-bar:hover .sp-range::-moz-range-thumb {
+  opacity: 1;
+}
+
+/* ---------- Modal Unificado de Exportação da DAW ---------- */
+.export-option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.export-option-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition: border-color 0.16s ease, transform 0.14s ease;
+}
+
+.export-option-card:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+}
+
+.export-option-featured {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  border-color: var(--accent-border);
+}
+
+.export-option-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.export-option-info h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.export-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  margin-top: 4px;
+}
+
+.export-check-row input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
 }
 
 @media (max-width: 860px) {
@@ -4418,7 +4651,8 @@ body.has-spotify-player {
     max-width: 250px;
   }
 
-  .spotify-player-bar {
+  .spotify-player-bar,
+  .daw-floating-bar {
     bottom: calc(78px + env(safe-area-inset-bottom));
     grid-template-columns: 1fr auto;
     gap: 8px 12px;
@@ -4431,15 +4665,27 @@ body.has-spotify-player {
     height: 38px;
   }
 
-  .sp-center {
+  .sp-center,
+  .daw-fb-center {
     grid-column: 1 / -1;
   }
 
-  .sp-right input[type="range"] {
+  .sp-right input[type="range"],
+  .daw-fb-vu {
     display: none;
   }
 
-  body.has-spotify-player {
-    padding-bottom: calc(176px + env(safe-area-inset-bottom));
+  .export-option-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .export-option-featured {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  body.has-spotify-player,
+  body.has-daw-floating-bar {
+    padding-bottom: calc(178px + env(safe-area-inset-bottom));
   }
 }

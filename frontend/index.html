@@ -9,14 +9,14 @@
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.0.1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.0.1" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.0.1" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.1.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.1.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.1.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.0.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.1.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -26,7 +26,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.0.1" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.1.0" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -418,13 +418,8 @@
               </div>
 
               <div class="mixer-actions">
-                <select id="export-format" class="compact-select" title="Formato da mix exportada">
-                  <option value="mp3" selected>MP3</option>
-                  <option value="wav">WAV</option>
-                </select>
-                <button type="button" id="btn-mixer-export" class="btn btn-primary">Exportar Mix</button>
+                <button type="button" id="btn-daw-export-open" class="btn btn-primary" title="Exportar projeto REAPER, Mix MP3/WAV ou ZIP">Exportar</button>
                 <button type="button" id="btn-mixer-share-cloud" class="btn btn-secondary" title="Compactar em ZIP leve + salvar sua mix/EQ/tom na Comunidade">Compartilhar DAW</button>
-                <a id="btn-mixer-zip" class="btn btn-secondary" href="#" download>ZIP</a>
                 <button type="button" id="btn-mixer-folder" class="btn btn-secondary">Pasta</button>
                 <button type="button" id="btn-mixer-close" class="btn btn-ghost" title="Fechar sessão">&times;</button>
               </div>
@@ -467,47 +462,6 @@
                   </select>
                 </div>
               </div>
-            </div>
-
-            <!-- Rack: Transporte + LCD Limpo + Master VU Estéreo L/R -->
-            <div class="daw-lcd-bar">
-              <div class="transport-btns">
-                <button type="button" id="btn-rewind" class="transport-btn" title="Voltar ao início">|&#9664;&#9664;</button>
-                <button type="button" id="btn-play-pause" class="transport-btn play-btn" title="Tocar / Pausar (Espaço)">&#9654;</button>
-                <button type="button" id="btn-stop" class="transport-btn" title="Parar">&#9632;</button>
-                <div class="loop-controls" title="Loop A–B">
-                  <button type="button" id="btn-loop-a" class="btn btn-secondary btn-sm">A</button>
-                  <button type="button" id="btn-loop-b" class="btn btn-secondary btn-sm">B</button>
-                  <button type="button" id="btn-loop-clear" class="btn btn-ghost btn-sm hidden">&times;</button>
-                </div>
-              </div>
-
-              <div class="daw-lcd" aria-label="Visor da DAW">
-                <div class="daw-lcd-time">
-                  <span id="time-current" class="timecode daw-timecode">0:00.0</span>
-                  <span class="daw-lcd-sep">/</span>
-                  <span id="time-total" class="timecode daw-timecode muted">0:00.0</span>
-                </div>
-                <div class="daw-lcd-meta">
-                  <span id="mixer-bpm" class="daw-pill hidden">BPM: --</span>
-                </div>
-              </div>
-
-              <div class="daw-master-bus">
-                <div class="master-bus-top">
-                  <span class="version-label">MASTER</span>
-                  <strong id="mixer-master-val">100%</strong>
-                </div>
-                <div class="master-vu-stack" title="Medidor VU Estéreo L/R">
-                  <div class="master-vu-row"><span>L</span><div class="vu-meter"><div id="master-vu-l" class="vu-fill"></div></div></div>
-                  <div class="master-vu-row"><span>R</span><div class="vu-meter"><div id="master-vu-r" class="vu-fill"></div></div></div>
-                </div>
-                <input type="range" id="mixer-master" min="0" max="1" step="0.01" value="1.0" />
-              </div>
-            </div>
-
-            <div class="daw-seek-strip">
-              <input type="range" id="seek-bar" min="0" max="100" step="0.05" value="0" />
             </div>
 
             <!-- Velocidade em BPM real + Tom em Tempo Real NA HORA -->
@@ -646,13 +600,13 @@
             </div>
 
             <!-- Temas Coesos (Preto & Branco + Variações) -->
-            <div class="version-hero theme-settings-block">
-              <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div class="theme-settings-card">
+              <div class="theme-settings-head">
                 <div>
                   <span class="eyebrow">TEMAS E PALETAS</span>
                   <p class="muted-sm" style="margin-top:4px;">Cores 100% congruentes em botões, sliders, bordas e destaques.</p>
                 </div>
-                <div class="btn-row-wrap">
+                <div class="theme-controls-row">
                   <button type="button" id="btn-settings-theme" class="btn btn-secondary btn-sm">Mudar para Claro</button>
                   <div class="zoom-controls" title="Zoom da interface (Ctrl +/- / Ctrl 0)">
                     <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" title="Diminuir zoom">&minus;</button>
@@ -773,7 +727,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.0.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.1.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -821,7 +775,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.0.1</h3>
+                  <h3>Novidades da v4.1.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -831,6 +785,61 @@
         </section>
       </div>
     </main>
+  </div>
+
+  <!-- Barra Flutuante da DAW (ilha flutuante com transporte, LCD, seek, loop e Master VU) -->
+  <div id="daw-floating-bar" class="daw-floating-bar hidden" role="region" aria-label="Controles da DAW">
+    <div class="daw-fb-left">
+      <div class="daw-fb-lcd">
+        <span id="time-current" class="timecode daw-fb-time">0:00.0</span>
+        <span class="daw-lcd-sep">/</span>
+        <span id="time-total" class="timecode daw-fb-time muted">0:00.0</span>
+      </div>
+      <div class="daw-fb-meta">
+        <span id="mixer-bpm" class="daw-pill hidden">BPM: --</span>
+        <div class="loop-controls daw-fb-loop" title="Loop A–B">
+          <button type="button" id="btn-loop-a" class="btn btn-secondary btn-xs">A</button>
+          <button type="button" id="btn-loop-b" class="btn btn-secondary btn-xs">B</button>
+          <button type="button" id="btn-loop-clear" class="btn btn-ghost btn-xs hidden">&times;</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="daw-fb-center">
+      <div class="sp-btns">
+        <button type="button" id="btn-rewind" class="sp-icon-btn" title="Voltar ao início" aria-label="Voltar ao início">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="5" width="2.4" height="14" rx="1"/>
+            <path d="M18.5 5.4v13.2a.8.8 0 0 1-1.26.65L8.2 12.65a.8.8 0 0 1 0-1.3l9.04-6.6a.8.8 0 0 1 1.26.65Z"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-play-pause" class="sp-play-btn" title="Tocar / Pausar (Espaço)" aria-label="Tocar / Pausar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-stop" class="sp-icon-btn" title="Parar" aria-label="Parar">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="5" width="14" height="14" rx="2.5"/>
+          </svg>
+        </button>
+      </div>
+      <div class="daw-fb-seek">
+        <input type="range" id="seek-bar" class="sp-range" min="0" max="100" step="0.05" value="0" aria-label="Linha do tempo da DAW" />
+      </div>
+    </div>
+
+    <div class="daw-fb-right">
+      <div class="daw-fb-master-top">
+        <span class="version-label">MASTER</span>
+        <strong id="mixer-master-val">100%</strong>
+      </div>
+      <input type="range" id="mixer-master" class="sp-range" min="0" max="1" step="0.01" value="1.0" aria-label="Volume Master" />
+      <div class="daw-fb-vu" title="Medidor VU Estéreo L/R">
+        <div class="master-vu-row"><span>L</span><div class="vu-meter"><div id="master-vu-l" class="vu-fill"></div></div></div>
+        <div class="master-vu-row"><span>R</span><div class="vu-meter"><div id="master-vu-r" class="vu-fill"></div></div></div>
+      </div>
+    </div>
   </div>
 
   <!-- Player Flutuante Estilo Spotify (ilha flutuante) -->
@@ -913,6 +922,60 @@
     <button type="button" id="btn-floating-open-home" class="btn btn-ghost btn-sm">Ver</button>
   </div>
 
+  <!-- Modal: Exportar da DAW -->
+  <div id="daw-export-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="daw-export-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">EXPORTAR PROJETO DA DAW</span>
+          <h2 id="daw-export-modal-title">Escolha como deseja exportar</h2>
+        </div>
+        <button type="button" id="btn-daw-export-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="export-option-grid">
+        <div class="export-option-card export-option-featured">
+          <div class="export-option-info">
+            <span class="mode-badge">REAPER (.RPP)</span>
+            <h3>Projeto do REAPER (ZIP)</h3>
+            <p class="muted-sm">Gera o arquivo <code>.rpp</code> pronto com BPM, volumes, pan, mute/solo e todas as faixas na pasta <code>Audio/</code>. Basta extrair e abrir no REAPER.</p>
+            <label class="export-check-row" for="exp-reaper-bake">
+              <input type="checkbox" id="exp-reaper-bake" />
+              <span>Renderizar EQ/Tom/BPM nos áudios (opcional)</span>
+            </label>
+          </div>
+          <button type="button" id="btn-exp-reaper" class="btn btn-primary">Baixar Projeto REAPER</button>
+        </div>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
+            <span class="mode-badge">MP3</span>
+            <h3>Mixagem Final — MP3 (320 kbps)</h3>
+            <p class="muted-sm">Áudio único pronto para ouvir e compartilhar, com seus volumes, EQ, tom e BPM.</p>
+          </div>
+          <button type="button" id="btn-exp-mp3" class="btn btn-secondary">Exportar MP3</button>
+        </div>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
+            <span class="mode-badge">WAV</span>
+            <h3>Mixagem Final — WAV (Sem perdas)</h3>
+            <p class="muted-sm">Áudio único em qualidade de estúdio (PCM 16-bit) com todos os ajustes aplicados.</p>
+          </div>
+          <button type="button" id="btn-exp-wav" class="btn btn-secondary">Exportar WAV</button>
+        </div>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
+            <span class="mode-badge">ZIP</span>
+            <h3>Todas as Faixas Separadas</h3>
+            <p class="muted-sm">Baixa um pacote ZIP contendo todas as faixas individuais originais da pasta.</p>
+          </div>
+          <a id="btn-exp-zip" class="btn btn-secondary" href="#" download>Baixar Faixas (ZIP)</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Novidades -->
   <div id="changelog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="changelog-modal-title">
     <div class="modal-card modal-card-wide">
@@ -926,8 +989,21 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.0.1</span>
+            <span class="mode-badge">v4.1.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Barra flutuante na DAW:</strong> o transporte (Voltar, Play/Pause, Stop, Loop A–B, LCD, seek e Master VU) agora desce para uma ilha flutuante limpa enquanto você mexe nas faixas.</li>
+            <li><strong>Botão único Exportar + Projeto REAPER (<code>.RPP</code>):</strong> agora todas as saídas ficam dentro de <strong>Exportar</strong> — Projeto REAPER com faixas, Mix MP3 320k, Mix WAV e ZIP de stems.</li>
+            <li><strong>Temas responsivos:</strong> grade de paletas corrigida e totalmente adaptada para telas menores e celulares.</li>
+            <li><strong>Atualização 100% silenciosa (zero CMD):</strong> reinício OTA via <code>pythonw.exe</code> e troca segura de <code>Musique.exe</code> sem abrir janelas de terminal.</li>
+            <li><strong>Ícone corrigido na janela e na atualização:</strong> <code>app_icon.ico</code> sincronizado na atualização e aplicado direto na janela do app via Win32.</li>
+            <li><strong>Pergunta de atualização ao abrir:</strong> verifica automaticamente ao iniciar e pergunta se você deseja atualizar agora.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.0.1</span>
           </div>
           <ul>
             <li><strong>Ilha flutuante estilo Spotify:</strong> novo visual com capa quadrada, botões SVG limpos (Anterior, Play/Pause circular, Próxima, Loop), fila automática nos Downloads/Comunidade, barra fina de progresso e controle de volume com botão mudo.</li>
@@ -984,15 +1060,16 @@
     <div class="modal-card">
       <span class="eyebrow">NOVA ATUALIZAÇÃO DISPONÍVEL</span>
       <h2 id="upd-modal-title">Nova versão do Musique!</h2>
+      <p class="muted-sm" style="margin:4px 0 8px;">Deseja atualizar o Musique agora? A atualização é feita dentro do app, sem abrir telas de terminal.</p>
       <p id="upd-modal-notes" class="muted" style="white-space:pre-line;max-height:180px;overflow:auto;"></p>
       <div class="modal-actions-row">
-        <button type="button" id="btn-upd-modal-later" class="btn btn-secondary">Depois</button>
+        <button type="button" id="btn-upd-modal-later" class="btn btn-secondary">Agora não</button>
         <button type="button" id="btn-upd-modal-install" class="btn btn-primary">Atualizar Agora</button>
       </div>
     </div>
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.0.1"></script>
+  <script src="/static/app.js?v=4.1.0"></script>
 </body>
 </html>

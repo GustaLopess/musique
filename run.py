@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import socket
@@ -8,8 +9,45 @@ import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 import uvicorn
+
+
+def _apply_windows_icon_async(title: str = "Musique") -> None:
+    """Ensure the desktop window titlebar and taskbar always display Musique's icon."""
+    if sys.platform != "win32":
+        return
+    base_dir = Path(__file__).resolve().parent
+    ico_path = base_dir / "app_icon.ico"
+    if not ico_path.is_file():
+        ico_path = base_dir / "installer" / "app_icon.ico"
+    if not ico_path.is_file():
+        return
+
+    def _worker() -> None:
+        user32 = ctypes.windll.user32
+        WM_SETICON = 0x0080
+        ICON_SMALL = 0
+        ICON_BIG = 1
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+        h_small = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        h_big = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+        if not h_small and not h_big:
+            return
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            hwnd = user32.FindWindowW(None, title)
+            if hwnd:
+                if h_small:
+                    user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_small)
+                if h_big:
+                    user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_big)
+                return
+            time.sleep(0.15)
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def _ensure_stdio() -> None:
@@ -77,6 +115,11 @@ def _run_server(host: str, port: int) -> uvicorn.Server:
 
 def main() -> None:
     _ensure_stdio()
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Musique.Studio.App")
+        except Exception:
+            pass
     # Activate global Windows anti-CMD patch immediately before any subprocess runs
     import backend  # noqa: F401
     use_lan = "--lan" in sys.argv
@@ -107,6 +150,7 @@ def main() -> None:
                 min_size=(880, 600),
                 background_color="#0b0d12",
             )
+            _apply_windows_icon_async("Musique")
             webview.start()
             server.should_exit = True
             return
