@@ -1381,11 +1381,16 @@ function renderDownloads(items) {
     info.append(title, meta);
     top.appendChild(info);
 
-    const mediaEl = document.createElement(isMp4 ? "video" : "audio");
-    mediaEl.className = isMp4 ? "lib-video" : "lib-audio";
-    mediaEl.controls = true;
-    mediaEl.preload = "none";
-    mediaEl.src = `/api/files/download/${encodeSegment(item.filename)}`;
+    let mediaEl;
+    if (isMp4) {
+      mediaEl = document.createElement("video");
+      mediaEl.className = "lib-video";
+      mediaEl.controls = true;
+      mediaEl.preload = "none";
+      mediaEl.src = `/api/files/download/${encodeSegment(item.filename)}`;
+    } else {
+      mediaEl = createMusiqueAudioPlayer(`/api/files/download/${encodeSegment(item.filename)}`);
+    }
 
     const actions = document.createElement("div");
     actions.className = "lib-actions";
@@ -1946,6 +1951,87 @@ function getCommunityAuthor() {
   }
 }
 
+let activeInlineAudio = null;
+
+function createMusiqueAudioPlayer(src) {
+  const wrap = document.createElement("div");
+  wrap.className = "musique-player";
+
+  const audio = document.createElement("audio");
+  audio.preload = "none";
+  audio.src = src;
+
+  const playBtn = document.createElement("button");
+  playBtn.type = "button";
+  playBtn.className = "mp-play-btn";
+  playBtn.setAttribute("aria-label", "Tocar / Pausar");
+  playBtn.innerHTML = "&#9654;";
+
+  const seek = document.createElement("input");
+  seek.type = "range";
+  seek.className = "mp-seek";
+  seek.min = "0";
+  seek.max = "100";
+  seek.step = "0.1";
+  seek.value = "0";
+  seek.setAttribute("aria-label", "Posição da música");
+
+  const timeEl = document.createElement("span");
+  timeEl.className = "mp-time";
+  timeEl.textContent = "0:00 / 0:00";
+
+  const syncTime = () => {
+    const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+    const cur = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    if (dur > 0) {
+      seek.max = String(dur);
+      seek.value = String(cur);
+    }
+    syncRangeFill(seek);
+    timeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+  };
+
+  playBtn.addEventListener("click", () => {
+    if (audio.paused) {
+      if (activeInlineAudio && activeInlineAudio !== audio) {
+        activeInlineAudio.pause();
+      }
+      activeInlineAudio = audio;
+      audio.play().catch(() => {});
+    } else {
+      audio.pause();
+    }
+  });
+
+  audio.addEventListener("play", () => {
+    playBtn.innerHTML = "&#10074;&#10074;";
+    playBtn.classList.add("is-playing");
+  });
+  audio.addEventListener("pause", () => {
+    playBtn.innerHTML = "&#9654;";
+    playBtn.classList.remove("is-playing");
+  });
+  audio.addEventListener("ended", () => {
+    audio.currentTime = 0;
+    syncTime();
+  });
+  audio.addEventListener("loadedmetadata", syncTime);
+  audio.addEventListener("timeupdate", syncTime);
+
+  seek.addEventListener("input", () => {
+    const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+    if (dur > 0) {
+      audio.currentTime = Number(seek.value);
+    }
+    syncRangeFill(seek);
+    timeEl.textContent = `${formatTime(Number(seek.value))} / ${formatTime(dur)}`;
+  });
+
+  wrap.append(audio, playBtn, seek, timeEl);
+  syncRangeFill(seek);
+  return wrap;
+}
+
 async function loadCommunity() {
   const container = $("community-list");
   if (!container) return;
@@ -2009,11 +2095,7 @@ async function loadCommunity() {
       card.append(title, meta);
 
       if (tr.kind === "mp3" && tr.public_url) {
-        const aud = document.createElement("audio");
-        aud.controls = true;
-        aud.preload = "none";
-        aud.src = tr.public_url;
-        card.appendChild(aud);
+        card.appendChild(createMusiqueAudioPlayer(tr.public_url));
       }
 
       const actions = document.createElement("div");

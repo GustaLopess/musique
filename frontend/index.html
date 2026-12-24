@@ -9,16 +9,16 @@
   <meta name="apple-mobile-web-app-title" content="Musique" />
   <title>Musique</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.2.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.2.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=3.2.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=3.2.1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=3.2.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.2.1" />
 </head>
 <body>
   <!-- Splash Screen de Abertura -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
     <div class="splash-inner">
       <div class="splash-logo-wrap">
-        <img src="/static/icon-192.png?v=3.2.0" alt="Musique" class="splash-logo" width="88" height="88" />
+        <img src="/static/icon-192.png?v=3.2.1" alt="Musique" class="splash-logo" width="88" height="88" />
       </div>
       <h1 class="splash-title">Musique</h1>
       <div class="splash-eq" aria-hidden="true">
@@ -35,7 +35,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=3.2.0" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=3.2.1" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -796,7 +796,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v3.2.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v3.2.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA e DAW em um só lugar.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -845,7 +845,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v3.2.0</h3>
+                  <h3>Novidades da v3.2.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -882,8 +882,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v3.2.0</span>
+            <span class="mode-badge">v3.2.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Correção do erro 400 ao compartilhar na Nuvem:</strong> sanitização ASCII automática para acentos, colchetes, vírgulas e apóstrofos no nome do arquivo do Supabase Storage (mantendo o título original bonito).</li>
+            <li><strong>Reinício real na atualização dentro do app:</strong> script auxiliar desacoplado que espera a porta liberar e reabre o Musique visível na hora.</li>
+            <li><strong>Player de áudio no padrão do Musique:</strong> substitui a barra branca nativa nos Downloads e na Comunidade por um player estilizado escuro/claro/natalino.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v3.2.0</span>
           </div>
           <ul>
             <li><strong>Compartilhamento DAW em ZIP leve:</strong> ao compartilhar faixas separadas, o app comprime automaticamente para <strong>MP3 128 kbps</strong> dentro de um <code>.zip</code> (com fallback 96k se passar de 50 MB).</li>
@@ -1016,6 +1026,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=3.2.0"></script>
+  <script src="/static/app.js?v=3.2.1"></script>
 </body>
 </html>

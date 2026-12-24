@@ -51,7 +51,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="3.2.0")
+app = FastAPI(title="Musique", version="3.2.1")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -1219,7 +1219,7 @@ _UPDATE_ALLOWED_TOP = frozenset(
 
 
 def _spawn_app_restart() -> None:
-    """Launch a hidden delayed helper that restarts run.py right after this process exits."""
+    """Launch a detached helper script that waits for port 8765 to free and restarts run.py visibly."""
     exe = Path(sys.executable)
     py_exe = exe
     if sys.platform == "win32" and exe.name.lower() == "python.exe":
@@ -1227,12 +1227,41 @@ def _spawn_app_restart() -> None:
         if cand.is_file():
             py_exe = cand
     run_py = BASE_DIR / "run.py"
-    helper_code = (
-        "import time, subprocess; "
-        "time.sleep(0.75); "
-        f"subprocess.Popen([{str(py_exe)!r}, {str(run_py)!r}], cwd={str(BASE_DIR)!r})"
+    helper_path = TEMP_DIR / "_musique_restart.py"
+    helper_src = (
+        "import socket, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        f"PY_EXE = {str(py_exe)!r}\n"
+        f"RUN_PY = {str(run_py)!r}\n"
+        f"BASE_DIR = {str(BASE_DIR)!r}\n"
+        "time.sleep(0.9)\n"
+        "deadline = time.time() + 5.0\n"
+        "while time.time() < deadline:\n"
+        "    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n"
+        "        s.settimeout(0.25)\n"
+        "        try:\n"
+        "            s.connect(('127.0.0.1', 8765))\n"
+        "            time.sleep(0.2)\n"
+        "        except OSError:\n"
+        "            break\n"
+        "flags = 0\n"
+        "if sys.platform == 'win32':\n"
+        "    flags = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)\n"
+        "subprocess.Popen([PY_EXE, RUN_PY], cwd=BASE_DIR, close_fds=True, creationflags=flags)\n"
+        "try:\n"
+        "    Path(__file__).unlink(missing_ok=True)\n"
+        "except Exception:\n"
+        "    pass\n"
     )
-    subprocess.Popen([str(py_exe), "-c", helper_code], cwd=str(BASE_DIR))
+    helper_path.write_text(helper_src, encoding="utf-8")
+    flags = 0
+    if sys.platform == "win32":
+        flags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        )
+    subprocess.Popen([str(py_exe), str(helper_path)], cwd=str(BASE_DIR), close_fds=True, creationflags=flags)
 
 
 @app.post("/api/updates/install")
@@ -1316,7 +1345,8 @@ def api_updates_install(payload: UpdateInstallRequest) -> dict:
                 _spawn_app_restart()
 
                 def _exit_soon() -> None:
-                    time.sleep(0.35)
+                    # Wait long enough for frontend pollJob to read status=done & in_app_restart=True
+                    time.sleep(1.1)
                     os._exit(0)
 
                 threading.Thread(target=_exit_soon, daemon=True).start()
@@ -2374,7 +2404,21 @@ def _supabase_headers(content_type: str | None = None) -> dict[str, str]:
     return headers
 
 
+def _storage_safe_slug(text: str, max_len: int = 50) -> str:
+    """ASCII-only Supabase Storage key slug (avoids 400 InvalidKey on accents, brackets, commas, quotes)."""
+    import re
+    import unicodedata
+
+    norm = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", norm)
+    slug = re.sub(r"_+", "_", slug).strip("_-")
+    if not slug:
+        return "track"
+    return slug[:max_len].strip("_-") or "track"
+
+
 def _supabase_upload_file(file_path: str, data: bytes, content_type: str) -> str:
+    import urllib.error
     import urllib.parse
     import urllib.request
 
@@ -2386,12 +2430,21 @@ def _supabase_upload_file(file_path: str, data: bytes, content_type: str) -> str
         headers=_supabase_headers(content_type),
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        resp.read()
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            resp.read()
+    except urllib.error.HTTPError as err:
+        body = ""
+        try:
+            body = err.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {err.code} no upload ({file_path}): {body or err.reason}") from err
     return f"{SUPABASE_URL}/storage/v1/object/public/{_COMMUNITY_BUCKET}/{encoded_path}"
 
 
 def _supabase_insert_track(row: dict) -> dict:
+    import urllib.error
     import urllib.request
 
     url = f"{SUPABASE_URL}/rest/v1/shared_tracks"
@@ -2403,9 +2456,17 @@ def _supabase_insert_track(row: dict) -> dict:
         headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
-        return body[0] if isinstance(body, list) and body else row
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            return body[0] if isinstance(body, list) and body else row
+    except urllib.error.HTTPError as err:
+        detail = ""
+        try:
+            detail = err.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {err.code} ao registrar faixa: {detail or err.reason}") from err
 
 
 @app.get("/api/community/tracks")
@@ -2477,7 +2538,7 @@ def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict
     key_info = _estimate_key(file_path)
     bpm = _estimate_bpm(file_path)
 
-    remote_name = f"mp3/{uuid.uuid4().hex[:10]}_{sanitize_filename(file_path.stem, max_length=60)}{file_path.suffix.lower()}"
+    remote_name = f"mp3/{uuid.uuid4().hex[:10]}_{_storage_safe_slug(file_path.stem, 50)}{file_path.suffix.lower()}"
     mime = "audio/mpeg" if file_path.suffix.lower() == ".mp3" else ("audio/wav" if file_path.suffix.lower() == ".wav" else "audio/mp4")
 
     try:
@@ -2648,7 +2709,7 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
 
         title = (payload.title or meta.get("source_name") or payload.folder).strip()[:180]
         shared_by = (payload.shared_by or "Anônimo").strip()[:60] or "Anônimo"
-        remote_name = f"stems/{uuid.uuid4().hex[:10]}_{sanitize_filename(title, max_length=60)}.zip"
+        remote_name = f"stems/{uuid.uuid4().hex[:10]}_{_storage_safe_slug(title, 50)}.zip"
         public_url = _supabase_upload_file(remote_name, tmp_zip_path.read_bytes(), "application/zip")
         row = _supabase_insert_track({
             "title": title,

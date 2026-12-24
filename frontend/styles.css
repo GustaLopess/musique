@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0f0e0d;
   --surface: #181614;
   --surface-2: #211e1b;
@@ -1011,6 +1012,7 @@ input[type="text"]:focus {
 
 /* Light theme — crisp contrast everywhere */
 [data-theme="light"] {
+  color-scheme: light;
   --bg: #f5f1ea;
   --surface: #fffdf9;
   --surface-2: #efe9de;
@@ -3585,4 +3587,80 @@ input[type="range"]:hover::-moz-range-thumb {
   border-radius: 999px;
   background: linear-gradient(90deg, #22c55e, var(--accent, #e89c4f));
   transition: width 0.35s ease;
+}
+
+/* ---------- v3.2.1: Player de áudio customizado no padrão do Musique ---------- */
+.musique-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.musique-player:hover {
+  border-color: rgba(232, 156, 79, 0.38);
+}
+
+.mp-play-btn {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent, #e89c4f);
+  color: #16120d;
+  display: grid;
+  place-items: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mp-play-btn:hover {
+  filter: brightness(1.08);
+  transform: scale(1.06);
+}
+
+.mp-play-btn:active {
+  transform: scale(0.95);
+}
+
+.mp-play-btn.is-playing {
+  box-shadow: 0 0 0 4px var(--accent-soft, rgba(232, 156, 79, 0.22));
+}
+
+.mp-seek {
+  flex: 1;
+  min-width: 60px;
+  height: 20px;
+}
+
+.mp-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 860px) {
+  .musique-player {
+    padding: 7px 10px;
+    gap: 8px;
+  }
+
+  .mp-play-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .mp-time {
+    font-size: 0.68rem;
+  }
 }

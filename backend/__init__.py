@@ -13,6 +13,7 @@ _GUI_EXES = frozenset(
         "brave.exe",
         "firefox.exe",
         "explorer.exe",
+        "wscript.exe",
         "musique-setup-update.exe",
         "musique-setup.exe",
     }
