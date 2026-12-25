@@ -7,9 +7,14 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
-import yt_dlp
-
 from .config import BASE_DIR, get_downloads_dir, get_ffmpeg_path, sanitize_filename
+
+
+def _get_yt_dlp():
+    """Lazy-import yt_dlp only when a download/analysis is actually requested (saves RAM & startup time)."""
+    import yt_dlp
+
+    return yt_dlp
 
 VALID_BITRATES: set[str] = {"128", "192", "320"}
 VALID_VIDEO_QUALITIES: set[str] = {"best", "1080", "720", "480", "360"}
@@ -118,7 +123,7 @@ def expand_playlist_urls(url: str, max_items: int = 25) -> list[str]:
     opts = _base_ydl_opts()
     opts.update({"noplaylist": False, "extract_flat": "in_playlist"})
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _get_yt_dlp().YoutubeDL(opts) as ydl:
             info = ydl.extract_info(target_url, download=False)
     except Exception:
         return [target_url]
@@ -240,7 +245,7 @@ def fetch_video_info(url: str) -> dict:
     platform = detect_platform(target_url)
     opts = _base_ydl_opts()
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _get_yt_dlp().YoutubeDL(opts) as ydl:
             raw_info = ydl.extract_info(target_url, download=False)
     except Exception as exc:
         raise _friendly_error(exc, platform) from exc
@@ -364,7 +369,7 @@ def download_mp3(
                 "postprocessors": postprocessors,
             }
         )
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _get_yt_dlp().YoutubeDL(opts) as ydl:
             ydl.download([target_url])
 
     try:
@@ -487,7 +492,7 @@ def download_mp4(
     )
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _get_yt_dlp().YoutubeDL(opts) as ydl:
             ydl.download([target_url])
     except Exception as exc:
         raise _friendly_error(exc, platform) from exc

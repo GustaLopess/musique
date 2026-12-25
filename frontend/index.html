@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.3" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.3" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.5.3" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.6.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.6.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.6.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.5.3" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.6.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -764,7 +764,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.3</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.6.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -812,7 +812,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.5.3</h3>
+                  <h3>Novidades da v4.6.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -982,15 +982,26 @@
       <div class="export-option-grid">
         <div class="export-option-card export-option-featured">
           <div class="export-option-info">
-            <span class="mode-badge">REAPER (.RPP)</span>
-            <h3>Projeto do REAPER</h3>
-            <p class="muted-sm">No PC, cria a pasta <code>&lt;Música&gt; - REAPER</code> com <code>.rpp</code> + <code>Audio/</code> pronta e já abre o Explorer selecionando o arquivo. No celular, baixa em ZIP.</p>
+            <span id="exp-daw-badge" class="mode-badge">REAPER (.RPP)</span>
+            <h3>Exportar para DAW (Multitrack)</h3>
+            <div class="export-daw-select-row">
+              <label for="exp-daw-target" class="version-label">PROGRAMA / FORMATO</label>
+              <select id="exp-daw-target" class="compact-select">
+                <option value="reaper" selected>REAPER (.RPP — Projeto Nativo)</option>
+                <option value="fl_studio">FL Studio (WAV 44.1kHz + Tempo MIDI)</option>
+                <option value="ableton">Ableton Live (WAV 44.1kHz + Tempo MIDI)</option>
+                <option value="logic">Logic Pro / GarageBand (WAV + Tempo MIDI)</option>
+                <option value="dawproject">DAWproject (Studio One / Bitwig / Cubase 14+)</option>
+                <option value="cubase_protools">Cubase / Pro Tools / Outras DAWs (WAV + MIDI)</option>
+              </select>
+            </div>
+            <p id="exp-daw-desc" class="muted-sm">No PC, cria a pasta <code>&lt;Música&gt; - REAPER</code> com <code>.rpp</code> + <code>Audio/</code> pronta e já abre o Explorer selecionando o arquivo. No celular, baixa em ZIP.</p>
             <label class="export-check-row" for="exp-reaper-bake">
               <input type="checkbox" id="exp-reaper-bake" />
               <span>Renderizar EQ/Tom/BPM nos áudios (opcional)</span>
             </label>
           </div>
-          <button type="button" id="btn-exp-reaper" class="btn btn-primary">Exportar REAPER</button>
+          <button type="button" id="btn-exp-reaper" class="btn btn-primary">Exportar para REAPER</button>
         </div>
 
         <div class="export-option-card">
@@ -1036,8 +1047,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.5.3</span>
+            <span class="mode-badge">v4.6.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Bandeja do Windows (System Tray):</strong> ao clicar no <code>X</code>, o Musique continua aberto discretamente na bandeja ao lado do relógio, liberando RAM. Use o botão direito no ícone para abrir, abrir no navegador, otimizar memória ou sair de vez.</li>
+            <li><strong>Menu de contexto estilo Windows + interface mais limpa:</strong> clique com o botão direito (ou no botão <code>⋯</code>) em qualquer download, projeto, faixa da DAW ou item da nuvem para acessar ações rápidas, submenus de separação/exportação e janela de <strong>Propriedades</strong>.</li>
+            <li><strong>Exportação para mais DAWs:</strong> além do REAPER (<code>.RPP</code>), agora exporta pacotes prontos para <strong>FL Studio</strong>, <strong>Ableton Live</strong>, <strong>Logic Pro / GarageBand</strong>, <strong>DAWproject</strong> (Studio One, Bitwig, Cubase 14+) e <strong>Cubase / Pro Tools</strong> com WAV 44.1 kHz, mapa de tempo MIDI e guia passo a passo.</li>
+            <li><strong>Correção definitiva do Explorer:</strong> ao exportar ou mostrar uma pasta, usa a API nativa do Windows (<code>SHOpenFolderAndSelectItems</code>) para abrir exatamente o arquivo certo em vez da pasta Documentos.</li>
+            <li><strong>Menos RAM ociosa e abertura mais rápida:</strong> carregamento sob demanda do <code>yt-dlp</code> (~55 MB a menos ao iniciar), pausa real de animações em segundo plano, liberação de buffers da DAW ao fechar e limpeza periódica de RAM ociosa.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.3</span>
           </div>
           <ul>
             <li><strong>CUDA certo para cada placa NVIDIA + proteção no BS-RoFormer:</strong> detecta <code>compute_cap</code> e versão do driver para baixar automaticamente <code>cu128</code> (RTX 50xx), <code>cu124</code>/<code>cu121</code> (RTX 20–40 / GTX 16xx) ou <code>cu118</code> (GTX 9xx/10xx), e impede o <code>audio-separator[gpu]</code> de substituir o PyTorch CUDA por CPU.</li>
@@ -1283,7 +1306,37 @@
     </div>
   </div>
 
+  <!-- Menu de Contexto estilo Windows (botão direito em qualquer item ou área) -->
+  <div id="app-context-menu" class="ctx-menu hidden" role="menu" aria-hidden="true"></div>
+
+  <!-- Modal: Propriedades estilo Windows -->
+  <div id="properties-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prop-title">
+    <div class="modal-card prop-modal-card">
+      <div class="modal-header-row">
+        <div class="prop-head-main">
+          <span id="prop-kind-badge" class="mode-badge">ARQUIVO</span>
+          <h2 id="prop-title">Propriedades</h2>
+        </div>
+        <button type="button" id="btn-prop-close-x" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div id="prop-grid" class="prop-grid"></div>
+      <div id="prop-path-wrap" class="prop-path-wrap hidden">
+        <span class="version-label">CAMINHO</span>
+        <code id="prop-path-text" class="prop-path-box"></code>
+      </div>
+      <div id="prop-stems-wrap" class="prop-stems-wrap hidden">
+        <span class="version-label">FAIXAS INCLUÍDAS</span>
+        <div id="prop-stems-list" class="prop-stems-list"></div>
+      </div>
+      <div class="modal-actions-row">
+        <button type="button" id="btn-prop-copy-path" class="btn btn-secondary btn-sm hidden">Copiar Caminho</button>
+        <button type="button" id="btn-prop-reveal" class="btn btn-secondary btn-sm hidden">Abrir no Explorer</button>
+        <button type="button" id="btn-prop-close" class="btn btn-primary btn-sm">Fechar</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.5.3"></script>
+  <script src="/static/app.js?v=4.6.0"></script>
 </body>
 </html>

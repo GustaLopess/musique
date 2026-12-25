@@ -1,6 +1,8 @@
 ﻿from __future__ import annotations
 
 import array
+import ctypes
+import gc
 import hashlib
 import json
 import os
@@ -43,6 +45,7 @@ from .config import (
     sanitize_filename,
     save_settings,
 )
+from .daw_export import DAW_PROFILES, build_daw_guide, build_dawproject_bytes, build_tempo_midi
 from .jobs import job_manager
 from .separator import STEM_MODES, separate_audio
 from .youtube import (
@@ -53,7 +56,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.5.3")
+app = FastAPI(title="Musique", version="4.6.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -167,6 +170,10 @@ class MixerReaperExportRequest(BaseModel):
     save_to_disk: bool = False
 
 
+class MixerDawExportRequest(MixerReaperExportRequest):
+    daw: Literal["reaper", "fl_studio", "ableton", "logic", "dawproject", "cubase_protools"] = "reaper"
+
+
 class MixerPitchStemsRequest(BaseModel):
     folder: str
     semitones: int = 0
@@ -188,6 +195,7 @@ class CommunityShareStemsRequest(BaseModel):
 class OpenFolderRequest(BaseModel):
     target: Literal["downloads", "stems", "ai"]
     folder: str | None = None
+    reveal_file: str | None = None
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -655,9 +663,9 @@ def _ai_status() -> dict:
 def health() -> dict:
     yt_ver = ""
     try:
-        import yt_dlp  # type: ignore
+        from importlib import metadata as importlib_metadata
 
-        yt_ver = getattr(yt_dlp.version, "__version__", "")
+        yt_ver = importlib_metadata.version("yt-dlp")
     except Exception:
         pass
     return {
@@ -1400,12 +1408,114 @@ def api_update_ytdlp() -> dict:
         raise HTTPException(status_code=500, detail=f"Falha ao atualizar yt-dlp: {exc}") from exc
 
 
+_WINDOW_SHOW_CB = None
+_APP_EXIT_CB = None
+
+
+def register_desktop_hooks(show_cb=None, exit_cb=None) -> None:
+    """Register callbacks from the desktop launcher (pywebview + Windows tray)."""
+    global _WINDOW_SHOW_CB, _APP_EXIT_CB
+    if show_cb is not None:
+        _WINDOW_SHOW_CB = show_cb
+    if exit_cb is not None:
+        _APP_EXIT_CB = exit_cb
+
+
+def _has_active_jobs() -> bool:
+    try:
+        with job_manager._lock:
+            return any(
+                j.status in {"queued", "running"} and not j.cancelled
+                for j in job_manager._jobs.values()
+            )
+    except Exception:
+        return False
+
+
+def trim_process_memory() -> dict:
+    """Release unused Python heap and trim the Windows working set safely when idle."""
+    collected = gc.collect()
+    trimmed = False
+    if sys.platform == "win32":
+        try:
+            kernel32 = ctypes.windll.kernel32
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            hproc = kernel32.GetCurrentProcess()
+            try:
+                psapi = ctypes.windll.psapi
+                psapi.EmptyWorkingSet.argtypes = [ctypes.c_void_p]
+                psapi.EmptyWorkingSet.restype = ctypes.c_int
+                trimmed = bool(psapi.EmptyWorkingSet(hproc))
+            except Exception:
+                trimmed = False
+            if not trimmed:
+                kernel32.SetProcessWorkingSetSize.argtypes = [
+                    ctypes.c_void_p,
+                    ctypes.c_size_t,
+                    ctypes.c_size_t,
+                ]
+                kernel32.SetProcessWorkingSetSize.restype = ctypes.c_int
+                trimmed = bool(kernel32.SetProcessWorkingSetSize(hproc, ctypes.c_size_t(-1), ctypes.c_size_t(-1)))
+        except Exception:
+            trimmed = False
+    return {"ok": True, "gc_collected": collected, "trimmed": trimmed}
+
+
+def _idle_memory_trimmer_loop() -> None:
+    """Periodically trim unused RAM every 90s while no job is running."""
+    import time
+
+    while True:
+        time.sleep(90)
+        try:
+            if not _has_active_jobs():
+                trim_process_memory()
+        except Exception:
+            pass
+
+
+_TRIMMER_THREAD_STARTED = False
+
+
+def _ensure_idle_trimmer() -> None:
+    global _TRIMMER_THREAD_STARTED
+    if _TRIMMER_THREAD_STARTED:
+        return
+    _TRIMMER_THREAD_STARTED = True
+    threading.Thread(target=_idle_memory_trimmer_loop, daemon=True, name="musique-ram-trimmer").start()
+
+
+_ensure_idle_trimmer()
+
+
+@app.post("/api/system/trim-memory")
+def api_trim_memory() -> dict:
+    return trim_process_memory()
+
+
+@app.post("/api/window/show")
+def api_window_show() -> dict:
+    if _WINDOW_SHOW_CB is not None:
+        try:
+            _WINDOW_SHOW_CB()
+            return {"ok": True, "shown": True}
+        except Exception:
+            pass
+    return {"ok": True, "shown": False}
+
+
 @app.post("/api/shutdown")
 def api_shutdown() -> dict:
     def _exit_soon() -> None:
         import time
 
-        time.sleep(0.4)
+        time.sleep(0.25)
+        if _APP_EXIT_CB is not None:
+            try:
+                _APP_EXIT_CB()
+                return
+            except Exception:
+                pass
         os._exit(0)
 
     threading.Thread(target=_exit_soon, daemon=True).start()
@@ -2897,6 +3007,7 @@ def api_library() -> dict:
                         "type": ext.lstrip("."),
                         "size_bytes": st.st_size,
                         "created_at": st.st_mtime,
+                        "full_path": str(entry.resolve()),
                     }
                 )
     downloads.sort(key=lambda x: x["created_at"], reverse=True)
@@ -2912,11 +3023,15 @@ def api_library() -> dict:
             try:
                 meta = json.loads(meta_file.read_text(encoding="utf-8"))
                 meta["folder"] = folder.name
+                meta["full_path"] = str(folder.resolve())
                 meta.setdefault("created_at", folder.stat().st_mtime)
                 # Ensure all listed stem files actually exist
                 meta["stems"] = [
                     s for s in meta.get("stems", []) if (folder / s.get("filename", "")).is_file()
                 ]
+                meta["total_size_bytes"] = sum(
+                    (folder / s["filename"]).stat().st_size for s in meta["stems"]
+                )
                 if meta["stems"]:
                     stems.append(meta)
             except Exception:
@@ -2980,17 +3095,70 @@ def api_file_stem_peaks(folder: str, filename: str, bins: int = 180) -> dict:
 
 
 def _reveal_in_explorer(path: Path) -> None:
-    """Open Windows Explorer highlighting the newly exported file (best-effort)."""
+    """Open Windows Explorer highlighting the exact file or folder (avoids opening Documents on paths with spaces)."""
     if sys.platform != "win32":
         return
+    resolved = path.resolve()
+    if not resolved.exists():
+        parent = resolved.parent
+        if parent.exists():
+            try:
+                os.startfile(str(parent))  # type: ignore[attr-defined]
+            except Exception:
+                pass
+        return
+
+    # 1. Preferred: Win32 Shell API (100% immune to spaces, commas, unicode, or Explorer quoting bugs)
     try:
-        resolved = path.resolve()
-        subprocess.Popen(["explorer.exe", f"/select,{resolved}"])
-    except Exception:
+        ole32 = ctypes.windll.ole32
+        shell32 = ctypes.windll.shell32
+        ole32.CoInitialize.argtypes = [ctypes.c_void_p]
+        ole32.CoInitialize.restype = ctypes.c_long
+        ole32.CoUninitialize.argtypes = []
+        ole32.CoUninitialize.restype = None
+        shell32.ILCreateFromPathW.argtypes = [ctypes.c_wchar_p]
+        shell32.ILCreateFromPathW.restype = ctypes.c_void_p
+        shell32.SHOpenFolderAndSelectItems.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint,
+            ctypes.c_void_p,
+            ctypes.c_uint,
+        ]
+        shell32.SHOpenFolderAndSelectItems.restype = ctypes.c_long
+        shell32.ILFree.argtypes = [ctypes.c_void_p]
+        shell32.ILFree.restype = None
+
+        hr_init = ole32.CoInitialize(None)
+        pidl = None
         try:
-            os.startfile(str(path.parent.resolve()))  # type: ignore[attr-defined]
-        except Exception:
-            pass
+            pidl = shell32.ILCreateFromPathW(str(resolved))
+            if pidl:
+                hr = shell32.SHOpenFolderAndSelectItems(pidl, 0, None, 0)
+                if hr == 0:
+                    return
+        finally:
+            if pidl:
+                shell32.ILFree(pidl)
+            if hr_init in (0, 1):
+                ole32.CoUninitialize()
+    except Exception:
+        pass
+
+    # 2. Fallback: raw Explorer command string so /select, stays OUTSIDE quotes
+    try:
+        if resolved.is_dir():
+            os.startfile(str(resolved))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(f'explorer.exe /select,"{resolved}"')
+        return
+    except Exception:
+        pass
+
+    # 3. Last resort: open parent directory
+    try:
+        os.startfile(str(resolved.parent if resolved.is_file() else resolved))  # type: ignore[attr-defined]
+    except Exception:
+        pass
 
 
 @app.post("/api/mixer/export", response_model=None)
@@ -3244,8 +3412,7 @@ def _cleanup_paths(paths: list[Path]) -> None:
         _remove_file_quiet(p)
 
 
-@app.post("/api/mixer/export-reaper", response_model=None)
-def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse | dict:
+def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
     except ValueError as exc:
@@ -3253,9 +3420,16 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse |
     if not folder_path.is_dir():
         raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
 
+    daw_id = payload.daw if payload.daw in DAW_PROFILES else "reaper"
+    profile = DAW_PROFILES[daw_id]
+    is_reaper = daw_id == "reaper"
+    is_dawproject = daw_id == "dawproject"
+    force_wav = not is_reaper
+
     ffmpeg_path = get_ffmpeg_path()
     speed = max(0.5, min(2.0, float(payload.speed or 1.0)))
     pitch = max(-12, min(12, int(payload.pitch_semitones or 0)))
+    eff_bpm = max(20.0, min(320.0, float(payload.bpm or 120.0) * speed))
     eq_gains = [max(-12.0, min(12.0, float(g))) for g in (payload.eq_gains or [])] if payload.eq_gains else []
     has_master_eq = bool(payload.eq_enabled and len(eq_gains) == 5 and any(abs(g) >= 0.1 for g in eq_gains))
     has_track_eq = any(
@@ -3276,31 +3450,34 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse |
         if not track_path.is_file():
             continue
 
-        arc_name = sanitize_filename(track_path.stem, max_length=72) + (".wav" if do_bake else track_path.suffix.lower())
+        need_wav_convert = bool(ffmpeg_path and (do_bake or (force_wav and track_path.suffix.lower() != ".wav")))
+        out_ext = ".wav" if (do_bake or (need_wav_convert and force_wav)) else track_path.suffix.lower()
+        arc_name = sanitize_filename(track_path.stem, max_length=72) + out_ext
         use_path = track_path
 
-        if do_bake and ffmpeg_path:
+        if need_wav_convert and ffmpeg_path:
             filters: list[str] = []
-            if tr.eq and len(tr.eq) == 3:
-                eq_l, eq_m, eq_h = (max(-12.0, min(12.0, float(v))) for v in tr.eq)
-                if abs(eq_l) >= 0.1:
-                    filters.append(f"bass=g={eq_l:.2f}:f=100:w=0.7")
-                if abs(eq_m) >= 0.1:
-                    filters.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
-                if abs(eq_h) >= 0.1:
-                    filters.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
-            filters.extend(_build_pitch_filters(pitch, speed, ffmpeg_path))
-            if has_master_eq:
-                if abs(eq_gains[0]) >= 0.1:
-                    filters.append(f"bass=g={eq_gains[0]:.2f}:f=60:w=0.7")
-                if abs(eq_gains[1]) >= 0.1:
-                    filters.append(f"equalizer=f=250:t=q:w=1.1:g={eq_gains[1]:.2f}")
-                if abs(eq_gains[2]) >= 0.1:
-                    filters.append(f"equalizer=f=1000:t=q:w=1.1:g={eq_gains[2]:.2f}")
-                if abs(eq_gains[3]) >= 0.1:
-                    filters.append(f"equalizer=f=4000:t=q:w=1.2:g={eq_gains[3]:.2f}")
-                if abs(eq_gains[4]) >= 0.1:
-                    filters.append(f"treble=g={eq_gains[4]:.2f}:f=12000:w=0.7")
+            if do_bake:
+                if tr.eq and len(tr.eq) == 3:
+                    eq_l, eq_m, eq_h = (max(-12.0, min(12.0, float(v))) for v in tr.eq)
+                    if abs(eq_l) >= 0.1:
+                        filters.append(f"bass=g={eq_l:.2f}:f=100:w=0.7")
+                    if abs(eq_m) >= 0.1:
+                        filters.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
+                    if abs(eq_h) >= 0.1:
+                        filters.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
+                filters.extend(_build_pitch_filters(pitch, speed, ffmpeg_path))
+                if has_master_eq:
+                    if abs(eq_gains[0]) >= 0.1:
+                        filters.append(f"bass=g={eq_gains[0]:.2f}:f=60:w=0.7")
+                    if abs(eq_gains[1]) >= 0.1:
+                        filters.append(f"equalizer=f=250:t=q:w=1.1:g={eq_gains[1]:.2f}")
+                    if abs(eq_gains[2]) >= 0.1:
+                        filters.append(f"equalizer=f=1000:t=q:w=1.1:g={eq_gains[2]:.2f}")
+                    if abs(eq_gains[3]) >= 0.1:
+                        filters.append(f"equalizer=f=4000:t=q:w=1.2:g={eq_gains[3]:.2f}")
+                    if abs(eq_gains[4]) >= 0.1:
+                        filters.append(f"treble=g={eq_gains[4]:.2f}:f=12000:w=0.7")
 
             tmp_wav = tempfile.NamedTemporaryFile(delete=False, suffix=".wav", dir=str(TEMP_DIR))
             tmp_wav_path = Path(tmp_wav.name)
@@ -3309,13 +3486,16 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse |
             cmd = [ffmpeg_path, "-y", "-i", str(track_path)]
             if filters:
                 cmd.extend(["-af", ",".join(filters)])
-            cmd.extend(["-codec:a", "pcm_s16le", str(tmp_wav_path)])
+            cmd.extend(["-ar", "44100", "-ac", "2", "-codec:a", "pcm_s16le", str(tmp_wav_path)])
             proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and tmp_wav_path.is_file():
                 use_path = tmp_wav_path
             else:
                 _cleanup_paths(temp_files)
-                raise HTTPException(status_code=500, detail=f"Erro ao renderizar faixa para o REAPER: {proc.stderr[-250:]}")
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Erro ao renderizar faixa para {profile['name']}: {proc.stderr[-250:]}",
+                )
 
         dur = _probe_audio_duration(use_path, ffmpeg_path)
         audio_entries.append((f"Audio/{arc_name}", use_path))
@@ -3337,35 +3517,143 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse |
 
     display_name = _get_stem_display_name(folder_path, payload.folder)
     safe_name = sanitize_filename(display_name, max_length=72)
-    rpp_text = _build_reaper_rpp(
-        tracks_info=tracks_info,
+    dest_root = get_downloads_dir()
+
+    # ----- REAPER (.RPP) -----
+    if is_reaper:
+        rpp_text = _build_reaper_rpp(
+            tracks_info=tracks_info,
+            bpm=float(payload.bpm or 120.0),
+            speed=speed,
+            pitch_semitones=pitch,
+            master_volume=float(payload.master_volume if payload.master_volume is not None else 1.0),
+            baked=do_bake,
+        )
+        if payload.save_to_disk:
+            proj_dir = dest_root / f"{safe_name} - REAPER"
+            audio_dir = proj_dir / "Audio"
+            try:
+                audio_dir.mkdir(parents=True, exist_ok=True)
+                rpp_path = proj_dir / f"{safe_name}.rpp"
+                rpp_path.write_text(rpp_text, encoding="utf-8")
+                for arc, src_path in audio_entries:
+                    shutil.copy2(str(src_path), str(audio_dir / Path(arc).name))
+            except Exception as exc:
+                _cleanup_paths(temp_files)
+                raise HTTPException(status_code=500, detail=f"Erro ao salvar projeto do REAPER: {exc}") from exc
+            _cleanup_paths(temp_files)
+            _reveal_in_explorer(rpp_path)
+            return {
+                "ok": True,
+                "daw": daw_id,
+                "daw_name": profile["name"],
+                "saved_path": str(rpp_path),
+                "filename": rpp_path.name,
+                "folder": str(proj_dir),
+            }
+
+        tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
+        tmp_zip_path = Path(tmp_zip.name)
+        tmp_zip.close()
+        temp_files.append(tmp_zip_path)
+        try:
+            with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                zf.writestr(f"{safe_name}.rpp", rpp_text.encode("utf-8"))
+                for arc, src_path in audio_entries:
+                    compress = zipfile.ZIP_STORED if arc.lower().endswith(".mp3") else zipfile.ZIP_DEFLATED
+                    zf.write(src_path, arcname=arc, compress_type=compress)
+        except Exception as exc:
+            _cleanup_paths(temp_files)
+            raise HTTPException(status_code=500, detail=f"Erro ao gerar ZIP do REAPER: {exc}") from exc
+        return FileResponse(
+            tmp_zip_path,
+            media_type="application/zip",
+            filename=f"{safe_name}_REAPER.zip",
+            background=BackgroundTask(_cleanup_paths, temp_files),
+        )
+
+    # ----- DAWproject (.dawproject — Studio One / Bitwig / Cubase 14+) -----
+    if is_dawproject:
+        try:
+            dp_bytes = build_dawproject_bytes(
+                tracks_info=tracks_info,
+                bpm=eff_bpm,
+                master_volume=float(payload.master_volume if payload.master_volume is not None else 1.0),
+                title=display_name,
+                audio_entries=audio_entries,
+                app_version=app.version,
+            )
+        except Exception as exc:
+            _cleanup_paths(temp_files)
+            raise HTTPException(status_code=500, detail=f"Erro ao gerar .dawproject: {exc}") from exc
+
+        if payload.save_to_disk:
+            try:
+                dest_root.mkdir(parents=True, exist_ok=True)
+                dp_path = dest_root / f"{safe_name}.dawproject"
+                dp_path.write_bytes(dp_bytes)
+            except Exception as exc:
+                _cleanup_paths(temp_files)
+                raise HTTPException(status_code=500, detail=f"Erro ao salvar .dawproject: {exc}") from exc
+            _cleanup_paths(temp_files)
+            _reveal_in_explorer(dp_path)
+            return {
+                "ok": True,
+                "daw": daw_id,
+                "daw_name": profile["name"],
+                "saved_path": str(dp_path),
+                "filename": dp_path.name,
+                "folder": str(dest_root),
+            }
+
+        tmp_dp = tempfile.NamedTemporaryFile(delete=False, suffix=".dawproject", dir=str(TEMP_DIR))
+        tmp_dp_path = Path(tmp_dp.name)
+        tmp_dp.write(dp_bytes)
+        tmp_dp.close()
+        temp_files.append(tmp_dp_path)
+        return FileResponse(
+            tmp_dp_path,
+            media_type="application/octet-stream",
+            filename=f"{safe_name}.dawproject",
+            background=BackgroundTask(_cleanup_paths, temp_files),
+        )
+
+    # ----- FL Studio / Ableton Live / Logic Pro / Cubase & Pro Tools (WAV 44.1kHz + Tempo MIDI + Guide) -----
+    midi_bytes = build_tempo_midi(bpm=eff_bpm, title=safe_name)
+    midi_name = f"{safe_name}_TempoMap.mid"
+    guide_name = profile["guide_file"] or "LEIA-ME.txt"
+    guide_text = build_daw_guide(
+        daw_id=daw_id,
+        title=safe_name,
         bpm=float(payload.bpm or 120.0),
         speed=speed,
         pitch_semitones=pitch,
-        master_volume=float(payload.master_volume if payload.master_volume is not None else 1.0),
+        tracks_info=tracks_info,
         baked=do_bake,
     )
+    suffix_label = profile["folder_suffix"]
 
     if payload.save_to_disk:
-        dest_root = get_downloads_dir()
-        proj_dir = dest_root / f"{safe_name} - REAPER"
+        proj_dir = dest_root / f"{safe_name} - {suffix_label}"
         audio_dir = proj_dir / "Audio"
         try:
             audio_dir.mkdir(parents=True, exist_ok=True)
-            rpp_path = proj_dir / f"{safe_name}.rpp"
-            rpp_path.write_text(rpp_text, encoding="utf-8")
+            midi_path = proj_dir / midi_name
+            midi_path.write_bytes(midi_bytes)
+            (proj_dir / guide_name).write_text(guide_text, encoding="utf-8")
             for arc, src_path in audio_entries:
-                rel_name = Path(arc).name
-                shutil.copy2(str(src_path), str(audio_dir / rel_name))
+                shutil.copy2(str(src_path), str(audio_dir / Path(arc).name))
         except Exception as exc:
             _cleanup_paths(temp_files)
-            raise HTTPException(status_code=500, detail=f"Erro ao salvar projeto do REAPER: {exc}") from exc
+            raise HTTPException(status_code=500, detail=f"Erro ao salvar pacote para {profile['name']}: {exc}") from exc
         _cleanup_paths(temp_files)
-        _reveal_in_explorer(rpp_path)
+        _reveal_in_explorer(midi_path)
         return {
             "ok": True,
-            "saved_path": str(rpp_path),
-            "filename": rpp_path.name,
+            "daw": daw_id,
+            "daw_name": profile["name"],
+            "saved_path": str(midi_path),
+            "filename": midi_path.name,
             "folder": str(proj_dir),
         }
 
@@ -3373,23 +3661,32 @@ def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse |
     tmp_zip_path = Path(tmp_zip.name)
     tmp_zip.close()
     temp_files.append(tmp_zip_path)
-
+    zip_slug = sanitize_filename(suffix_label, max_length=24).replace(" ", "_")
     try:
         with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-            zf.writestr(f"{safe_name}.rpp", rpp_text.encode("utf-8"))
+            zf.writestr(midi_name, midi_bytes)
+            zf.writestr(guide_name, guide_text.encode("utf-8"))
             for arc, src_path in audio_entries:
-                compress = zipfile.ZIP_STORED if arc.lower().endswith(".mp3") else zipfile.ZIP_DEFLATED
-                zf.write(src_path, arcname=arc, compress_type=compress)
+                zf.write(src_path, arcname=arc, compress_type=zipfile.ZIP_DEFLATED)
     except Exception as exc:
         _cleanup_paths(temp_files)
-        raise HTTPException(status_code=500, detail=f"Erro ao gerar ZIP do REAPER: {exc}") from exc
-
+        raise HTTPException(status_code=500, detail=f"Erro ao gerar ZIP para {profile['name']}: {exc}") from exc
     return FileResponse(
         tmp_zip_path,
         media_type="application/zip",
-        filename=f"{safe_name}_REAPER.zip",
+        filename=f"{safe_name}_{zip_slug}.zip",
         background=BackgroundTask(_cleanup_paths, temp_files),
     )
+
+
+@app.post("/api/mixer/export-daw", response_model=None)
+def api_mixer_export_daw(payload: MixerDawExportRequest) -> FileResponse | dict:
+    return _run_daw_export(payload)
+
+
+@app.post("/api/mixer/export-reaper", response_model=None)
+def api_mixer_export_reaper(payload: MixerReaperExportRequest) -> FileResponse | dict:
+    return _run_daw_export(MixerDawExportRequest(**payload.model_dump(), daw="reaper"))
 
 
 @app.post("/api/mixer/pitch-stems")
@@ -4083,6 +4380,20 @@ def api_open_folder(payload: OpenFolderRequest) -> dict:
         base = ai_d if ai_d is not None else Path(get_python_executable()).parent
     else:
         base = get_downloads_dir() if payload.target == "downloads" else STEMS_DIR
+
+    if payload.reveal_file:
+        try:
+            if payload.folder:
+                target_file = safe_resolve(base, payload.folder, payload.reveal_file)
+            else:
+                target_file = safe_resolve(base, payload.reveal_file)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not target_file.exists():
+            raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
+        _reveal_in_explorer(target_file)
+        return {"ok": True}
+
     if payload.folder:
         try:
             target_path = safe_resolve(base, payload.folder)
@@ -4092,12 +4403,12 @@ def api_open_folder(payload: OpenFolderRequest) -> dict:
         target_path = base.resolve()
 
     if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Pasta nÃ£o encontrada.")
+        raise HTTPException(status_code=404, detail="Pasta não encontrada.")
 
     try:
         os.startfile(str(target_path))  # type: ignore[attr-defined]
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"NÃ£o foi possÃ­vel abrir a pasta: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"Não foi possível abrir a pasta: {exc}") from exc
     return {"ok": True}
 
 

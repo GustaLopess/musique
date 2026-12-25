@@ -473,10 +473,10 @@ function initSplash() {
   const splash = $("app-splash");
   if (!splash) return;
   const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const delay = reduceMotion ? 0 : 600;
+  const delay = reduceMotion ? 0 : 80;
   setTimeout(() => {
     splash.classList.add("splash-exit");
-    setTimeout(() => splash.remove(), 900);
+    setTimeout(() => splash.remove(), 220);
   }, delay);
 }
 
@@ -503,9 +503,12 @@ function initSnowFlakes() {
 }
 
 function tickSnow() {
-  if (!snowState.running || !snowState.ctx || !snowState.canvas) return;
+  if (!snowState.running || !snowState.ctx || !snowState.canvas) {
+    snowState.raf = null;
+    return;
+  }
   if (document.hidden) {
-    snowState.raf = requestAnimationFrame(tickSnow);
+    snowState.raf = null;
     return;
   }
   const { ctx, canvas, flakes } = snowState;
@@ -1525,9 +1528,11 @@ function pollJob(jobId) {
 }
 
 /* Library */
-async function openFolder(target, folder = null) {
+async function openFolder(target, folder = null, revealFile = null) {
   try {
-    const body = folder ? { target, folder } : { target };
+    const body = { target };
+    if (folder) body.folder = folder;
+    if (revealFile) body.reveal_file = revealFile;
     await apiJson("/api/open-folder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1652,42 +1657,9 @@ function renderDownloads(items) {
     const actions = document.createElement("div");
     actions.className = "dl-h-right";
 
-    if (!isMp4) {
-      const modeSelect = document.createElement("select");
-      modeSelect.className = "compact-select";
-      STEM_MODE_OPTIONS.forEach(([val, text]) => {
-        const opt = document.createElement("option");
-        opt.value = val;
-        opt.textContent = text;
-        modeSelect.appendChild(opt);
-      });
-
-      const sepBtn = document.createElement("button");
-      sepBtn.type = "button";
-      sepBtn.className = "btn btn-primary btn-xs";
-      sepBtn.textContent = "Separar";
-      sepBtn.title = "Separar faixas com IA";
-      sepBtn.addEventListener("click", () => {
-        if (state.activeJobId) {
-          showToast("Aguarde a tarefa atual terminar.");
-          return;
-        }
-        separateExisting(item.filename, modeSelect.value);
-      });
-
-      actions.append(modeSelect, sepBtn);
-    }
-
-    const keyBtn = document.createElement("button");
-    keyBtn.type = "button";
-    keyBtn.className = "btn btn-secondary btn-xs";
-    keyBtn.textContent = "Tom";
-    keyBtn.title = "Detectar tom (EN/PT), confiança, relativo e BPM deste arquivo";
-    keyBtn.addEventListener("click", async () => {
-      keyBtn.disabled = true;
-      const oldText = keyBtn.textContent;
-      keyBtn.textContent = "...";
+    const runKeyAnalysis = async () => {
       try {
+        showToast(`Analisando tom e BPM de "${item.title}"...`);
         const res = await apiJson(`/api/files/download-analysis/${encodeSegment(item.filename)}`);
         const parts = [];
         if (res.key?.label) {
@@ -1701,18 +1673,10 @@ function renderDownloads(items) {
         showToastCard({ title: item.title, message: summary, type: "info", duration: 6500 });
       } catch (err) {
         showToast(err.message, "error");
-      } finally {
-        keyBtn.disabled = false;
-        keyBtn.textContent = oldText;
       }
-    });
+    };
 
-    const renBtn = document.createElement("button");
-    renBtn.type = "button";
-    renBtn.className = "btn btn-ghost btn-xs";
-    renBtn.textContent = "✎";
-    renBtn.title = "Renomear arquivo";
-    renBtn.addEventListener("click", async () => {
+    const runRename = async () => {
       const next = await appPrompt("Novo nome para o arquivo:", item.title, { title: "Renomear Download" });
       if (!next || next.trim() === item.title) return;
       try {
@@ -1726,21 +1690,9 @@ function renderDownloads(items) {
       } catch (err) {
         showToast(err.message);
       }
-    });
+    };
 
-    const dlLink = document.createElement("a");
-    dlLink.className = "btn btn-secondary btn-xs";
-    dlLink.href = `/api/files/download/${encodeSegment(item.filename)}`;
-    dlLink.download = item.filename;
-    dlLink.innerHTML = '↓<span class="dl-btn-label"> Baixar</span>';
-    dlLink.title = "Baixar arquivo";
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn btn-danger btn-xs";
-    delBtn.textContent = "×";
-    delBtn.title = "Excluir arquivo";
-    delBtn.addEventListener("click", async () => {
+    const runDelete = async () => {
       if (!(await appConfirm(`Excluir "${item.filename}"?`, { title: "Excluir arquivo", okText: "Excluir" }))) return;
       try {
         await apiJson(`/api/library/download/${encodeSegment(item.filename)}`, { method: "DELETE" });
@@ -1749,9 +1701,125 @@ function renderDownloads(items) {
       } catch (err) {
         showToast(err.message);
       }
+    };
+
+    const buildDownloadCtxItems = () => {
+      const menu = [];
+      if (!isMp4) {
+        menu.push({
+          icon: "▶",
+          label: "Ouvir no Player",
+          primary: true,
+          onClick: () => {
+            const mp3Items = filtered.filter((it) => {
+              const mp4 = (it.type || "").toLowerCase() === "mp4" || it.filename.toLowerCase().endsWith(".mp4");
+              return !mp4;
+            });
+            const queue = mp3Items.map((it) => ({
+              src: `/api/files/download/${encodeSegment(it.filename)}`,
+              title: it.title || it.filename,
+              subtitle: `Download • ${formatBytes(it.size_bytes)}`,
+            }));
+            const idx = mp3Items.findIndex((it) => it.filename === item.filename);
+            playInSpotifyBar(
+              `/api/files/download/${encodeSegment(item.filename)}`,
+              item.title,
+              `Download • ${formatBytes(item.size_bytes)}`,
+              queue,
+              idx >= 0 ? idx : 0
+            );
+          },
+        });
+        menu.push({
+          icon: "✦",
+          label: "Separar Faixas",
+          submenu: STEM_MODE_OPTIONS.map(([val, text]) => ({
+            label: text,
+            onClick: () => {
+              if (state.activeJobId) {
+                showToast("Aguarde a tarefa atual terminar.");
+                return;
+              }
+              separateExisting(item.filename, val);
+            },
+          })),
+        });
+      }
+      menu.push({ icon: "♪", label: "Detectar Tom e BPM", onClick: runKeyAnalysis });
+      menu.push({ sep: true });
+      if (!isMp4) {
+        menu.push({ icon: "☁", label: "Enviar para Nuvem", onClick: () => shareDownloadFromMenu(item) });
+      }
+      menu.push({
+        icon: "↓",
+        label: "Baixar Arquivo",
+        onClick: () => triggerFileDownload(`/api/files/download/${encodeSegment(item.filename)}`, item.filename),
+      });
+      if (isLocalDesktopClient()) {
+        menu.push({
+          icon: "📁",
+          label: "Mostrar na Pasta (Explorer)",
+          onClick: () => openFolder("downloads", null, item.filename),
+        });
+      }
+      menu.push({ icon: "✎", label: "Renomear", onClick: runRename });
+      menu.push({
+        icon: "ℹ",
+        label: "Propriedades",
+        onClick: () => openPropertiesModal({
+          badge: isMp4 ? "VÍDEO MP4" : "ÁUDIO MP3",
+          title: item.title,
+          rows: [
+            ["Arquivo", item.filename],
+            ["Tipo", isMp4 ? "Vídeo MP4" : "Áudio MP3"],
+            ["Tamanho", formatBytes(item.size_bytes || 0)],
+            ["Modificado em", item.created_at ? new Date(item.created_at * 1000).toLocaleString("pt-BR") : "—"],
+            ["Faixas separadas", hasSplit ? "Sim (aba DAW)" : "Ainda não"],
+          ],
+          path: item.full_path || "",
+          reveal: isLocalDesktopClient() ? () => openFolder("downloads", null, item.filename) : null,
+        }),
+      });
+      menu.push({ sep: true });
+      menu.push({ icon: "×", label: "Excluir", danger: true, onClick: runDelete });
+      return menu;
+    };
+
+    if (!isMp4) {
+      const sepBtn = document.createElement("button");
+      sepBtn.type = "button";
+      sepBtn.className = "btn btn-primary btn-xs";
+      sepBtn.textContent = "Separar";
+      sepBtn.title = "Separar faixas (clique direito ou ⋯ para escolher o modo)";
+      sepBtn.addEventListener("click", () => {
+        if (state.activeJobId) {
+          showToast("Aguarde a tarefa atual terminar.");
+          return;
+        }
+        separateExisting(item.filename, "4stems_ft");
+      });
+      actions.appendChild(sepBtn);
+    }
+
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "btn btn-ghost btn-xs btn-more-dots";
+    moreBtn.textContent = "⋯";
+    moreBtn.title = "Mais opções (ou clique com o botão direito)";
+    moreBtn.setAttribute("aria-label", `Mais opções para ${item.title}`);
+    moreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const r = moreBtn.getBoundingClientRect();
+      openContextMenu(r.right, r.bottom + 4, buildDownloadCtxItems());
+    });
+    actions.appendChild(moreBtn);
+
+    card.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openContextMenu(e.clientX, e.clientY, buildDownloadCtxItems());
     });
 
-    actions.append(keyBtn, renBtn, dlLink, delBtn);
     card.append(left, actions);
     container.appendChild(card);
   }
@@ -1812,17 +1880,7 @@ function renderStemsLibrary(items) {
     const actions = document.createElement("div");
     actions.className = "lib-actions";
 
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.className = "btn btn-primary btn-sm";
-    openBtn.textContent = "Abrir na DAW";
-    openBtn.addEventListener("click", () => openMixer(item));
-
-    const renBtn = document.createElement("button");
-    renBtn.type = "button";
-    renBtn.className = "btn btn-ghost btn-sm";
-    renBtn.textContent = "Renomear";
-    renBtn.addEventListener("click", async () => {
+    const runRenameStem = async () => {
       const next = await appPrompt("Novo nome para estas faixas:", item.source_name || item.folder, { title: "Renomear Faixas" });
       if (!next || next.trim() === (item.source_name || item.folder)) return;
       try {
@@ -1836,24 +1894,9 @@ function renderStemsLibrary(items) {
       } catch (err) {
         showToast(err.message);
       }
-    });
+    };
 
-    const zipLink = document.createElement("a");
-    zipLink.className = "btn btn-secondary btn-sm";
-    zipLink.href = `/api/files/stem-zip/${encodeSegment(item.folder)}`;
-    zipLink.textContent = "ZIP";
-
-    const folderBtn = document.createElement("button");
-    folderBtn.type = "button";
-    folderBtn.className = "btn btn-ghost btn-sm";
-    folderBtn.textContent = "Pasta";
-    folderBtn.addEventListener("click", () => openFolder("stems", item.folder));
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn btn-danger btn-sm";
-    delBtn.textContent = "Excluir";
-    delBtn.addEventListener("click", async () => {
+    const runDeleteStem = async () => {
       if (!(await appConfirm(`Excluir as faixas separadas de "${item.source_name}"?`, { title: "Excluir Faixas", okText: "Excluir" }))) return;
       try {
         await apiJson(`/api/library/stems/${encodeSegment(item.folder)}`, { method: "DELETE" });
@@ -1863,9 +1906,92 @@ function renderStemsLibrary(items) {
       } catch (err) {
         showToast(err.message);
       }
+    };
+
+    const runSaveZip = async () => {
+      if (!isLocalDesktopClient()) {
+        window.location.href = `/api/files/stem-zip/${encodeSegment(item.folder)}`;
+        return;
+      }
+      try {
+        const info = await apiJson(`/api/files/stem-zip-save/${encodeSegment(item.folder)}`, { method: "POST" });
+        showToastCard({ title: "ZIP de faixas salvo!", message: `Salvo em: ${info.saved_path}`, type: "success", duration: 7500 });
+      } catch (err) {
+        showToast(err.message || "Erro ao salvar ZIP.", "error");
+      }
+    };
+
+    const buildStemCtxItems = () => {
+      const menu = [
+        { icon: "♫", label: "Abrir na DAW", primary: true, onClick: () => openMixer(item) },
+        { sep: true },
+        {
+          icon: "↗",
+          label: "Exportar para DAW",
+          submenu: Object.entries(DAW_EXPORT_META).map(([dawId, info]) => ({
+            label: info.short,
+            onClick: () => exportDawProject(dawId, item),
+          })),
+        },
+        { icon: "🗜", label: "Salvar Faixas (ZIP)", onClick: runSaveZip },
+        { sep: true },
+        { icon: "☁", label: "Enviar para Nuvem", onClick: () => shareStemsFromMenu(item) },
+      ];
+      if (isLocalDesktopClient()) {
+        menu.push({ icon: "📁", label: "Abrir Pasta no Explorer", onClick: () => openFolder("stems", item.folder) });
+      }
+      menu.push({ icon: "✎", label: "Renomear", onClick: runRenameStem });
+      menu.push({
+        icon: "ℹ",
+        label: "Propriedades",
+        onClick: () => openPropertiesModal({
+          badge: "PROJETO DAW",
+          title: item.source_name || item.folder,
+          rows: [
+            ["Modo", MODE_SHORT[item.mode] || item.mode],
+            ["Formato", (item.format || "mp3").toUpperCase()],
+            ["Faixas", `${(item.stems || []).length} arquivos`],
+            ["Tamanho total", item.total_size_bytes ? formatBytes(item.total_size_bytes) : "—"],
+            ["Criado em", item.created_at ? new Date(item.created_at * 1000).toLocaleString("pt-BR") : "—"],
+          ],
+          path: item.full_path || "",
+          stems: (item.stems || []).map((s) => ({
+            label: s.label || s.key,
+            size: s.size_bytes ? formatBytes(s.size_bytes) : s.filename,
+          })),
+          reveal: isLocalDesktopClient() ? () => openFolder("stems", item.folder) : null,
+        }),
+      });
+      menu.push({ sep: true });
+      menu.push({ icon: "×", label: "Excluir Projeto", danger: true, onClick: runDeleteStem });
+      return menu;
+    };
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "btn btn-primary btn-sm";
+    openBtn.textContent = "Abrir na DAW";
+    openBtn.addEventListener("click", () => openMixer(item));
+
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "btn btn-ghost btn-sm btn-more-dots";
+    moreBtn.textContent = "⋯";
+    moreBtn.title = "Mais opções (ou clique com o botão direito)";
+    moreBtn.setAttribute("aria-label", `Mais opções para ${item.source_name || item.folder}`);
+    moreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const r = moreBtn.getBoundingClientRect();
+      openContextMenu(r.right, r.bottom + 4, buildStemCtxItems());
     });
 
-    actions.append(openBtn, renBtn, zipLink, folderBtn, delBtn);
+    card.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openContextMenu(e.clientX, e.clientY, buildStemCtxItems());
+    });
+
+    actions.append(openBtn, moreBtn);
     card.append(title, meta, actions);
     container.appendChild(card);
   }
@@ -2600,27 +2726,94 @@ async function loadCommunity() {
       impBtn.textContent = tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App";
       impBtn.addEventListener("click", () => importCommunityTrack(tr, impBtn));
 
-      let directDl = null;
-      if (tr.public_url) {
-        directDl = document.createElement("a");
-        directDl.className = "btn btn-secondary btn-sm";
-        directDl.href = tr.public_url;
-        directDl.download = "";
-        directDl.target = "_blank";
-        directDl.rel = "noopener";
-        directDl.textContent = "↓ Baixar Arquivo";
-        directDl.title = "Salvar arquivo diretamente neste aparelho";
-      }
+      const buildCommunityCtx = () => {
+        const menu = [];
+        if (tr.kind === "mp3" && tr.public_url) {
+          menu.push({
+            icon: "▶",
+            label: "Ouvir no Player",
+            primary: true,
+            onClick: () => {
+              const mp3Tracks = tracks.filter((t) => t.kind === "mp3" && t.public_url);
+              const queue = mp3Tracks.map((t) => ({
+                src: t.public_url,
+                title: t.title || "Música",
+                subtitle: `Nuvem • por ${t.shared_by || "Comunidade"}`,
+              }));
+              const idx = mp3Tracks.findIndex((t) => t.id === tr.id);
+              playInSpotifyBar(tr.public_url, tr.title || "Música", `Nuvem • por ${tr.shared_by || "Comunidade"}`, queue, idx >= 0 ? idx : 0);
+            },
+          });
+        }
+        menu.push({
+          icon: "↓",
+          label: tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App",
+          onClick: () => importCommunityTrack(tr, impBtn),
+        });
+        if (tr.public_url) {
+          menu.push({
+            icon: "↗",
+            label: "Baixar Arquivo Direto",
+            onClick: () => triggerFileDownload(tr.public_url, tr.title || ""),
+          });
+          menu.push({
+            icon: "⧉",
+            label: "Copiar Link",
+            onClick: async () => {
+              try {
+                await navigator.clipboard.writeText(tr.public_url);
+                showToast("Link copiado!");
+              } catch {
+                showToast("Não foi possível copiar o link.", "error");
+              }
+            },
+          });
+        }
+        menu.push({
+          icon: "ℹ",
+          label: "Propriedades",
+          onClick: () => openPropertiesModal({
+            badge: tr.kind === "stems_zip" ? "SESSÃO NA NUVEM" : "ÁUDIO NA NUVEM",
+            title: tr.title || "Sem título",
+            rows: [
+              ["Enviado por", tr.shared_by || "Anônimo"],
+              ["Tipo", tr.kind === "stems_zip" ? `Sessão DAW (${MODE_SHORT[tr.stem_mode] || tr.stem_mode || "stems"})` : "MP3"],
+              ["Tom", tr.key_label || "—"],
+              ["BPM", tr.bpm ? `${Math.round(Number(tr.bpm))} BPM` : "—"],
+              ["Tamanho", formatBytes(tr.size_bytes || 0)],
+            ],
+            path: tr.public_url || "",
+          }),
+        });
+        menu.push({ sep: true });
+        menu.push({
+          icon: "×",
+          label: "Excluir da Nuvem",
+          danger: true,
+          onClick: () => deleteCommunityTrack(tr, impBtn),
+        });
+        return menu;
+      };
 
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "btn btn-danger btn-sm";
-      delBtn.textContent = "Excluir";
-      delBtn.addEventListener("click", () => deleteCommunityTrack(tr, delBtn));
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "btn btn-ghost btn-sm btn-more-dots";
+      moreBtn.textContent = "⋯";
+      moreBtn.title = "Mais opções (ou clique com o botão direito)";
+      moreBtn.setAttribute("aria-label", `Mais opções para ${tr.title || "música"}`);
+      moreBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const r = moreBtn.getBoundingClientRect();
+        openContextMenu(r.right, r.bottom + 4, buildCommunityCtx());
+      });
 
-      actions.append(impBtn);
-      if (directDl) actions.append(directDl);
-      actions.append(delBtn);
+      card.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openContextMenu(e.clientX, e.clientY, buildCommunityCtx());
+      });
+
+      actions.append(impBtn, moreBtn);
       card.appendChild(actions);
 
       container.appendChild(card);
@@ -3109,7 +3302,17 @@ function closeMixer() {
   closePitchPreview();
   clearLoop();
   for (const t of state.mixer.tracks) {
-    t.audio.src = "";
+    try {
+      t.audio.pause();
+      t.audio.removeAttribute("src");
+      t.audio.load();
+    } catch {}
+    for (const node of [t.gainNode, t.panNode, t.analyser, ...(t.eqNodes || [])]) {
+      if (node && typeof node.disconnect === "function") {
+        try { node.disconnect(); } catch {}
+      }
+    }
+    t.peaks = [];
   }
   state.mixer.tracks = [];
   state.mixer.folder = null;
@@ -3335,40 +3538,110 @@ async function exportMixerMix(format = "mp3", triggerBtn = null) {
   }
 }
 
-async function exportReaperProject() {
-  if (!state.mixer.folder || !state.mixer.tracks.length) return;
-  const btn = $("btn-exp-reaper");
+const DAW_EXPORT_META = {
+  reaper: {
+    badge: "REAPER (.RPP)",
+    short: "REAPER (.RPP)",
+    btn: "Exportar para REAPER",
+    desc: "Cria a pasta <Música> - REAPER com .rpp + Audio/ pronta para abrir com 2 cliques. No celular, baixa em ZIP.",
+  },
+  fl_studio: {
+    badge: "FL STUDIO",
+    short: "FL Studio (WAV + MIDI)",
+    btn: "Exportar para FL Studio",
+    desc: "Gera stems WAV 44.1kHz alinhados + _TempoMap.mid (BPM e compasso) + guia rápido de 3 passos para FL Studio.",
+  },
+  ableton: {
+    badge: "ABLETON LIVE",
+    short: "Ableton Live (WAV + MIDI)",
+    btn: "Exportar para Ableton",
+    desc: "Gera stems WAV 44.1kHz + _TempoMap.mid + guia rápido para arrastar tudo direto na Arrangement View.",
+  },
+  logic: {
+    badge: "LOGIC PRO",
+    short: "Logic Pro / GarageBand",
+    btn: "Exportar para Logic",
+    desc: "Gera stems WAV 44.1kHz + _TempoMap.mid + instruções rápidas para Logic Pro e GarageBand.",
+  },
+  dawproject: {
+    badge: "DAWPROJECT",
+    short: "DAWproject (Studio One / Bitwig / Cubase 14+)",
+    btn: "Exportar .dawproject",
+    desc: "Arquivo universal .dawproject com faixas, volumes, panorâmica, mudo/solo e BPM prontos para abrir direto.",
+  },
+  cubase_protools: {
+    badge: "CUBASE / PRO TOOLS",
+    short: "Cubase / Pro Tools / Outras DAWs",
+    btn: "Exportar WAV Pro",
+    desc: "Gera pacote profissional WAV 44.1kHz PCM 16-bit + mapa de tempo MIDI + ficha técnica da mix.",
+  },
+};
+
+function syncDawExportUI() {
+  const target = $("exp-daw-target")?.value || "reaper";
+  const info = DAW_EXPORT_META[target] || DAW_EXPORT_META.reaper;
+  if ($("exp-daw-badge")) $("exp-daw-badge").textContent = info.badge;
+  if ($("exp-daw-desc")) $("exp-daw-desc").textContent = info.desc;
+  if ($("btn-exp-reaper")) $("btn-exp-reaper").textContent = info.btn;
+}
+
+async function exportDawProject(dawTarget = null, itemOverride = null) {
+  const folder = itemOverride ? itemOverride.folder : state.mixer.folder;
+  if (!folder) return;
+  const daw = dawTarget || $("exp-daw-target")?.value || "reaper";
+  const info = DAW_EXPORT_META[daw] || DAW_EXPORT_META.reaper;
+  const isModalTrigger = !itemOverride;
+  const btn = isModalTrigger ? $("btn-exp-reaper") : null;
   const prev = btn ? btn.textContent : "";
-  const bakeFx = Boolean($("exp-reaper-bake")?.checked);
+  const bakeFx = isModalTrigger ? Boolean($("exp-reaper-bake")?.checked) : false;
+
   if (btn) {
     btn.disabled = true;
-    btn.textContent = bakeFx ? "Renderizando e gerando..." : "Gerando .RPP...";
+    btn.textContent = bakeFx ? "Renderizando e gerando..." : `Gerando (${info.badge})...`;
+  } else {
+    showToast(`Exportando "${itemOverride.source_name || folder}" para ${info.short}...`);
   }
 
-  const tracks = state.mixer.tracks.map((t) => ({
-    filename: t.filename,
-    label: t.label || t.filename.replace(/\.[^.]+$/, ""),
-    volume: t.volume,
-    pan: t.pan ?? 0,
-    muted: Boolean(t.muted),
-    solo: Boolean(t.solo),
-    eq: [...(t.eqGains || [0, 0, 0])],
-  }));
+  const tracks = itemOverride
+    ? (itemOverride.stems || []).map((s) => ({
+        filename: s.filename,
+        label: s.label || s.key || s.filename.replace(/\.[^.]+$/, ""),
+        volume: 1.0,
+        pan: 0.0,
+        muted: false,
+        solo: false,
+        eq: [0, 0, 0],
+      }))
+    : state.mixer.tracks.map((t) => ({
+        filename: t.filename,
+        label: t.label || t.filename.replace(/\.[^.]+$/, ""),
+        volume: t.volume,
+        pan: t.pan ?? 0,
+        muted: Boolean(t.muted),
+        solo: Boolean(t.solo),
+        eq: [...(t.eqGains || [0, 0, 0])],
+      }));
+
+  if (!tracks.length) {
+    if (btn) { btn.disabled = false; btn.textContent = prev; }
+    return;
+  }
 
   try {
     const saveLocal = isLocalDesktopClient();
-    const res = await fetch("/api/mixer/export-reaper", {
+    const res = await fetch("/api/mixer/export-daw", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        folder: state.mixer.folder,
+        daw,
+        folder,
         tracks,
-        master_volume: state.mixer.master ?? 1.0,
-        bpm: state.mixer.baseBpm || 120,
-        speed: state.mixer.speed || 1.0,
-        pitch_semitones: state.mixer.pitch || 0,
-        eq_gains: state.mixer.eqGains,
-        eq_enabled: state.mixer.eqEnabled,
+        master_volume: itemOverride ? 1.0 : (state.mixer.master ?? 1.0),
+        bpm: itemOverride ? 120 : (state.mixer.baseBpm || 120),
+        speed: itemOverride ? 1.0 : (state.mixer.speed || 1.0),
+        pitch_semitones: itemOverride ? 0 : (state.mixer.pitch || 0),
+        eq_gains: itemOverride ? null : state.mixer.eqGains,
+        eq_enabled: itemOverride ? false : state.mixer.eqEnabled,
         bake_fx: bakeFx,
         save_to_disk: saveLocal,
       }),
@@ -3378,11 +3651,11 @@ async function exportReaperProject() {
       throw new Error(errData.detail || `Erro HTTP ${res.status}`);
     }
     if (saveLocal) {
-      const info = await res.json();
+      const out = await res.json();
       if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
       showToastCard({
-        title: "Projeto REAPER salvo!",
-        message: `Salvo em: ${info.saved_path} — dê 2 cliques no .rpp para abrir no REAPER.`,
+        title: `Exportado para ${out.daw_name || info.short}!`,
+        message: `Salvo em: ${out.saved_path}`,
         type: "success",
         duration: 8500,
       });
@@ -3392,26 +3665,33 @@ async function exportReaperProject() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${state.mixer.folder}_REAPER.zip`;
+    const ext = daw === "dawproject" ? "dawproject" : "zip";
+    a.download = `${folder}_${daw}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
     showToastCard({
-      title: "Projeto REAPER pronto!",
-      message: "Extraia o ZIP e abra o arquivo .rpp direto no REAPER.",
+      title: `Pacote ${info.badge} pronto!`,
+      message: daw === "dawproject"
+        ? "Abra o arquivo .dawproject direto no Studio One, Bitwig ou Cubase 14+."
+        : "Extraia o ZIP e siga as instruções incluídas.",
       type: "success",
-      duration: 5000,
+      duration: 5500,
     });
   } catch (err) {
     showToast(err.message, "error");
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = prev;
+      btn.textContent = prev || info.btn;
     }
   }
+}
+
+async function exportReaperProject() {
+  return exportDawProject("reaper");
 }
 
 function setPitchStatus(text, mode = "") {
@@ -3871,7 +4151,107 @@ function openMixer(stemMeta) {
     dlLink.className = "btn btn-ghost btn-xs";
     dlLink.textContent = "↓";
     dlLink.title = `Baixar ${stem.filename}`;
-    headBottom.append(panWrap, dbEl, vuMeter, dlLink);
+
+    const buildTrackCtxItems = () => {
+      const menu = [
+        {
+          icon: track.solo ? "✓" : "S",
+          label: track.solo ? "Desativar Solo" : "Solo (S)",
+          primary: true,
+          onClick: () => { track.solo = !track.solo; applyMixerVolumes(); },
+        },
+        {
+          icon: track.muted ? "✓" : "M",
+          label: track.muted ? "Ativar Som (Tirar Mudo)" : "Mudo (M)",
+          onClick: () => { track.muted = !track.muted; applyMixerVolumes(); },
+        },
+        {
+          icon: "E",
+          label: "Equalizador da Faixa",
+          onClick: () => {
+            eqDrawer.classList.toggle("hidden");
+            requestAnimationFrame(() => eqInputs.forEach(({ sl }) => syncRangeFill(sl)));
+          },
+        },
+        { sep: true },
+        {
+          icon: "↺",
+          label: "Resetar Volume (50%)",
+          onClick: () => {
+            track.volume = 0.5;
+            slider.value = "0.5";
+            pctEl.textContent = "50%";
+            applyMixerVolumes();
+          },
+        },
+        {
+          icon: "↔",
+          label: "Centralizar Pan (C)",
+          onClick: () => {
+            track.pan = 0;
+            panSlider.value = "0";
+            panText.textContent = "C";
+            applyMixerVolumes();
+          },
+        },
+        {
+          icon: "0",
+          label: "Resetar EQ desta faixa",
+          onClick: () => eqZero.click(),
+        },
+        { sep: true },
+        {
+          icon: "↓",
+          label: "Baixar esta Faixa",
+          onClick: () => triggerFileDownload(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`, stem.filename),
+        },
+      ];
+      if (isLocalDesktopClient()) {
+        menu.push({
+          icon: "📁",
+          label: "Mostrar na Pasta (Explorer)",
+          onClick: () => openFolder("stems", stemMeta.folder, stem.filename),
+        });
+      }
+      menu.push({
+        icon: "ℹ",
+        label: "Propriedades da Faixa",
+        onClick: () => openPropertiesModal({
+          badge: "FAIXA DA DAW",
+          title: stem.label || stem.key,
+          rows: [
+            ["Arquivo", stem.filename],
+            ["Tamanho", stem.size_bytes ? formatBytes(stem.size_bytes) : "—"],
+            ["Volume", `${Math.round(track.volume * 100)}% (${volumeToDb(track.volume)})`],
+            ["Pan", Math.abs(track.pan) < 0.04 ? "Centro (C)" : (track.pan < 0 ? `L${Math.round(-track.pan * 100)}` : `R${Math.round(track.pan * 100)}`)],
+            ["EQ (G / M / A)", `${track.eqGains[0]}dB / ${track.eqGains[1]}dB / ${track.eqGains[2]}dB`],
+          ],
+          path: stemMeta.full_path ? `${stemMeta.full_path}\\${stem.filename}` : "",
+          reveal: isLocalDesktopClient() ? () => openFolder("stems", stemMeta.folder, stem.filename) : null,
+        }),
+      });
+      return menu;
+    };
+
+    const trMoreBtn = document.createElement("button");
+    trMoreBtn.type = "button";
+    trMoreBtn.className = "btn btn-ghost btn-xs btn-more-dots";
+    trMoreBtn.textContent = "⋯";
+    trMoreBtn.title = "Opções desta faixa (ou clique com o botão direito)";
+    trMoreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const r = trMoreBtn.getBoundingClientRect();
+      openContextMenu(r.right, r.bottom + 4, buildTrackCtxItems());
+    });
+
+    strip.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("input, textarea, select")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openContextMenu(e.clientX, e.clientY, buildTrackCtxItems());
+    });
+
+    headBottom.append(panWrap, dbEl, vuMeter, trMoreBtn);
     headCol.append(headTop, headVol, headBottom, eqDrawer);
 
     const waveCol = document.createElement("div");
@@ -4562,7 +4942,11 @@ function bindEvents() {
       if (e.target === $("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
     });
   }
-  if ($("btn-exp-reaper")) $("btn-exp-reaper").addEventListener("click", exportReaperProject);
+  if ($("exp-daw-target")) {
+    $("exp-daw-target").addEventListener("change", syncDawExportUI);
+    syncDawExportUI();
+  }
+  if ($("btn-exp-reaper")) $("btn-exp-reaper").addEventListener("click", () => exportDawProject());
   if ($("btn-exp-mp3")) $("btn-exp-mp3").addEventListener("click", (e) => exportMixerMix("mp3", e.currentTarget));
   if ($("btn-exp-wav")) $("btn-exp-wav").addEventListener("click", (e) => exportMixerMix("wav", e.currentTarget));
   if ($("btn-mixer-export")) $("btn-mixer-export").addEventListener("click", () => exportMixerMix("mp3"));
@@ -5051,6 +5435,261 @@ async function openMobileConnectModal() {
   }
 }
 
+/* ---------- v4.6.0: Menu de Contexto estilo Windows + Propriedades + Helpers ---------- */
+function triggerFileDownload(url, filename = "") {
+  const a = document.createElement("a");
+  a.href = url;
+  if (filename) a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+async function trimProcessMemoryUi() {
+  try {
+    await apiJson("/api/system/trim-memory", { method: "POST" });
+    showToast("Memória RAM otimizada!", "success");
+  } catch (err) {
+    showToast(err.message || "Falha ao otimizar memória.", "error");
+  }
+}
+
+async function shareDownloadFromMenu(item) {
+  try {
+    showToast(`Enviando "${item.title}" para a nuvem...`);
+    await apiJson("/api/community/share-download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: item.filename, shared_by: "Anônimo", title: item.title }),
+    });
+    showToast("Enviado para a Nuvem!", "success");
+    if (typeof loadCommunity === "function") loadCommunity();
+  } catch (err) {
+    showToast(err.message || "Erro ao enviar para a nuvem.", "error");
+  }
+}
+
+async function shareStemsFromMenu(item) {
+  try {
+    showToast(`Enviando sessão "${item.source_name || item.folder}" para a nuvem...`);
+    await apiJson("/api/community/share-stems", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder: item.folder, shared_by: "Anônimo", title: item.source_name || item.folder }),
+    });
+    showToast("Sessão enviada para a Nuvem!", "success");
+    if (typeof loadCommunity === "function") loadCommunity();
+  } catch (err) {
+    showToast(err.message || "Erro ao enviar sessão.", "error");
+  }
+}
+
+function closeContextMenu() {
+  const menu = $("app-context-menu");
+  if (!menu) return;
+  menu.classList.add("hidden");
+  menu.setAttribute("aria-hidden", "true");
+  menu.innerHTML = "";
+}
+
+function _buildCtxMenuItem(def) {
+  if (def.sep) {
+    const sep = document.createElement("div");
+    sep.className = "ctx-sep";
+    return sep;
+  }
+  if (Array.isArray(def.submenu) && def.submenu.length) {
+    const wrap = document.createElement("div");
+    wrap.className = "ctx-subwrap";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ctx-item";
+    btn.innerHTML = `<span class="ctx-icon"></span><span class="ctx-label"></span><span class="ctx-hint">▸</span>`;
+    btn.querySelector(".ctx-icon").textContent = def.icon || "";
+    btn.querySelector(".ctx-label").textContent = def.label || "";
+    const sub = document.createElement("div");
+    sub.className = "ctx-submenu";
+    def.submenu.forEach((child) => sub.appendChild(_buildCtxMenuItem(child)));
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      wrap.classList.toggle("is-open");
+    });
+    wrap.addEventListener("mouseenter", () => {
+      const rect = wrap.getBoundingClientRect();
+      wrap.classList.toggle("flip-left", rect.right + 230 > window.innerWidth);
+    });
+    wrap.append(btn, sub);
+    return wrap;
+  }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ctx-item";
+  if (def.primary) btn.classList.add("is-primary");
+  if (def.danger) btn.classList.add("is-danger");
+  if (def.disabled) btn.classList.add("is-disabled");
+  btn.innerHTML = `<span class="ctx-icon"></span><span class="ctx-label"></span>${def.hint ? `<span class="ctx-hint"></span>` : ""}`;
+  btn.querySelector(".ctx-icon").textContent = def.icon || "";
+  btn.querySelector(".ctx-label").textContent = def.label || "";
+  if (def.hint) btn.querySelector(".ctx-hint").textContent = def.hint;
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeContextMenu();
+    if (typeof def.onClick === "function") def.onClick();
+  });
+  return btn;
+}
+
+function openContextMenu(x, y, items) {
+  const menu = $("app-context-menu");
+  if (!menu || !Array.isArray(items) || !items.length) return;
+  menu.innerHTML = "";
+  items.forEach((def) => menu.appendChild(_buildCtxMenuItem(def)));
+  menu.classList.remove("hidden");
+  menu.setAttribute("aria-hidden", "false");
+
+  const mw = menu.offsetWidth || 230;
+  const mh = menu.offsetHeight || 200;
+  const pad = 8;
+  const left = Math.max(pad, Math.min(x, window.innerWidth - mw - pad));
+  const top = Math.max(pad, Math.min(y, window.innerHeight - mh - pad));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+let _propRevealFn = null;
+let _propCopyPathText = "";
+
+function closePropertiesModal() {
+  if ($("properties-modal")) $("properties-modal").classList.add("hidden");
+  _propRevealFn = null;
+  _propCopyPathText = "";
+}
+
+function openPropertiesModal({ badge = "ARQUIVO", title = "Propriedades", rows = [], path = "", stems = null, reveal = null }) {
+  const modal = $("properties-modal");
+  if (!modal) return;
+  if ($("prop-kind-badge")) $("prop-kind-badge").textContent = badge;
+  if ($("prop-title")) $("prop-title").textContent = title;
+  const grid = $("prop-grid");
+  if (grid) {
+    grid.innerHTML = "";
+    for (const [k, v] of rows) {
+      const kEl = document.createElement("div");
+      kEl.className = "prop-key";
+      kEl.textContent = k;
+      const vEl = document.createElement("div");
+      vEl.className = "prop-val";
+      vEl.textContent = String(v ?? "—");
+      grid.append(kEl, vEl);
+    }
+  }
+  _propCopyPathText = path || "";
+  if ($("prop-path-wrap") && $("prop-path-text")) {
+    $("prop-path-text").textContent = path || "";
+    $("prop-path-wrap").classList.toggle("hidden", !path);
+  }
+  if ($("btn-prop-copy-path")) {
+    $("btn-prop-copy-path").classList.toggle("hidden", !path);
+  }
+  _propRevealFn = typeof reveal === "function" ? reveal : null;
+  if ($("btn-prop-reveal")) {
+    $("btn-prop-reveal").classList.toggle("hidden", !_propRevealFn);
+  }
+  if ($("prop-stems-wrap") && $("prop-stems-list")) {
+    const hasStems = Array.isArray(stems) && stems.length > 0;
+    $("prop-stems-wrap").classList.toggle("hidden", !hasStems);
+    $("prop-stems-list").innerHTML = "";
+    if (hasStems) {
+      for (const s of stems) {
+        const r = document.createElement("div");
+        r.className = "prop-stem-row";
+        const l = document.createElement("span");
+        l.textContent = s.label;
+        const v = document.createElement("span");
+        v.className = "muted-sm";
+        v.textContent = s.size;
+        r.append(l, v);
+        $("prop-stems-list").appendChild(r);
+      }
+    }
+  }
+  modal.classList.remove("hidden");
+}
+
+function initContextMenuAndProps() {
+  document.addEventListener("click", (e) => {
+    const menu = $("app-context-menu");
+    if (menu && !menu.classList.contains("hidden") && !menu.contains(e.target)) closeContextMenu();
+  });
+  window.addEventListener("resize", closeContextMenu);
+  window.addEventListener("scroll", closeContextMenu, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeContextMenu();
+      closePropertiesModal();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && snowState.running && !snowState.raf) {
+      snowState.raf = requestAnimationFrame(tickSnow);
+    }
+  });
+
+  // Global right-click menu on empty app areas (never hijacks inputs/textareas/selects)
+  document.addEventListener("contextmenu", (e) => {
+    if (e.target.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (e.target.closest("#app-context-menu")) {
+      e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    const items = [
+      { icon: "↻", label: "Atualizar Biblioteca", primary: true, onClick: () => loadLibrary() },
+    ];
+    if (isLocalDesktopClient()) {
+      items.push({ icon: "📁", label: "Abrir Pasta de Downloads", onClick: () => openFolder("downloads") });
+      items.push({ icon: "♫", label: "Abrir Pasta de Faixas", onClick: () => openFolder("stems") });
+    }
+    items.push({ sep: true });
+    items.push({ icon: "⚡", label: "Otimizar Memória (RAM)", onClick: trimProcessMemoryUi });
+    items.push({
+      icon: "⚙",
+      label: "Configurações",
+      onClick: () => document.querySelector('.tab[data-tab="settings"]')?.click(),
+    });
+    items.push({
+      icon: "ℹ",
+      label: "Sobre o Musique",
+      onClick: () => document.querySelector('.tab[data-tab="version"]')?.click(),
+    });
+    openContextMenu(e.clientX, e.clientY, items);
+  });
+
+  if ($("btn-prop-close")) $("btn-prop-close").addEventListener("click", closePropertiesModal);
+  if ($("btn-prop-close-x")) $("btn-prop-close-x").addEventListener("click", closePropertiesModal);
+  if ($("properties-modal")) {
+    $("properties-modal").addEventListener("click", (e) => {
+      if (e.target === $("properties-modal")) closePropertiesModal();
+    });
+  }
+  if ($("btn-prop-copy-path")) {
+    $("btn-prop-copy-path").addEventListener("click", async () => {
+      if (!_propCopyPathText) return;
+      try {
+        await navigator.clipboard.writeText(_propCopyPathText);
+        showToast("Caminho copiado!", "success");
+      } catch {
+        showToast("Não foi possível copiar o caminho.", "error");
+      }
+    });
+  }
+  if ($("btn-prop-reveal")) {
+    $("btn-prop-reveal").addEventListener("click", () => {
+      if (typeof _propRevealFn === "function") _propRevealFn();
+    });
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initSplash();
   initPwa();
@@ -5058,6 +5697,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initAmbient();
   initZoom();
   initTabs();
+  initContextMenuAndProps();
   bindEvents();
   syncAllRangeFills();
   syncDownloadButtonLabel();

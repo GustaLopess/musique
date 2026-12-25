@@ -1,7 +1,7 @@
 {
-  "version": "4.5.3",
-  "tag": "v4.5.3",
-  "notes": "Fix definitivo do CUDA em 0%: seleciona automaticamente o CUDA certo por placa/driver (cu128/cu124/cu121/cu118), impede o BS-RoFormer de sobrescrever PyTorch CUDA por CPU, desinstala/limpa cache ANTES de baixar para liberar espaço, sincroniza PYTHONPATH do CUDA externo e força pasta padrão Musique no instalador (sem StudioMP3).",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.3/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.3/Musique-Setup.exe"
+  "version": "4.6.0",
+  "tag": "v4.6.0",
+  "notes": "Bandeja do Windows (minimiza ao clicar no X e libera RAM), menu de contexto estilo Windows (⋯ / botão direito) com janela de Propriedades e interface mais limpa, exportação para mais DAWs (REAPER, FL Studio, Ableton Live, Logic Pro, DAWproject, Cubase/Pro Tools), correção definitiva do Explorer (não abre mais Documentos), abertura mais rápida com carregamento sob demanda do yt-dlp, README profissional e licença MIT.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.6.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.6.0/Musique-Setup.exe"
 }
