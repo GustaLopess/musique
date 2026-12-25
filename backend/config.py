@@ -47,6 +47,12 @@ def get_settings() -> dict:
         "ui_zoom": 1.0,
         "client_id": "",
         "vst3_dirs": [],
+        "audio_driver": "WASAPI",
+        "asio_driver": "",
+        "audio_input": "",
+        "audio_output": "",
+        "sample_rate": 48000,
+        "buffer_size": 256,
     }
     needs_save = False
     if SETTINGS_FILE.is_file():
@@ -78,6 +84,24 @@ def get_settings() -> dict:
                     defaults["client_id"] = cid[:64]
                 if isinstance(data.get("vst3_dirs"), list):
                     defaults["vst3_dirs"] = [str(p).strip() for p in data["vst3_dirs"] if str(p).strip()][:30]
+                drv = str(data.get("audio_driver") or "").strip()
+                if drv in ("WASAPI", "ASIO", "DirectSound"):
+                    defaults["audio_driver"] = drv
+                defaults["asio_driver"] = str(data.get("asio_driver") or "").strip()[:160]
+                defaults["audio_input"] = str(data.get("audio_input") or "").strip()[:160]
+                defaults["audio_output"] = str(data.get("audio_output") or "").strip()[:160]
+                try:
+                    sr = int(data.get("sample_rate") or 48000)
+                    if sr in (44100, 48000, 88200, 96000):
+                        defaults["sample_rate"] = sr
+                except (TypeError, ValueError):
+                    pass
+                try:
+                    bs = int(data.get("buffer_size") or 256)
+                    if bs in (64, 128, 256, 512, 1024):
+                        defaults["buffer_size"] = bs
+                except (TypeError, ValueError):
+                    pass
         except Exception:
             pass
     if not defaults["client_id"]:
@@ -146,6 +170,27 @@ def save_settings(updates: dict) -> dict:
                 seen.add(low)
                 cleaned.append(s)
         current["vst3_dirs"] = cleaned[:30]
+    if "audio_driver" in updates and updates["audio_driver"] is not None:
+        drv = str(updates["audio_driver"]).strip()
+        if drv in ("WASAPI", "ASIO", "DirectSound"):
+            current["audio_driver"] = drv
+    for key in ("asio_driver", "audio_input", "audio_output"):
+        if key in updates and updates[key] is not None:
+            current[key] = str(updates[key]).strip()[:160]
+    if "sample_rate" in updates and updates["sample_rate"] is not None:
+        try:
+            sr = int(updates["sample_rate"])
+            if sr in (44100, 48000, 88200, 96000):
+                current["sample_rate"] = sr
+        except (TypeError, ValueError):
+            pass
+    if "buffer_size" in updates and updates["buffer_size"] is not None:
+        try:
+            bs = int(updates["buffer_size"])
+            if bs in (64, 128, 256, 512, 1024):
+                current["buffer_size"] = bs
+        except (TypeError, ValueError):
+            pass
     current["update_source"] = DEFAULT_UPDATE_SOURCE
     SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     return current

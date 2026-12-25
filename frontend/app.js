@@ -159,6 +159,7 @@ const state = {
     tracks: [],
     rafId: null,
     seeking: false,
+    timelineZoom: 1.0,
     metronomeEnabled: false,
     metronomeTimer: null,
     metronomeBeat: 0,
@@ -2147,6 +2148,7 @@ function stopMixerAudio() {
     if (t.audio) t.audio.pause();
   }
   stopMetronome();
+  window.MusiqueStudioPro?.onPlaybackStop?.();
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PLAY;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.add("hidden");
   if ($("master-vu-l")) $("master-vu-l").style.width = "0%";
@@ -3093,16 +3095,23 @@ function collectCurrentDawState() {
     markers: [...(state.mixer.markers || [])],
     tracks: state.mixer.tracks.map((t) => ({
       key: t.key,
+      kind: t.kind || (t.empty ? "empty" : "audio"),
       label: t.label || t.key,
-      filename: t.empty ? "" : (t.filename || ""),
-      empty: Boolean(t.empty),
-      offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
+      filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
+      empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
+      offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
       volume: t.volume,
       pan: t.pan || 0,
       muted: Boolean(t.muted),
       solo: Boolean(t.solo),
       eq: [...(t.eqGains || [0, 0, 0])],
       fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
+      instrument: t.instrument,
+      octave: t.octave,
+      bars: t.bars,
+      notes: t.kind === "midi" ? Array.from(t.notes || []) : undefined,
+      pattern: t.kind === "drums" ? t.pattern : undefined,
+      swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
     })),
   };
 }
@@ -3113,10 +3122,17 @@ async function saveDawStateToServer(silent = false) {
   if (!state.mixer.folder) return false;
   const stemsPayload = state.mixer.tracks.map((t) => ({
     key: t.key,
+    kind: t.kind || (t.empty ? "empty" : "audio"),
     label: t.label || t.key,
-    filename: t.empty ? "" : (t.filename || ""),
-    empty: Boolean(t.empty),
-    offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
+    filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
+    empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
+    offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
+    instrument: t.instrument,
+    octave: t.octave,
+    bars: t.bars,
+    notes: t.kind === "midi" ? Array.from(t.notes || []) : undefined,
+    pattern: t.kind === "drums" ? t.pattern : undefined,
+    swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
   }));
   try {
     const res = await apiJson("/api/daw/state", {
@@ -3930,13 +3946,20 @@ function applyMixerVolumes() {
 
 function getMasterDuration() {
   let maxDur = 0;
+  let hasVirtual = false;
   for (const t of state.mixer.tracks) {
-    if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > 0) {
+    if (t.kind === "midi" || t.kind === "drums") {
+      hasVirtual = true;
+      const barsDur = Math.max(1, Number(t.bars || 1)) * 4 * (60 / Math.max(40, Number(state.mixer.targetBpm || 120)));
+      const end = Math.max(0, Number(t.offset || 0)) + Math.max(32, barsDur);
+      if (end > maxDur) maxDur = end;
+    } else if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > 0) {
       const end = Math.max(0, Number(t.offset || 0)) + t.audio.duration;
       if (end > maxDur) maxDur = end;
     }
   }
-  return maxDur;
+  if (maxDur > 0) return Math.max(30, maxDur + (hasVirtual ? 0 : 12));
+  return hasVirtual ? 60 : 0;
 }
 
 function syncTracksToGlobalTime(globalTime, shouldPlay) {
@@ -3997,6 +4020,7 @@ function updateMixerTimeline() {
   }
   state.mixer.currentTime = cur;
   window.MusiqueStudioPro?.onTick?.(cur);
+  window.MusiqueStudioPro?.onPlaybackTick?.(cur, state.mixer.playing);
   if (
     state.mixer.playing &&
     state.mixer.loopA !== null &&
@@ -4018,9 +4042,10 @@ function updateMixerTimeline() {
     playhead.style.left = `${(ratio * 100).toFixed(2)}%`;
   }
   const gPlayhead = $("daw-global-playhead");
-  if (gPlayhead && window.innerWidth > 860) {
+  if (gPlayhead && window.innerWidth > 640) {
+    const headW = window.innerWidth <= 980 ? 200 : 260;
     gPlayhead.style.display = "block";
-    gPlayhead.style.left = `calc(300px + (100% - 300px) * ${ratio.toFixed(5)})`;
+    gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
   }
 
   if (state.mixer.playing && state.mixer.masterAnalyserL && state.mixer.masterAnalyserR) {
@@ -4480,10 +4505,14 @@ function openMixer(stemMeta) {
 
   for (let stemIdx = 0; stemIdx < stemMeta.stems.length; stemIdx++) {
     const stem = stemMeta.stems[stemIdx];
-    const isEmptyTrack = Boolean(stem.empty) || !String(stem.filename || "").trim();
-    const color = STEM_COLORS[stem.key] || (isEmptyTrack ? "#71717a" : "#a5b4fc");
+    const trackKind = String(stem.kind || (stem.empty || !String(stem.filename || "").trim() ? "empty" : "audio")).toLowerCase();
+    const isMidiTrack = trackKind === "midi";
+    const isDrumTrack = trackKind === "drums";
+    const isEmptyTrack = trackKind === "empty" && !isMidiTrack && !isDrumTrack;
+    const isVirtualTrack = isMidiTrack || isDrumTrack;
+    const color = isMidiTrack ? "#e89c4f" : isDrumTrack ? "#38bdf8" : (STEM_COLORS[stem.key] || (isEmptyTrack ? "#71717a" : "#a5b4fc"));
     let audio = null;
-    if (!isEmptyTrack) {
+    if (!isEmptyTrack && !isVirtualTrack) {
       audio = new Audio(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`);
       audio.preload = "metadata";
       audio.preservesPitch = true;
@@ -4534,7 +4563,7 @@ function openMixer(stemMeta) {
     const initPan = savedTr ? Math.max(-1, Math.min(1, Number(savedTr.pan ?? 0))) : 0;
     const initMuted = savedTr ? Boolean(savedTr.muted) : false;
     const initSolo = savedTr ? Boolean(savedTr.solo) : false;
-    const initOffset = Math.max(-300, Math.min(300, Number(savedTr?.offset ?? stem.offset ?? 0) || 0));
+    const initOffset = Math.max(0, Math.min(600, Number(savedTr?.offset ?? stem.offset ?? 0) || 0));
 
     const slider = document.createElement("input");
     slider.type = "range";
@@ -4723,10 +4752,17 @@ function openMixer(stemMeta) {
 
     const track = {
       key: stem.key,
+      kind: isMidiTrack ? "midi" : isDrumTrack ? "drums" : isEmptyTrack ? "empty" : "audio",
       label: stem.label || stem.key || `Track ${stemIdx + 1}`,
-      filename: isEmptyTrack ? "" : stem.filename,
+      filename: (isEmptyTrack || isVirtualTrack) ? "" : stem.filename,
       empty: isEmptyTrack,
       offset: initOffset,
+      instrument: savedTr?.instrument || stem.instrument || "piano",
+      octave: Number(savedTr?.octave || stem.octave || 4),
+      bars: Number(savedTr?.bars || stem.bars || 1),
+      notes: isMidiTrack ? new Set(savedTr?.notes || stem.notes || []) : undefined,
+      pattern: isDrumTrack ? (savedTr?.pattern || stem.pattern || null) : undefined,
+      swing: isDrumTrack ? Number(savedTr?.swing ?? stem.swing ?? 0) : 0,
       audio,
       volume: initVol,
       pan: initPan,
@@ -4875,7 +4911,7 @@ function openMixer(stemMeta) {
     offIncBtn.className = "btn btn-ghost btn-xs";
     offIncBtn.textContent = "›";
     const applyTrackOffset = (nextVal, persist = true) => {
-      track.offset = Math.max(-300, Math.min(300, Math.round(nextVal * 100) / 100));
+      track.offset = Math.max(0, Math.min(600, Math.round(nextVal * 100) / 100));
       offValEl.textContent = fmtOffset(track.offset);
       offValEl.classList.toggle("is-shifted", Math.abs(track.offset) >= 0.01);
       const dur = getMasterDuration();
@@ -4922,7 +4958,7 @@ function openMixer(stemMeta) {
       }
       if (dragState.moved) {
         const deltaSec = (dx / dragState.width) * dragState.dur;
-        const nextOff = Math.max(-300, Math.min(300, dragState.startOffset + deltaSec));
+        const nextOff = Math.max(0, Math.min(600, dragState.startOffset + deltaSec));
         offsetBadge.textContent = fmtOffset(nextOff);
         applyTrackOffset(nextOff, false);
       }
@@ -5128,7 +5164,30 @@ function openMixer(stemMeta) {
 
     const waveCol = document.createElement("div");
     waveCol.className = "track-wave-col";
-    if (isEmptyTrack) {
+    if (isMidiTrack || isDrumTrack) {
+      const lane = document.createElement("div");
+      lane.className = isMidiTrack ? "midi-lane-preview" : "drum-lane-preview";
+      lane.dataset.trackKey = track.key;
+      const info = document.createElement("div");
+      const strong = document.createElement("strong");
+      strong.textContent = isMidiTrack
+        ? `MIDI • ${track.instrument || "piano"} (${track.notes ? track.notes.size : 0} notas)`
+        : `Bateria • 16 steps (sincronizado ao BPM)`;
+      const small = document.createElement("small");
+      small.style.display = "block";
+      small.className = "muted-sm";
+      small.textContent = "Clique para abrir o editor sincronizado com a música";
+      info.append(strong, small);
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-secondary btn-xs";
+      editBtn.textContent = "Editar";
+      lane.append(info, editBtn);
+      lane.addEventListener("click", () => window.MusiqueStudioPro?.selectVirtualTrack?.(track));
+      track.previewEl = lane;
+      track.previewTitleEl = strong;
+      waveCol.appendChild(lane);
+    } else if (isEmptyTrack) {
       const emptyLane = document.createElement("div");
       emptyLane.className = "empty-track-lane";
       const txt = document.createElement("div");
@@ -5157,7 +5216,7 @@ function openMixer(stemMeta) {
     strip.append(headCol, waveCol);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
-    if (!isEmptyTrack) loadTrackPeaks(stemMeta.folder, track);
+    if (!isEmptyTrack && !isVirtualTrack) loadTrackPeaks(stemMeta.folder, track);
   }
 
   window.MusiqueStudioPro?.onMixerOpened?.(stemMeta);
@@ -5209,9 +5268,9 @@ function toggleMixerPlay() {
     stopMixerAudio();
     return;
   }
-  const playable = state.mixer.tracks.filter((t) => !t.empty && t.audio);
+  const playable = state.mixer.tracks.filter((t) => (!t.empty && t.audio) || t.kind === "midi" || t.kind === "drums");
   if (!playable.length) {
-    showToast("Esta sessão só tem tracks vazias. Carregue um áudio para tocar.", "info");
+    showToast("Adicione uma faixa de Áudio, MIDI ou Bateria para tocar.", "info");
     return;
   }
   const target = Number(state.mixer.currentTime || 0);
@@ -5468,6 +5527,21 @@ function bindEvents() {
   if ($("btn-disk-refresh")) $("btn-disk-refresh").addEventListener("click", () => loadDiskUsage(true));
   if ($("btn-hub-new-project")) $("btn-hub-new-project").addEventListener("click", createNewDawProject);
   if ($("btn-daw-new-project")) $("btn-daw-new-project").addEventListener("click", createNewDawProject);
+  if ($("btn-hub-audio-settings")) {
+    $("btn-hub-audio-settings").addEventListener("click", () => {
+      switchTab("settings");
+      window.MusiqueStudioPro?.loadAudioDevices?.(false);
+    });
+  }
+  if ($("btn-daw-back-hub")) $("btn-daw-back-hub").addEventListener("click", () => switchTab("hub"));
+  if ($("btn-daw-add-midi")) $("btn-daw-add-midi").addEventListener("click", () => window.MusiqueStudioPro?.addMidiTrack?.());
+  if ($("btn-daw-add-drums")) $("btn-daw-add-drums").addEventListener("click", () => window.MusiqueStudioPro?.addDrumTrack?.());
+  if ($("btn-daw-cloud-toggle")) $("btn-daw-cloud-toggle").addEventListener("click", () => window.MusiqueStudioPro?.toggleCloudDrawer?.());
+  if ($("btn-daw-cloud-close")) $("btn-daw-cloud-close").addEventListener("click", () => $("daw-cloud-drawer")?.classList.add("hidden"));
+  if ($("btn-daw-cloud-open-tab")) $("btn-daw-cloud-open-tab").addEventListener("click", () => switchTab("community"));
+  if ($("btn-daw-cloud-share")) $("btn-daw-cloud-share").addEventListener("click", shareCurrentDawToCommunity);
+  if ($("btn-tl-zoom-in")) $("btn-tl-zoom-in").addEventListener("click", () => adjustTimelineZoom(0.25));
+  if ($("btn-tl-zoom-out")) $("btn-tl-zoom-out").addEventListener("click", () => adjustTimelineZoom(-0.25));
   if ($("btn-hub-open-studio")) $("btn-hub-open-studio").addEventListener("click", () => switchTab("daw"));
   if ($("btn-hub-mod-studio")) $("btn-hub-mod-studio").addEventListener("click", () => switchTab("daw"));
   if ($("btn-hub-mod-stems")) {
@@ -7745,6 +7819,20 @@ async function loadDiskUsage(manual = false) {
   }
 }
 
+function adjustTimelineZoom(delta) {
+  state.mixer.timelineZoom = Math.max(1.0, Math.min(4.0, Math.round(((state.mixer.timelineZoom || 1.0) + delta) * 100) / 100));
+  const inner = $("daw-timeline-inner");
+  if (inner) inner.style.setProperty("--tl-width", `${Math.round(state.mixer.timelineZoom * 100)}%`);
+  if ($("tl-zoom-label")) $("tl-zoom-label").textContent = `${Math.round(state.mixer.timelineZoom * 100)}%`;
+  const dur = getMasterDuration();
+  if (dur > 0) buildDawRuler(dur);
+  const cur = getCurrentMixerTime();
+  const ratio = dur > 0 ? cur / dur : 0;
+  for (const t of state.mixer.tracks) {
+    if (!t.empty && t.audio) { syncWaveformCanvasSize(t); drawWaveform(t, ratio, true); }
+  }
+}
+
 window.__MUSIQUE_APP__ = {
   state,
   ensureAudioContext,
@@ -7757,6 +7845,7 @@ window.__MUSIQUE_APP__ = {
   toggleMetronome,
   toggleDawRecording,
   saveDawStateToServer,
+  switchTab,
   apiJson,
   showToast,
 };

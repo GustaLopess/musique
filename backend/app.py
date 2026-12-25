@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.1.0")
+app = FastAPI(title="Musique", version="5.2.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -283,6 +283,15 @@ class VstRenderTrackRequest(BaseModel):
 class VstRevertTrackRequest(BaseModel):
     folder: str
     filename: str
+
+
+class AudioSettingsRequest(BaseModel):
+    audio_driver: str | None = None
+    asio_driver: str | None = None
+    audio_input: str | None = None
+    audio_output: str | None = None
+    sample_rate: int | None = None
+    buffer_size: int | None = None
 
 
 class MixerDawExportRequest(MixerReaperExportRequest):
@@ -4141,16 +4150,47 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
         for s in payload.stems:
             if not isinstance(s, dict):
                 continue
+            raw_kind = str(s.get("kind") or "").strip().lower()
             fn = str(s.get("filename") or "").strip()
-            is_empty = bool(s.get("empty")) or not fn
             key = str(s.get("key") or f"tr_{uuid.uuid4().hex[:6]}").strip()
             label = str(s.get("label") or key.capitalize()).strip()[:80]
             try:
-                offset_val = max(-300.0, min(300.0, round(float(s.get("offset") or 0.0), 3)))
+                offset_val = max(0.0, min(600.0, round(float(s.get("offset") or 0.0), 3)))
             except (TypeError, ValueError):
                 offset_val = 0.0
+            if raw_kind in ("midi", "drums"):
+                entry: dict = {
+                    "key": key,
+                    "label": label,
+                    "filename": "",
+                    "size_bytes": 0,
+                    "empty": False,
+                    "kind": raw_kind,
+                    "offset": offset_val,
+                    "bars": max(1, min(8, int(s.get("bars") or 1))),
+                }
+                if raw_kind == "midi":
+                    entry["instrument"] = str(s.get("instrument") or "piano")[:32]
+                    entry["octave"] = max(1, min(6, int(s.get("octave") or 4)))
+                    raw_notes = s.get("notes")
+                    entry["notes"] = [str(n)[:24] for n in raw_notes[:2000]] if isinstance(raw_notes, list) else []
+                else:
+                    entry["swing"] = max(0.0, min(0.5, float(s.get("swing") or 0.0)))
+                    raw_pat = s.get("pattern")
+                    entry["pattern"] = raw_pat if isinstance(raw_pat, dict) else {}
+                cleaned_stems.append(entry)
+                continue
+            is_empty = raw_kind == "empty" or bool(s.get("empty")) or not fn
             if is_empty:
-                cleaned_stems.append({"key": key, "label": label, "filename": "", "size_bytes": 0, "empty": True, "offset": offset_val})
+                cleaned_stems.append({
+                    "key": key,
+                    "label": label,
+                    "filename": "",
+                    "size_bytes": 0,
+                    "empty": True,
+                    "kind": "empty",
+                    "offset": offset_val,
+                })
             else:
                 sf = safe_resolve(folder_path, fn)
                 if sf.is_file():
@@ -4162,6 +4202,7 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                         "filename": sf.name,
                         "size_bytes": sz,
                         "empty": False,
+                        "kind": "audio",
                         "offset": offset_val,
                     })
         meta["stems"] = cleaned_stems
@@ -4170,6 +4211,114 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
     meta["daw_state"] = daw_state
     _write_stem_meta_and_state(folder_path, meta)
     return {"ok": True, "stems": meta}
+
+
+_audio_hw_cache: list[str] | None = None
+
+
+def _scan_asio_drivers() -> list[str]:
+    """Read installed Windows ASIO drivers from the registry (safe no-op on non-Windows)."""
+    if sys.platform != "win32":
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    try:
+        import winreg
+
+        for reg_path in (r"SOFTWARE\ASIO", r"SOFTWARE\WOW6432Node\ASIO"):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, reg_path) as key:
+                    i = 0
+                    while True:
+                        try:
+                            name = winreg.EnumKey(key, i).strip()
+                            i += 1
+                            if name and name.lower() not in seen:
+                                seen.add(name.lower())
+                                found.append(name)
+                        except OSError:
+                            break
+            except OSError:
+                pass
+    except Exception:
+        pass
+    found.sort(key=str.lower)
+    return found
+
+
+def _scan_audio_hardware_devices() -> list[str]:
+    global _audio_hw_cache
+    if _audio_hw_cache is not None:
+        return list(_audio_hw_cache)
+    devices: list[str] = []
+    seen: set[str] = set()
+    try:
+        import sounddevice as sd  # type: ignore
+
+        for d in sd.query_devices():
+            nm = str(d.get("name") or "").strip()
+            if nm and nm.lower() not in seen:
+                seen.add(nm.lower())
+                devices.append(nm)
+    except Exception:
+        pass
+    if not devices and sys.platform == "win32":
+        try:
+            proc = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_SoundDevice | Select-Object -ExpandProperty Name"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            for line in (proc.stdout or "").splitlines():
+                nm = line.strip()
+                if nm and nm.lower() not in seen:
+                    seen.add(nm.lower())
+                    devices.append(nm)
+        except Exception:
+            pass
+    _audio_hw_cache = devices[:40]
+    return list(_audio_hw_cache)
+
+
+@app.get("/api/audio/devices")
+def api_audio_devices(refresh: bool = False) -> dict:
+    global _audio_hw_cache
+    if refresh:
+        _audio_hw_cache = None
+    s = get_settings()
+    return {
+        "ok": True,
+        "drivers": ["WASAPI", "ASIO", "DirectSound"],
+        "asio_drivers": _scan_asio_drivers(),
+        "hardware_devices": _scan_audio_hardware_devices(),
+        "settings": {
+            "audio_driver": s.get("audio_driver", "WASAPI"),
+            "asio_driver": s.get("asio_driver", ""),
+            "audio_input": s.get("audio_input", ""),
+            "audio_output": s.get("audio_output", ""),
+            "sample_rate": int(s.get("sample_rate") or 48000),
+            "buffer_size": int(s.get("buffer_size") or 256),
+        },
+    }
+
+
+@app.post("/api/audio/settings")
+def api_audio_settings(payload: AudioSettingsRequest) -> dict:
+    updates = {k: v for k, v in payload.dict().items() if v is not None}
+    s = save_settings(updates)
+    return {
+        "ok": True,
+        "settings": {
+            "audio_driver": s.get("audio_driver", "WASAPI"),
+            "asio_driver": s.get("asio_driver", ""),
+            "audio_input": s.get("audio_input", ""),
+            "audio_output": s.get("audio_output", ""),
+            "sample_rate": int(s.get("sample_rate") or 48000),
+            "buffer_size": int(s.get("buffer_size") or 256),
+        },
+    }
 
 
 @app.post("/api/daw/project/create")

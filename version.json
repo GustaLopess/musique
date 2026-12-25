@@ -1,7 +1,7 @@
 {
-  "version": "5.1.0",
-  "tag": "v5.1.0",
-  "notes": "Studio DAW Pro v5.1: correção do instalador do Host VST3 (pedalboard), exportação Master WAV 24-bit / FLAC Lossless / 48-96 kHz + suporte a AIFF/ALAC/CAF, Barra de Transporte Pro + LCD Digital, Config do Projeto (Sample Rate, Compasso, Tom/Escala, Count-in, Web MIDI), Dock de Estúdio com Piano Roll + Synth Polifônico + Teclado Virtual, Beat Maker 808 (6 presets), Console Mixer Vertical, Afinador Cromático + Acordes Diatônicos, FX Rack expandido (6 efeitos: Drive, Comp, Delay, Reverb, Chorus, Filtro LP) e Catálogo oficial de VST3 gratuitos 100% legais.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.1.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.1.0/Musique-Setup.exe"
+  "version": "5.2.0",
+  "tag": "v5.2.0",
+  "notes": "Studio DAW Horizontal v5.2: barra única horizontal compacta, driver ASIO/WASAPI/DirectSound + Sample Rate + Buffer Size reais (tanto em Config quanto na DAW), arraste de faixas travado em >= 0.00s com timeline expansível e zoom, faixas MIDI (Piano Roll) e Bateria (16 steps) vivas e sincronizadas em tempo real com o playhead da música, Hub limpo com 3 portais diretos e gaveta de Nuvem/Comunidade integrada dentro do projeto.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.0/Musique-Setup.exe"
 }

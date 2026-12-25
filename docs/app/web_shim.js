@@ -439,6 +439,30 @@
       }
     }
 
+    // Audio / ASIO settings (browser mode)
+    if (path === "/api/audio/devices" && method === "GET") {
+      const s = loadSettings();
+      return jsonResp({
+        ok: true,
+        drivers: ["WASAPI", "ASIO", "DirectSound"],
+        asio_drivers: [],
+        hardware_devices: [],
+        settings: {
+          audio_driver: s.audio_driver || "WASAPI",
+          asio_driver: s.asio_driver || "",
+          audio_input: s.audio_input || "",
+          audio_output: s.audio_output || "",
+          sample_rate: Number(s.sample_rate || 48000),
+          buffer_size: Number(s.buffer_size || 256),
+        },
+      });
+    }
+    if (path === "/api/audio/settings" && method === "POST") {
+      const patch = await parseBody(init);
+      const next = saveSettings(patch);
+      return jsonResp({ ok: true, settings: next });
+    }
+
     // DAW project creation (web virtual memory)
     if (path === "/api/daw/project/create" && method === "POST") {
       const body = await parseBody(init);
