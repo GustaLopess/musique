@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.6.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.6.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.6.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.6.1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.6.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.6.1" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.6.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.6.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -765,7 +765,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.6.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.6.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -813,7 +813,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.6.0</h3>
+                  <h3>Novidades da v4.6.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1048,8 +1048,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.6.0</span>
+            <span class="mode-badge">v4.6.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Verificação automática na aba Comunidade:</strong> detecta se a sessão DAW ou MP3 já existe na pasta <code>stems/</code> ou na Pasta de Downloads escolhida (incluindo pastas de exportação de DAW) e marca com <code>✓ Já instalado</code> / <code>✓ Na pasta</code>.</li>
+            <li><strong>Zero duplicados:</strong> itens já presentes no PC abrem direto na DAW ou na pasta local em vez de baixar novamente, e novos downloads usam nomes limpos sem sufixos aleatórios.</li>
+            <li><strong>Botão Baixar só os novos:</strong> baixa em sequência apenas os itens da Comunidade que ainda não estão instalados no seu PC.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.6.0</span>
           </div>
           <ul>
             <li><strong>Bandeja do Windows (System Tray):</strong> ao clicar no <code>X</code>, o Musique continua aberto discretamente na bandeja ao lado do relógio, liberando RAM. Use o botão direito no ícone para abrir, abrir no navegador, otimizar memória ou sair de vez.</li>
@@ -1338,6 +1348,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.6.0"></script>
+  <script src="/static/app.js?v=4.6.1"></script>
 </body>
 </html>

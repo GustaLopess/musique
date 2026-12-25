@@ -1,7 +1,7 @@
 {
-  "version": "4.6.0",
-  "tag": "v4.6.0",
-  "notes": "Bandeja do Windows (minimiza ao clicar no X e libera RAM), menu de contexto estilo Windows (⋯ / botão direito) com janela de Propriedades e interface mais limpa, exportação para mais DAWs (REAPER, FL Studio, Ableton Live, Logic Pro, DAWproject, Cubase/Pro Tools), correção definitiva do Explorer (não abre mais Documentos), abertura mais rápida com carregamento sob demanda do yt-dlp, README profissional e licença MIT.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.6.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.6.0/Musique-Setup.exe"
+  "version": "4.6.1",
+  "tag": "v4.6.1",
+  "notes": "Comunidade inteligente sem duplicados: verifica automaticamente se a música ou pasta já existe em stems/ ou na Pasta de Downloads escolhida, mostra selo 'Já instalado' com abertura direta na DAW/pasta e adiciona o botão 'Baixar só os novos'.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.6.1/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.6.1/Musique-Setup.exe"
 }
