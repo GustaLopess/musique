@@ -4,6 +4,7 @@ Pure Python stdlib — zero extra pip dependencies.
 """
 from __future__ import annotations
 
+import gzip
 import io
 import struct
 import uuid
@@ -23,21 +24,21 @@ DAW_PROFILES: dict[str, dict[str, str]] = {
         "id": "fl_studio",
         "name": "FL Studio",
         "folder_suffix": "FL Studio",
-        "badge": "FL STUDIO",
+        "badge": "FL STUDIO (.FLP)",
         "guide_file": "LEIA-ME_FL_Studio.txt",
     },
     "ableton": {
         "id": "ableton",
         "name": "Ableton Live",
         "folder_suffix": "Ableton Live",
-        "badge": "ABLETON LIVE",
+        "badge": "ABLETON LIVE (.ALS)",
         "guide_file": "LEIA-ME_Ableton_Live.txt",
     },
     "logic": {
         "id": "logic",
         "name": "Logic Pro",
         "folder_suffix": "Logic Pro",
-        "badge": "LOGIC PRO",
+        "badge": "LOGIC PRO (.DAWPROJECT)",
         "guide_file": "LEIA-ME_Logic_Pro.txt",
     },
     "dawproject": {
@@ -356,3 +357,124 @@ def build_daw_guide(
     lines.append("")
     lines.append(f"Gerado automaticamente pelo Musique v{app_version}")
     return "\n".join(lines) + "\n"
+
+
+def _flp_event_var(ev_id: int, payload: bytes) -> bytes:
+    """Encode an FL Studio variable-length event (ID >= 192) with VLQ length prefix."""
+    return bytes([ev_id]) + _vlq(len(payload)) + payload
+
+
+def build_flp_bytes(tracks_info: list[dict], bpm: float, title: str = "Musique") -> bytes:
+    """Generate a valid native FL Studio binary .flp project (FLhd + FLdt chunks).
+
+    Creates one AudioClip channel per exported stem referencing the plain WAV filename
+    so FL Studio resolves audio automatically when placed in the same folder or Zipped Loop Package.
+    """
+    eff_bpm = max(20.0, min(522.0, float(bpm or 120.0)))
+    fine_tempo = int(round(eff_bpm * 1000.0))
+
+    events = bytearray()
+    # Event 199: FL Studio version ASCII string (null-terminated)
+    events.extend(_flp_event_var(199, b"20.9.2.2963\x00"))
+    # Event 159: Build number (DWORD)
+    events.extend(bytes([159]) + struct.pack("<I", 2963))
+    # Event 156: Fine tempo in milli-BPM (DWORD)
+    events.extend(bytes([156]) + struct.pack("<I", fine_tempo))
+    # Event 23: Play mode = Song (1)
+    events.extend(bytes([23, 1]))
+    # Event 17 / 18: Time signature numerator / denominator (4/4)
+    events.extend(bytes([17, 4, 18, 4]))
+    # Event 206: Project title (UTF-16LE, null-terminated)
+    title_bytes = (str(title or "Musique")[:80] + "\x00").encode("utf-16le")
+    events.extend(_flp_event_var(206, title_bytes))
+
+    palette = [0x004F9CE8, 0x005E3FF4, 0x0081B910, 0x000B9EF5, 0x00D4B606, 0x00F755A8, 0x009948EC, 0x0016CC84]
+
+    audio_idx = 0
+    for tr in tracks_info:
+        if tr.get("empty") or not str(tr.get("file") or "").strip():
+            continue
+        name = str(tr.get("name") or f"Track {audio_idx + 1}")[:64]
+        fname = Path(str(tr.get("file"))).name
+        color = palette[audio_idx % len(palette)]
+        # Event 64: New channel (WORD = channel index)
+        events.extend(bytes([64]) + struct.pack("<H", audio_idx))
+        # Event 21: Channel type = AudioClip (4)
+        events.extend(bytes([21, 4]))
+        # Event 128: Channel color (DWORD BGR)
+        events.extend(bytes([128]) + struct.pack("<I", color))
+        # Event 203: Channel name (UTF-16LE null-terminated)
+        events.extend(_flp_event_var(203, (name + "\x00").encode("utf-16le")))
+        # Event 196: Sample file path/name (UTF-16LE null-terminated, relative to .flp folder)
+        events.extend(_flp_event_var(196, (fname + "\x00").encode("utf-16le")))
+        audio_idx += 1
+
+    # FLhd: length=6, format=0 (full song), num_channels, ppq=96
+    flhd = b"FLhd" + struct.pack("<IHHH", 6, 0, max(1, audio_idx), 96)
+    fldt = b"FLdt" + struct.pack("<I", len(events)) + bytes(events)
+    return flhd + fldt
+
+
+def build_ableton_als_bytes(tracks_info: list[dict], bpm: float, title: str = "Musique") -> bytes:
+    """Generate a valid gzip-compressed Ableton Live 11 XML .als project."""
+    eff_bpm = max(20.0, min(320.0, float(bpm or 120.0)))
+    beats_per_sec = eff_bpm / 60.0
+
+    root = ET.Element("Ableton", {"MajorVersion": "5", "MinorVersion": "11.0_434", "Creator": "Musique"})
+    live_set = ET.SubElement(root, "LiveSet")
+    tracks_el = ET.SubElement(live_set, "Tracks")
+
+    for idx, tr in enumerate(tracks_info):
+        name = str(tr.get("name") or f"Track {idx + 1}")
+        is_empty = bool(tr.get("empty")) or not str(tr.get("file") or "").strip()
+        fname = Path(str(tr.get("file") or "")).name
+        vol = max(0.0, min(2.0, float(tr.get("volume", 1.0))))
+        pan = max(-1.0, min(1.0, float(tr.get("pan", 0.0))))
+        dur_sec = max(1.0, float(tr.get("duration", 180.0)))
+        offset_sec = max(0.0, float(tr.get("offset") or 0.0))
+        start_beat = offset_sec * beats_per_sec
+        dur_beats = dur_sec * beats_per_sec
+        end_beat = start_beat + dur_beats
+
+        at = ET.SubElement(tracks_el, "AudioTrack", {"Id": str(idx + 1)})
+        nm = ET.SubElement(at, "Name")
+        ET.SubElement(nm, "EffectiveName", {"Value": name})
+        ET.SubElement(nm, "UserName", {"Value": name})
+        ET.SubElement(at, "Color", {"Value": str((idx * 3) % 69)})
+
+        dev_chain = ET.SubElement(at, "DeviceChain")
+        mixer = ET.SubElement(dev_chain, "Mixer")
+        v_el = ET.SubElement(mixer, "Volume")
+        ET.SubElement(v_el, "Manual", {"Value": f"{vol:.4f}"})
+        p_el = ET.SubElement(mixer, "Pan")
+        ET.SubElement(p_el, "Manual", {"Value": f"{pan:.4f}"})
+        sp_el = ET.SubElement(mixer, "Speaker")
+        ET.SubElement(sp_el, "Manual", {"Value": "false" if tr.get("muted") else "true"})
+
+        if not is_empty:
+            main_seq = ET.SubElement(dev_chain, "MainSequencer")
+            sample = ET.SubElement(main_seq, "Sample")
+            arr_list = ET.SubElement(sample, "ArrangerAutomation")
+            events = ET.SubElement(arr_list, "Events")
+            ac = ET.SubElement(events, "AudioClip", {"Id": "0", "Time": f"{start_beat:.4f}"})
+            ET.SubElement(ac, "CurrentStart", {"Value": f"{start_beat:.4f}"})
+            ET.SubElement(ac, "CurrentEnd", {"Value": f"{end_beat:.4f}"})
+            ET.SubElement(ac, "LoopStart", {"Value": "0"})
+            ET.SubElement(ac, "LoopEnd", {"Value": f"{dur_beats:.4f}"})
+            ET.SubElement(ac, "Name", {"Value": name})
+            s_ref = ET.SubElement(ac, "SampleRef")
+            f_ref = ET.SubElement(s_ref, "FileRef")
+            ET.SubElement(f_ref, "RelativePathType", {"Value": "3"})
+            ET.SubElement(f_ref, "RelativePath", {"Value": f"Samples/Imported/{fname}"})
+            ET.SubElement(f_ref, "Path", {"Value": f"Samples/Imported/{fname}"})
+            ET.SubElement(f_ref, "Name", {"Value": fname})
+
+    master_track = ET.SubElement(live_set, "MasterTrack")
+    m_dc = ET.SubElement(master_track, "DeviceChain")
+    m_mix = ET.SubElement(m_dc, "Mixer")
+    m_tempo = ET.SubElement(m_mix, "Tempo")
+    ET.SubElement(m_tempo, "Manual", {"Value": f"{eff_bpm:.3f}"})
+    ET.SubElement(live_set, "Name", {"Value": str(title or "Musique")})
+
+    xml_bytes = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    return gzip.compress(xml_bytes, compresslevel=6)

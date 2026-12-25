@@ -2382,7 +2382,7 @@ function selectDawClip(track, clip) {
 function renderTrackClips(track) {
   const layer = track.clipsLayerEl;
   if (!layer || track.empty || track.kind === "midi" || track.kind === "drums") return;
-  const dur = Math.max(1, getMasterDuration());
+  const dur = Math.max(1, getTimelineViewDuration());
   const rawDur = track.audio && Number.isFinite(track.audio.duration) && track.audio.duration > 0 ? track.audio.duration : 0;
   layer.innerHTML = "";
   const clips = Array.isArray(track.clips) && track.clips.length
@@ -2484,7 +2484,7 @@ function renderTrackClips(track) {
       if (e.button !== 0 || e.target.closest(".clip-trim-handle, .daw-clip-actions, input, button")) return;
       e.stopPropagation();
       selectDawClip(track, clip);
-      const dragDur = Math.max(1, getMasterDuration());
+      const dragDur = Math.max(1, getTimelineViewDuration());
       const layerW = Math.max(100, layer.getBoundingClientRect().width || layer.clientWidth || 600);
       drag = {
         id: e.pointerId,
@@ -4640,11 +4640,17 @@ async function loadMixerKey(folder, force = false) {
   }
 }
 
+function getTimelineViewDuration() {
+  const base = Math.max(1, getMasterDuration());
+  const z = Number(state.mixer.timelineZoom || 1.0);
+  return z < 1.0 ? base / Math.max(0.25, z) : base;
+}
+
 function buildDawRuler(duration) {
   const ruler = $("daw-ruler");
   if (!ruler) return;
   ruler.innerHTML = "";
-  const dur = Math.max(0, duration || 0);
+  const dur = Math.max(0, getTimelineViewDuration() || duration || 0);
   const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
   const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
   const beatsPerBar = 4;
@@ -4843,6 +4849,7 @@ function syncTracksToGlobalTime(globalTime, shouldPlay) {
 
 function seekMixerTo(seconds) {
   const dur = getMasterDuration();
+  const viewDur = getTimelineViewDuration();
   const target = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
   state.mixer.currentTime = target;
   if (state.mixer.masterGain && state.mixer.playing) {
@@ -4858,10 +4865,25 @@ function seekMixerTo(seconds) {
       if (state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 1.0, 0.012);
     }, 18);
   }
-  $("seek-bar").value = String(target);
-  syncRangeFill($("seek-bar"));
-  $("time-current").textContent = formatTimeDaw(target);
-  const ratio = dur > 0 ? target / dur : 0;
+  const dom = getTlDomCache();
+  if (dom.seekBar) { dom.seekBar.value = String(target); syncRangeFill(dom.seekBar); }
+  if (dom.timeCurrent) dom.timeCurrent.textContent = formatTimeDaw(target);
+  const ratio = viewDur > 0 ? target / viewDur : 0;
+  if (dom.playhead) dom.playhead.style.left = `${(ratio * 100).toFixed(3)}%`;
+  if (dom.gPlayhead && window.innerWidth > 640) {
+    const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
+    dom.gPlayhead.style.display = "block";
+    dom.gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
+  }
+  if (dom.barBeat) {
+    const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
+    const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
+    const rel = Math.max(0, target - gridOff);
+    const totalBeats = rel / (60 / bpm);
+    dom.barBeat.textContent = `${Math.floor(totalBeats / 4) + 1}.${Math.floor(totalBeats % 4) + 1}.${String(Math.floor((totalBeats - Math.floor(totalBeats)) * 100)).padStart(2, "0")}`;
+  }
+  window.MusiqueStudioPro?.onTick?.(target);
+  window.MusiqueStudioPro?.onSeek?.(target);
   for (const t of state.mixer.tracks) {
     if (!t.empty) drawWaveform(t, ratio);
   }
@@ -4916,8 +4938,9 @@ function updateMixerTimeline() {
     if (dom.timeCurrent) dom.timeCurrent.textContent = formatTimeDaw(cur);
   }
 
-  const ratio = duration > 0 ? cur / duration : 0;
-  if (dom.playhead) dom.playhead.style.left = `${(ratio * 100).toFixed(2)}%`;
+  const viewDur = getTimelineViewDuration();
+  const ratio = viewDur > 0 ? cur / viewDur : 0;
+  if (dom.playhead) dom.playhead.style.left = `${(ratio * 100).toFixed(3)}%`;
   if (dom.gPlayhead && window.innerWidth > 640) {
     const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
     dom.gPlayhead.style.display = "block";
@@ -5124,22 +5147,22 @@ const DAW_EXPORT_META = {
     desc: "Cria a pasta <Música> - REAPER com .rpp + Audio/ pronta para abrir com 2 cliques. No celular, baixa em ZIP.",
   },
   fl_studio: {
-    badge: "FL STUDIO",
-    short: "FL Studio (WAV + MIDI)",
+    badge: "FL STUDIO (.FLP)",
+    short: "FL Studio (.FLP — Projeto Nativo)",
     btn: "Exportar para FL Studio",
-    desc: "Gera stems WAV 44.1kHz alinhados + _TempoMap.mid (BPM e compasso) + guia rápido de 3 passos para FL Studio.",
+    desc: "Gera projeto nativo .flp (FLhd/FLdt) com todos os canais de áudio alinhados + WAVs na mesma pasta (ou Zipped Loop Package no ZIP) + TempoMap MIDI.",
   },
   ableton: {
-    badge: "ABLETON LIVE",
-    short: "Ableton Live (WAV + MIDI)",
+    badge: "ABLETON LIVE (.ALS)",
+    short: "Ableton Live (.ALS — Projeto Nativo)",
     btn: "Exportar para Ableton",
-    desc: "Gera stems WAV 44.1kHz + _TempoMap.mid + guia rápido para arrastar tudo direto na Arrangement View.",
+    desc: "Gera projeto nativo .als com tracks, volumes, pan, BPM e clipes referenciando Samples/Imported/ — pronto para abrir direto no Ableton Live.",
   },
   logic: {
-    badge: "LOGIC PRO",
+    badge: "LOGIC PRO (.DAWPROJECT)",
     short: "Logic Pro / GarageBand",
     btn: "Exportar para Logic",
-    desc: "Gera stems WAV 44.1kHz + _TempoMap.mid + instruções rápidas para Logic Pro e GarageBand.",
+    desc: "Gera stems WAV 44.1kHz + projeto .dawproject + _TempoMap.mid + guia rápido para Logic Pro e GarageBand.",
   },
   dawproject: {
     badge: "DAWPROJECT",
@@ -7172,13 +7195,64 @@ function bindEvents() {
   // Mixer controls
   if ($("btn-rewind")) $("btn-rewind").addEventListener("click", () => seekMixerTo(0));
   if ($("daw-ruler")) {
-    $("daw-ruler").addEventListener("click", (e) => {
-      const dur = getMasterDuration();
-      if (dur <= 0) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      seekMixerTo(ratio * dur);
+    const ruler = $("daw-ruler");
+    let rScrub = null;
+    const seekFromRulerX = (clientX) => {
+      const viewDur = getTimelineViewDuration();
+      if (viewDur <= 0) return;
+      const rect = ruler.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      seekMixerTo(ratio * viewDur);
+    };
+    ruler.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault();
+      rScrub = e.pointerId;
+      ruler.setPointerCapture?.(e.pointerId);
+      seekFromRulerX(e.clientX);
     });
+    ruler.addEventListener("pointermove", (e) => {
+      if (rScrub !== e.pointerId) return;
+      seekFromRulerX(e.clientX);
+    });
+    const endR = (e) => { if (rScrub === e.pointerId) rScrub = null; };
+    ruler.addEventListener("pointerup", endR);
+    ruler.addEventListener("pointercancel", endR);
+  }
+  const phHandle = $("daw-playhead-handle");
+  if (phHandle) {
+    let pDrag = null;
+    const seekFromHandleX = (clientX) => {
+      const wrap = document.querySelector(".daw-tracks-wrap");
+      if (!wrap) return;
+      const viewDur = getTimelineViewDuration();
+      if (viewDur <= 0) return;
+      const rect = wrap.getBoundingClientRect();
+      const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
+      const trackW = Math.max(1, rect.width - headW);
+      const ratio = Math.max(0, Math.min(1, (clientX - (rect.left + headW)) / trackW));
+      seekMixerTo(ratio * viewDur);
+    };
+    phHandle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault();
+      e.stopPropagation();
+      pDrag = e.pointerId;
+      phHandle.classList.add("is-dragging");
+      phHandle.setPointerCapture?.(e.pointerId);
+      seekFromHandleX(e.clientX);
+    });
+    phHandle.addEventListener("pointermove", (e) => {
+      if (pDrag !== e.pointerId) return;
+      seekFromHandleX(e.clientX);
+    });
+    const endP = (e) => {
+      if (pDrag !== e.pointerId) return;
+      pDrag = null;
+      phHandle.classList.remove("is-dragging");
+    };
+    phHandle.addEventListener("pointerup", endP);
+    phHandle.addEventListener("pointercancel", endP);
   }
   $("btn-play-pause").addEventListener("click", toggleMixerPlay);
   $("btn-stop").addEventListener("click", stopAndResetMixer);
@@ -9571,14 +9645,15 @@ function syncDawFullscreenMode() {
 
 function positionVirtualClip(track, totalDur) {
   if (!track?.previewEl) return;
-  const dur = Math.max(1, Number(totalDur || getMasterDuration() || 60));
-  const effStart = Math.max(0, Number(state.mixer.gridOffset || 0)) + Math.max(0, Number(track.offset || 0));
+  const dur = Math.max(1, Number(getTimelineViewDuration() || totalDur || 60));
+  // Allow dragging Drum & MIDI clips freely BEFORE or AFTER Tempo 1!
+  const effStart = Math.max(0, Number(track.offset || 0));
   const pct = Math.max(0, Math.min(92, (effStart / dur) * 100));
   track.previewEl.style.marginLeft = `${pct.toFixed(3)}%`;
   const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
   const bars = Math.max(1, Number(track.bars || 1));
   const reps = Math.max(1, Number(track.loopReps || 1));
-  const clipSec = bars * reps * 4 * (60 / bpm);
+  const clipSec = track.loopAll ? Math.max(dur - effStart, bars * 4 * (60 / bpm)) : (bars * reps * 4 * (60 / bpm));
   const wPct = Math.max(4, Math.min(100 - pct, (clipSec / dur) * 100));
   track.previewEl.style.width = `${wPct.toFixed(3)}%`;
   window.MusiqueStudioPro?.renderMidiClipPreview?.(track);
@@ -9612,9 +9687,9 @@ function refreshAllTrackWaveforms() {
 }
 
 function adjustTimelineZoom(delta) {
-  state.mixer.timelineZoom = Math.max(1.0, Math.min(8.0, Math.round(((state.mixer.timelineZoom || 1.0) + delta) * 100) / 100));
+  state.mixer.timelineZoom = Math.max(0.25, Math.min(8.0, Math.round(((state.mixer.timelineZoom || 1.0) + delta) * 100) / 100));
   const inner = $("daw-timeline-inner");
-  if (inner) inner.style.setProperty("--tl-width", `${Math.round(state.mixer.timelineZoom * 100)}%`);
+  if (inner) inner.style.setProperty("--tl-width", `${Math.max(100, Math.round(state.mixer.timelineZoom * 100))}%`);
   if ($("tl-zoom-label")) $("tl-zoom-label").textContent = `${Math.round(state.mixer.timelineZoom * 100)}%`;
   const dur = getMasterDuration();
   if (dur > 0) buildDawRuler(dur);
@@ -9654,6 +9729,7 @@ window.__MUSIQUE_APP__ = {
   getSnapState: () => ({ enabled: state.mixer.snapEnabled, div: state.mixer.gridDiv }),
   setGridDiv,
   getMasterDuration,
+  getTimelineViewDuration,
   getCurrentMixerTime,
   openShortcutsModal,
   openTrackComments,

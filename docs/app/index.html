@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.8.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.8.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.8.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.8.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.9.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.9.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.9.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.9.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.8.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.9.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -30,7 +30,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="./favicon.png?v=4.5.3" alt="Logo" width="38" height="38" />
+          <img src="./logo-m.png?v=5.9.0" alt="Musique" width="34" height="34" style="object-fit:contain;" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -699,12 +699,14 @@
                       <span>FAIXAS (M • S • E • FX)</span>
                       <div id="daw-tcp-resizer" class="daw-tcp-resizer" title="Arraste para redimensionar a largura das faixas"></div>
                     </div>
-                    <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
+                    <div id="daw-ruler" class="daw-ruler" title="Clique ou arraste na régua para posicionar a agulha com precisão"></div>
                   </div>
                   <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
                   <div class="daw-tracks-wrap">
                     <div id="mixer-tracks" class="mixer-tracks"></div>
-                    <div id="daw-global-playhead" class="daw-global-playhead" aria-hidden="true"></div>
+                    <div id="daw-global-playhead" class="daw-global-playhead" aria-hidden="true">
+                      <div id="daw-playhead-handle" class="daw-playhead-handle" title="Arraste a agulha para navegar com precisão"></div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -808,11 +810,18 @@
                 <div id="dock-pane-pianoroll" class="dock-pane hidden">
                   <div class="daw-detach-hdr" data-drag-pane="dock-pane-pianoroll">
                     <strong>Piano Roll (MIDI)</strong>
-                    <button type="button" id="btn-pr-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar de volta ao painel inferior" aria-label="Acoplar Piano Roll">
-                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-                    </button>
+                    <div class="daw-detach-hdr-actions">
+                      <button type="button" id="btn-pr-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar ao painel inferior" aria-label="Acoplar Piano Roll">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                      </button>
+                      <button type="button" id="btn-pr-win-close" class="daw-icon-btn daw-icon-btn-sm daw-icon-danger" data-tip="Fechar janela Piano Roll" aria-label="Fechar Piano Roll">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      </button>
+                    </div>
                   </div>
                   <div class="dock-toolbar pr-toolbar">
+                    <button type="button" id="btn-pr-preview-play" class="btn btn-secondary btn-xs daw-loop-audition-btn" data-tip="Ouvir loop MIDI independente (mesmo com música pausada)">▶ Ouvir</button>
+                    <button type="button" id="btn-pr-loop-all" class="btn btn-secondary btn-xs daw-loop-all-btn is-active" data-tip="Repetir MIDI durante toda a música" aria-pressed="true">∞ Loop</button>
                     <select id="midi-instrument" class="compact-select" data-tip="Instrumento MIDI"><option value="piano">Grand Piano</option><option value="rhodes">Electric Rhodes</option><option value="lead">Synth Lead</option><option value="bass">Sub Bass</option><option value="pad">Warm Pad</option></select>
                     <select id="pr-vsti-select" class="compact-select" data-tip="Usar Plugin VSTi instalado (PC)"><option value="">Synth Interno</option></select>
                     <button type="button" id="btn-pr-vsti-gui" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Abrir tela nativa do plugin VSTi" aria-label="Abrir interface VSTi">
@@ -880,11 +889,18 @@
                 <div id="dock-pane-drums" class="dock-pane hidden">
                   <div class="daw-detach-hdr" data-drag-pane="dock-pane-drums">
                     <strong>Bateria (Step Sequencer)</strong>
-                    <button type="button" id="btn-drum-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar de volta ao painel inferior" aria-label="Acoplar Bateria">
-                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-                    </button>
+                    <div class="daw-detach-hdr-actions">
+                      <button type="button" id="btn-drum-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar ao painel inferior" aria-label="Acoplar Bateria">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                      </button>
+                      <button type="button" id="btn-drum-win-close" class="daw-icon-btn daw-icon-btn-sm daw-icon-danger" data-tip="Fechar janela Bateria" aria-label="Fechar Bateria">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      </button>
+                    </div>
                   </div>
                   <div class="dock-toolbar">
+                    <button type="button" id="btn-drum-preview-play" class="btn btn-secondary btn-xs daw-loop-audition-btn" data-tip="Ouvir batida em loop independente (mesmo com música pausada)">▶ Ouvir Loop</button>
+                    <button type="button" id="btn-drum-loop-all" class="btn btn-secondary btn-xs daw-loop-all-btn is-active" data-tip="Repetir esta batida durante a música toda" aria-pressed="true">∞ Música toda</button>
                     <select id="drum-preset" class="compact-select" data-tip="Preset de batida"><option value="">Preset...</option><option value="pop">Pop / Rock</option><option value="trap">Trap 808</option><option value="lofi">Lo-Fi</option><option value="funkbr">Funk BR</option><option value="reggaeton">Reggaeton</option><option value="house">House</option></select>
                     <select id="drum-vsti-select" class="compact-select" data-tip="Usar plugin de bateria VSTi (ex.: MT-PowerDrumKit)"><option value="">808 Interno</option></select>
                     <button type="button" id="btn-drum-vsti-gui" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Abrir tela nativa do plugin de bateria VSTi" aria-label="Abrir interface VSTi Bateria">
@@ -1210,7 +1226,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.8.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.9.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1296,7 +1312,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.8.0</h3>
+                  <h3>Novidades da v5.9.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1472,11 +1488,11 @@
               <label for="exp-daw-target" class="version-label">PROGRAMA / FORMATO</label>
               <select id="exp-daw-target" class="compact-select">
                 <option value="reaper" selected>REAPER (.RPP — Projeto Nativo)</option>
-                <option value="fl_studio">FL Studio (WAV 44.1kHz + Tempo MIDI)</option>
-                <option value="ableton">Ableton Live (WAV 44.1kHz + Tempo MIDI)</option>
-                <option value="logic">Logic Pro / GarageBand (WAV + Tempo MIDI)</option>
+                <option value="fl_studio">FL Studio (.FLP — Projeto Nativo + WAVs)</option>
+                <option value="ableton">Ableton Live (.ALS — Projeto Nativo + Samples)</option>
+                <option value="logic">Logic Pro / GarageBand (.dawproject + WAV + MIDI)</option>
                 <option value="dawproject">DAWproject (Studio One / Bitwig / Cubase 14+)</option>
-                <option value="cubase_protools">Cubase / Pro Tools / Outras DAWs (WAV + MIDI)</option>
+                <option value="cubase_protools">Cubase / Pro Tools (.dawproject + WAV + MIDI)</option>
               </select>
             </div>
             <p id="exp-daw-desc" class="muted-sm">No PC, cria a pasta <code>&lt;Música&gt; - REAPER</code> com <code>.rpp</code> + <code>Audio/</code> pronta e já abre o Explorer selecionando o arquivo. No celular, baixa em ZIP.</p>
@@ -1543,8 +1559,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.8.0</span>
+            <span class="mode-badge">v5.9.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Nova identidade visual — Logo "M" em todo o projeto:</strong> aplicada a nova marca "M" branca minimalista no topo do app, splash screen, favicon, ícones PWA (192/512px), ícone do Windows (<code>app_icon.ico</code>) e Portal Admin.</li>
+            <li><strong>Zoom abaixo de 100% (25%–800%):</strong> agora dá para afastar o zoom logo ao abrir o projeto (<code>Ctrl+Scroll</code> ou botão <code>-</code>) para enxergar além do tamanho da música!</li>
+            <li><strong>Agulha (Playhead) arrastável e precisa:</strong> nova alça triangular no topo da linha + arraste contínuo (scrubbing) na régua, atualizando posição e barra de compasso em tempo real mesmo com o áudio pausado.</li>
+            <li><strong>Bateria e MIDI antes do Tempo 1 + Loop ∞ + Janelas Flutuantes:</strong> arraste clipes de Bateria e MIDI livremente antes ou depois do compasso 1.1; Piano Roll e Bateria agora abrem diretamente como <strong>janelas flutuantes</strong> (mantendo o Mixer sempre visível embaixo!), com botão independente <strong>▶ Ouvir Loop</strong> e toggle <strong>∞ Música toda</strong> (ativo por padrão na bateria) + kick/snare mais encorpados.</li>
+            <li><strong>Exportação nativa para cada DAW:</strong> <strong>FL Studio</strong> agora gera projeto binário nativo <strong><code>.flp</code></strong> (com WAVs na raiz — Zipped Loop Package), <strong>Ableton Live</strong> gera projeto nativo <strong><code>.als</code></strong> (com <code>Samples/Imported/</code>), e Logic/Cubase incluem <strong><code>.dawproject</code></strong> além dos WAVs e TempoMap.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.8.0</span>
           </div>
           <ul>
             <li><strong>Excluir e adicionar faixas instantaneamente (sem pausar o áudio!):</strong> exclusão e criação de tracks vazias agora são otimistas direto na interface — o playback continua tocando normalmente, sem recarregar a DAW inteira.</li>
@@ -2291,8 +2319,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.8.0"></script>
-  <script src="./app.js?v=5.8.0"></script>
-  <script src="./studio_pro.js?v=5.8.0"></script>
+  <script src="./web_shim.js?v=5.9.0"></script>
+  <script src="./app.js?v=5.9.0"></script>
+  <script src="./studio_pro.js?v=5.9.0"></script>
 </body>
 </html>

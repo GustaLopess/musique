@@ -48,7 +48,14 @@ from .config import (
     sanitize_filename,
     save_settings,
 )
-from .daw_export import DAW_PROFILES, build_daw_guide, build_dawproject_bytes, build_tempo_midi
+from .daw_export import (
+    DAW_PROFILES,
+    build_ableton_als_bytes,
+    build_daw_guide,
+    build_dawproject_bytes,
+    build_flp_bytes,
+    build_tempo_midi,
+)
 from .jobs import job_manager
 from .separator import STEM_MODES, separate_audio
 from .youtube import (
@@ -59,7 +66,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.8.0")
+app = FastAPI(title="Musique", version="5.9.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -5827,7 +5834,114 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
             background=BackgroundTask(_cleanup_paths, temp_files),
         )
 
-    # ----- FL Studio / Ableton Live / Logic Pro / Cubase & Pro Tools (WAV 44.1kHz + Tempo MIDI + Guide) -----
+    # ----- FL Studio Native (.flp + WAVs at root -> valid Zipped Loop Package!) -----
+    if daw_id == "fl_studio":
+        flp_bytes = build_flp_bytes(tracks_info=tracks_info, bpm=eff_bpm, title=display_name)
+        flp_name = f"{safe_name}.flp"
+        midi_bytes = build_tempo_midi(bpm=eff_bpm, title=safe_name)
+        midi_name = f"{safe_name}_TempoMap.mid"
+        guide_name = profile["guide_file"] or "LEIA-ME_FL_Studio.txt"
+        guide_text = build_daw_guide(
+            daw_id=daw_id, title=display_name, bpm=float(payload.bpm or 120.0),
+            speed=speed, pitch_semitones=pitch, tracks_info=tracks_info,
+            baked=do_bake, markers=sanitized_markers, app_version=app.version,
+        )
+        if payload.save_to_disk:
+            proj_dir = dest_root / f"{safe_name} - FL Studio"
+            try:
+                proj_dir.mkdir(parents=True, exist_ok=True)
+                flp_path = proj_dir / flp_name
+                flp_path.write_bytes(flp_bytes)
+                (proj_dir / midi_name).write_bytes(midi_bytes)
+                (proj_dir / guide_name).write_text(guide_text, encoding="utf-8")
+                for arc, src_path in audio_entries:
+                    shutil.copy2(str(src_path), str(proj_dir / Path(arc).name))
+            except Exception as exc:
+                _cleanup_paths(temp_files)
+                raise HTTPException(status_code=500, detail=f"Erro ao salvar projeto FL Studio: {exc}") from exc
+            _cleanup_paths(temp_files)
+            _reveal_in_explorer(flp_path)
+            return {
+                "ok": True, "daw": daw_id, "daw_name": profile["name"],
+                "saved_path": str(flp_path), "filename": flp_path.name, "folder": str(proj_dir),
+            }
+        tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
+        tmp_zip_path = Path(tmp_zip.name)
+        tmp_zip.close()
+        temp_files.append(tmp_zip_path)
+        try:
+            with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                zf.writestr(flp_name, flp_bytes)
+                zf.writestr(midi_name, midi_bytes)
+                zf.writestr(guide_name, guide_text.encode("utf-8"))
+                for arc, src_path in audio_entries:
+                    zf.write(src_path, arcname=Path(arc).name, compress_type=zipfile.ZIP_DEFLATED)
+        except Exception as exc:
+            _cleanup_paths(temp_files)
+            raise HTTPException(status_code=500, detail=f"Erro ao gerar ZIP FL Studio: {exc}") from exc
+        return FileResponse(
+            tmp_zip_path, media_type="application/zip", filename=f"{safe_name}_FL_Studio.zip",
+            background=BackgroundTask(_cleanup_paths, temp_files),
+        )
+
+    # ----- Ableton Live Native (.als + Samples/Imported/) -----
+    if daw_id == "ableton":
+        als_bytes = build_ableton_als_bytes(tracks_info=tracks_info, bpm=eff_bpm, title=display_name)
+        als_name = f"{safe_name}.als"
+        guide_name = profile["guide_file"] or "LEIA-ME_Ableton_Live.txt"
+        guide_text = build_daw_guide(
+            daw_id=daw_id, title=display_name, bpm=float(payload.bpm or 120.0),
+            speed=speed, pitch_semitones=pitch, tracks_info=tracks_info,
+            baked=do_bake, markers=sanitized_markers, app_version=app.version,
+        )
+        if payload.save_to_disk:
+            proj_dir = dest_root / f"{safe_name} - Ableton Live"
+            samples_dir = proj_dir / "Samples" / "Imported"
+            try:
+                samples_dir.mkdir(parents=True, exist_ok=True)
+                als_path = proj_dir / als_name
+                als_path.write_bytes(als_bytes)
+                (proj_dir / guide_name).write_text(guide_text, encoding="utf-8")
+                for arc, src_path in audio_entries:
+                    shutil.copy2(str(src_path), str(samples_dir / Path(arc).name))
+            except Exception as exc:
+                _cleanup_paths(temp_files)
+                raise HTTPException(status_code=500, detail=f"Erro ao salvar projeto Ableton Live: {exc}") from exc
+            _cleanup_paths(temp_files)
+            _reveal_in_explorer(als_path)
+            return {
+                "ok": True, "daw": daw_id, "daw_name": profile["name"],
+                "saved_path": str(als_path), "filename": als_path.name, "folder": str(proj_dir),
+            }
+        tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
+        tmp_zip_path = Path(tmp_zip.name)
+        tmp_zip.close()
+        temp_files.append(tmp_zip_path)
+        try:
+            with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                zf.writestr(als_name, als_bytes)
+                zf.writestr(guide_name, guide_text.encode("utf-8"))
+                for arc, src_path in audio_entries:
+                    zf.write(src_path, arcname=f"Samples/Imported/{Path(arc).name}", compress_type=zipfile.ZIP_DEFLATED)
+        except Exception as exc:
+            _cleanup_paths(temp_files)
+            raise HTTPException(status_code=500, detail=f"Erro ao gerar ZIP Ableton Live: {exc}") from exc
+        return FileResponse(
+            tmp_zip_path, media_type="application/zip", filename=f"{safe_name}_Ableton_Live.zip",
+            background=BackgroundTask(_cleanup_paths, temp_files),
+        )
+
+    # ----- Logic Pro / Cubase & Pro Tools (WAV 44.1kHz + .dawproject + Tempo MIDI + Guide) -----
+    dp_fallback_bytes: bytes | None = None
+    try:
+        dp_fallback_bytes = build_dawproject_bytes(
+            tracks_info=tracks_info, bpm=eff_bpm,
+            master_volume=float(payload.master_volume if payload.master_volume is not None else 1.0),
+            title=display_name, audio_entries=audio_entries, app_version=app.version,
+            markers=sanitized_markers,
+        )
+    except Exception:
+        dp_fallback_bytes = None
     midi_bytes = build_tempo_midi(bpm=eff_bpm, title=safe_name)
     midi_name = f"{safe_name}_TempoMap.mid"
     guide_name = profile["guide_file"] or "LEIA-ME.txt"
@@ -5851,6 +5965,8 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
             audio_dir.mkdir(parents=True, exist_ok=True)
             midi_path = proj_dir / midi_name
             midi_path.write_bytes(midi_bytes)
+            if dp_fallback_bytes:
+                (proj_dir / f"{safe_name}.dawproject").write_bytes(dp_fallback_bytes)
             (proj_dir / guide_name).write_text(guide_text, encoding="utf-8")
             for arc, src_path in audio_entries:
                 shutil.copy2(str(src_path), str(audio_dir / Path(arc).name))
@@ -5876,6 +5992,8 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
     try:
         with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             zf.writestr(midi_name, midi_bytes)
+            if dp_fallback_bytes:
+                zf.writestr(f"{safe_name}.dawproject", dp_fallback_bytes)
             zf.writestr(guide_name, guide_text.encode("utf-8"))
             for arc, src_path in audio_entries:
                 zf.write(src_path, arcname=arc, compress_type=zipfile.ZIP_DEFLATED)

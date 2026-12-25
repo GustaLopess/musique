@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Musique Admin — Centro de Controle</title>
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.9.0" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
@@ -148,7 +149,10 @@
 <body>
   <div id="auth-screen" class="auth-wrap">
     <div class="auth-card">
-      <span class="eyebrow">MUSIQUE • CENTRO DE CONTROLE</span>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+        <img src="./logo-m.png?v=5.9.0" alt="Musique" width="32" height="32" style="object-fit:contain;" />
+        <span class="eyebrow" style="margin:0;">MUSIQUE • CENTRO DE CONTROLE</span>
+      </div>
       <h1>Painel ADM</h1>
       <p class="muted">Protegido por Supabase RLS. Somente contas com cargo <code>admin</code> acessam relatórios, moderação e controles globais.</p>
       <div class="auth-mode-tabs">
@@ -175,6 +179,7 @@
   <div id="dashboard" class="shell hidden">
     <header class="topbar">
       <div class="brand">
+        <img src="./logo-m.png?v=5.9.0" alt="Musique" width="28" height="28" style="object-fit:contain;" />
         <h1>Musique Admin</h1>
         <span class="pill pill-adm">ADM</span>
         <span class="pill pill-green"><span class="dot-live"></span><span id="live-count-pill">0 online</span></span>

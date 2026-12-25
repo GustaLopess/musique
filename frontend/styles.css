@@ -9982,3 +9982,59 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   background: rgba(239, 68, 68, 0.14);
   color: #fca5a5;
 }
+
+/* ==================== V5.9 DRAGGABLE PLAYHEAD, RULER SCRUB & FLOATING DRUM/PIANO WINDOWS ==================== */
+#daw-ruler {
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  position: relative;
+  z-index: 14;
+}
+
+#daw-global-playhead {
+  z-index: 22;
+}
+
+.daw-playhead-handle {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 14px;
+  background: var(--accent, #e89c4f);
+  clip-path: polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 26;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.65));
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+.daw-playhead-handle:hover,
+.daw-playhead-handle.is-dragging {
+  transform: translateX(-50%) scale(1.18);
+  filter: drop-shadow(0 0 8px var(--accent, #e89c4f));
+}
+
+.daw-detach-hdr-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.daw-loop-audition-btn.is-playing {
+  background: var(--accent);
+  color: #0b0d11;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.daw-loop-all-btn.is-active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  font-weight: 700;
+}

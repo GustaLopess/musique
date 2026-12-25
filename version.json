@@ -1,7 +1,7 @@
 {
-  "version": "5.8.0",
-  "tag": "v5.8.0",
-  "notes": "Exclusao/criacao instantanea de faixas sem pausar o playback, tracks vazias limpas com renomeacao inline, novo Mixer Console com faders metalicos customizados e VU estereo LED com peak-hold, Tap Tempo (botao TAP / tecla T), configuracoes avancadas de compatibilidade MIDI, Gerenciador VST3 com badge 64-bit/32-bit, botao direto Abrir Interface e catalogo com fallback, e Banner de Aviso Global ao vivo no Portal Admin e visivel dentro da DAW em tela cheia.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.8.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.8.0/Musique-Setup.exe"
+  "version": "5.9.0",
+  "tag": "v5.9.0",
+  "notes": "Nova logo M em todo o projeto (app, splash, favicon, PWA, Windows ICO e Portal Admin), zoom horizontal abaixo de 100% (25%-800%), agulha arrastavel com scrubbing preciso na regua mesmo pausado, Bateria e MIDI arrastaveis antes do Tempo 1 com Loop infinito e botao Ouvir independente, Piano Roll e Bateria abrindo direto em janelas flutuantes (Mixer sempre visivel embaixo) e exportacao nativa .FLP (FL Studio) e .ALS (Ableton Live) alem de .RPP e .dawproject.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.0/Musique-Setup.exe"
 }

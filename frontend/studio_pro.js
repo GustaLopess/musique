@@ -347,18 +347,18 @@
     const gs = Math.max(0.02, Math.min(1.6, gainScale));
     if (key === "kick") {
       const o = ctx.createOscillator(); const g = ctx.createGain();
-      o.type = "sine"; o.frequency.setValueAtTime(145, t0); o.frequency.exponentialRampToValueAtTime(40, t0 + 0.14);
-      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.72 * gs, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
-      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.31);
+      o.type = "sine"; o.frequency.setValueAtTime(168, t0); o.frequency.exponentialRampToValueAtTime(42, t0 + 0.11);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.88 * gs, t0 + 0.0025); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.29);
     } else if (key === "snare") {
-      const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, 0.2);
-      const flt = ctx.createBiquadFilter(); flt.type = "highpass"; flt.frequency.value = 1200;
-      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.3 * gs, t0 + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
-      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0); n.stop(t0 + 0.19);
+      const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, 0.18);
+      const flt = ctx.createBiquadFilter(); flt.type = "bandpass"; flt.frequency.value = 2400; flt.Q.value = 0.9;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.38 * gs, t0 + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0); n.stop(t0 + 0.17);
       const o = ctx.createOscillator(); const og = ctx.createGain();
-      o.type = "triangle"; o.frequency.setValueAtTime(190, t0); o.frequency.exponentialRampToValueAtTime(110, t0 + 0.08);
-      og.gain.setValueAtTime(0.0001, t0); og.gain.linearRampToValueAtTime(0.26 * gs, t0 + 0.003); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
-      o.connect(og); og.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.13);
+      o.type = "triangle"; o.frequency.setValueAtTime(205, t0); o.frequency.exponentialRampToValueAtTime(118, t0 + 0.06);
+      og.gain.setValueAtTime(0.0001, t0); og.gain.linearRampToValueAtTime(0.32 * gs, t0 + 0.002); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.085);
+      o.connect(og); og.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.11);
     } else if (key === "clap") {
       const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, 0.18);
       const flt = ctx.createBiquadFilter(); flt.type = "bandpass"; flt.frequency.value = 1800; flt.Q.value = 1.6;
@@ -516,9 +516,115 @@
     renderMidiClipPreview(t);
   }
 
+  let drumPreviewTimer = null;
+  let drumPreviewStep = 0;
+  let prPreviewTimer = null;
+  let prPreviewBeat = 0;
+
+  function stopDrumPreview() {
+    if (drumPreviewTimer) { clearInterval(drumPreviewTimer); drumPreviewTimer = null; }
+    const b = $("btn-drum-preview-play");
+    if (b) { b.textContent = "▶ Ouvir Loop"; b.classList.remove("is-playing"); }
+  }
+
+  function toggleDrumPreview() {
+    if (drumPreviewTimer) { stopDrumPreview(); return; }
+    const tr = getSelectedTrack("drums");
+    if (!tr || !tr.pattern) { app().showToast?.("Crie ou selecione uma faixa de Bateria primeiro.", "info"); return; }
+    const ctx = getCtx();
+    if (ctx?.state === "suspended") ctx.resume().catch(() => {});
+    const b = $("btn-drum-preview-play");
+    if (b) { b.textContent = "■ Parar"; b.classList.add("is-playing"); }
+    drumPreviewStep = 0;
+    const stepMs = Math.max(40, (60 / getBpm() / 4) * 1000);
+    const fire = () => {
+      const curTr = getSelectedTrack("drums") || tr;
+      const stepsCount = Object.values(curTr.pattern || {})[0]?.length || pro.drumStepsCount || 16;
+      const s = drumPreviewStep % stepsCount;
+      DRUM_ROWS.forEach((r) => {
+        const val = Number(curTr.pattern?.[r.key]?.[s] || 0);
+        if (val > 0) {
+          playDrumHit(getCtx(), r.key, null, (val >= 2 ? 1.2 : 0.85) * Math.max(0.25, Number(curTr.volume ?? 0.75)));
+          const cell = document.querySelector(`#drum-grid .drum-step[data-row="${r.key}"][data-step="${s}"]`);
+          if (cell) {
+            cell.classList.remove("is-hit"); void cell.offsetWidth; cell.classList.add("is-hit");
+            setTimeout(() => cell.classList.remove("is-hit"), 160);
+          }
+        }
+      });
+      drumPreviewStep = (s + 1) % stepsCount;
+    };
+    fire();
+    drumPreviewTimer = setInterval(fire, stepMs);
+  }
+
+  function stopPrPreview() {
+    if (prPreviewTimer) { clearInterval(prPreviewTimer); prPreviewTimer = null; }
+    const b = $("btn-pr-preview-play");
+    if (b) { b.textContent = "▶ Ouvir"; b.classList.remove("is-playing"); }
+  }
+
+  function togglePrPreview() {
+    if (prPreviewTimer) { stopPrPreview(); return; }
+    const tr = getSelectedTrack("midi");
+    if (!tr) { app().showToast?.("Crie ou selecione uma faixa MIDI primeiro.", "info"); return; }
+    const ctx = getCtx();
+    if (ctx?.state === "suspended") ctx.resume().catch(() => {});
+    const b = $("btn-pr-preview-play");
+    if (b) { b.textContent = "■ Parar"; b.classList.add("is-playing"); }
+    prPreviewBeat = 0;
+    const beatSec = 60 / getBpm();
+    const stepMs = Math.max(40, (beatSec / 4) * 1000);
+    prPreviewTimer = setInterval(() => {
+      const curTr = getSelectedTrack("midi") || tr;
+      const totalBeats = Math.max(1, Number(curTr.bars || 1)) * getTimeSigBeats();
+      const b0 = prPreviewBeat % totalBeats;
+      const b1 = b0 + 0.25;
+      for (const n of ensureTrackNotes(curTr)) {
+        const ns = Number(n.start || 0) % totalBeats;
+        if (ns >= b0 && ns < b1) {
+          playSynthNote(getCtx(), n.midi, curTr.instrument || "piano", null, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.4 * Math.max(0.1, Number(n.velocity ?? 0.85)));
+          flashNoteEl(n.id, 180);
+          flashKeyEl(n.midi, 180);
+        }
+      }
+      prPreviewBeat = b1 >= totalBeats ? 0 : b1;
+    }, stepMs);
+  }
+
   function openDockTab(tabName) {
     const dock = $("daw-studio-dock");
     if (!dock) return;
+    // Open Piano Roll & Bateria directly as floating windows while keeping Mixer docked underneath!
+    if (tabName === "pianoroll" || tabName === "drums") {
+      const paneId = tabName === "pianoroll" ? "dock-pane-pianoroll" : "dock-pane-drums";
+      const pane = $(paneId);
+      if (pane) {
+        pane.classList.remove("hidden");
+        pane.classList.add("daw-detached-win");
+        if (!pane.style.left) pane.style.left = tabName === "pianoroll" ? "76px" : "120px";
+        if (!pane.style.top) pane.style.top = tabName === "pianoroll" ? "84px" : "126px";
+      }
+      if (tabName === "pianoroll") {
+        renderPianoRoll();
+        if (!pro.prScrolledOnce) scrollPianoRollToC4();
+      } else {
+        renderDrumGrid();
+      }
+      // Keep console mixer visible in bottom dock!
+      pro.activeDockTab = "console";
+      dock.classList.remove("hidden");
+      $("daw-dock-body")?.classList.remove("hidden");
+      dock.classList.remove("is-collapsed");
+      document.querySelectorAll(".dock-tab").forEach((x) => x.classList.toggle("active", x.dataset.dock === "console"));
+      document.querySelectorAll(".dock-pane").forEach((p) => {
+        if (p.classList.contains("daw-detached-win")) return;
+        p.classList.toggle("hidden", p.id !== "dock-pane-console");
+      });
+      renderConsoleMixer();
+      return;
+    }
+
     pro.activeDockTab = tabName;
     dock.classList.remove("hidden");
     $("daw-dock-body")?.classList.remove("hidden");
@@ -526,18 +632,10 @@
     document.querySelectorAll(".dock-tab").forEach((x) => x.classList.toggle("active", x.dataset.dock === tabName));
     document.querySelectorAll(".dock-pane").forEach((p) => {
       // NEVER hide a pane that is popped out as a floating window!
-      if (p.classList.contains("daw-detached-win")) {
-        p.classList.remove("hidden");
-        return;
-      }
+      if (p.classList.contains("daw-detached-win")) return;
       p.classList.toggle("hidden", p.id !== `dock-pane-${tabName}`);
     });
     if (tabName === "console") renderConsoleMixer();
-    if (tabName === "pianoroll") {
-      renderPianoRoll();
-      if (!pro.prScrolledOnce) scrollPianoRollToC4();
-    }
-    if (tabName === "drums") renderDrumGrid();
     if (tabName === "tools") renderChordHelper();
   }
 
@@ -580,8 +678,8 @@
     const label = isMidi ? `MIDI ${existing}` : `Bateria ${existing}`;
     const meta = (st.library?.stems || []).find((s) => s.folder === st.mixer.folder);
     const newStem = isMidi
-      ? { key, kind: "midi", label, filename: "", empty: false, offset: 0, instrument: "piano", octave: 4, bars: 1, notes: [] }
-      : { key, kind: "drums", label, filename: "", empty: false, offset: 0, bars: 1, swing: 0, pattern: clonePattern(DRUM_PRESETS.pop, 16) };
+      ? { key, kind: "midi", label, filename: "", empty: false, offset: 0, instrument: "piano", octave: 4, bars: 1, loop_reps: 8, notes: [] }
+      : { key, kind: "drums", label, filename: "", empty: false, offset: Math.max(0, Number(st.mixer.gridOffset || 0)), bars: 1, loop_reps: 16, swing: 0, pattern: clonePattern(DRUM_PRESETS.pop, 16) };
 
     const curStateTracks = (st.mixer.tracks || []).map((t) => ({
       key: t.key, kind: t.kind || (t.empty ? "empty" : "audio"),
@@ -634,15 +732,16 @@
     osc.start(t0); osc.stop(t0 + 0.06);
   }
 
-  function updatePlayheadVisuals(relSongSec) {
+  function updatePlayheadVisuals(curSec) {
     const beatSec = 60 / getBpm();
-    // Piano Roll smooth playhead
+    // Piano Roll smooth playhead (uses curSec directly so notes BEFORE Tempo 1 align!)
     const prHead = $("pr-playhead");
     const prTrack = getSelectedTrack("midi");
-    if (prHead && pro.activeDockTab === "pianoroll") {
+    const prPane = $("dock-pane-pianoroll");
+    if (prHead && prPane && !prPane.classList.contains("hidden")) {
       if (prTrack) {
         const totalBeats = Math.max(1, Number(prTrack.bars || 1)) * getTimeSigBeats();
-        const localSec = relSongSec - Math.max(0, Number(prTrack.offset || 0));
+        const localSec = curSec - Math.max(0, Number(prTrack.offset || 0));
         if (localSec >= 0) {
           const localBeat = (localSec / beatSec) % totalBeats;
           prHead.style.transform = `translateX(${(localBeat * PR_BEAT_W).toFixed(1)}px)`;
@@ -657,13 +756,14 @@
     const drumHead = $("drum-playhead");
     const drumTrack = getSelectedTrack("drums");
     const grid = $("drum-grid");
-    if (drumHead && grid && pro.activeDockTab === "drums") {
+    const drumPane = $("dock-pane-drums");
+    if (drumHead && grid && drumPane && !drumPane.classList.contains("hidden")) {
       const firstRow = grid.querySelector(".drum-row");
       const firstStep = firstRow?.querySelector(".drum-step");
-      if (drumTrack && firstStep && relSongSec >= Math.max(0, Number(drumTrack.offset || 0))) {
+      if (drumTrack && firstStep && curSec >= Math.max(0, Number(drumTrack.offset || 0))) {
         const stepsCount = Object.values(drumTrack.pattern || {})[0]?.length || pro.drumStepsCount || 16;
         const stepSec = beatSec / 4;
-        const localStep = ((relSongSec - Math.max(0, Number(drumTrack.offset || 0))) / stepSec) % stepsCount;
+        const localStep = ((curSec - Math.max(0, Number(drumTrack.offset || 0))) / stepSec) % stepsCount;
         const gridRect = grid.getBoundingClientRect();
         const rowSteps = firstRow.querySelectorAll(".drum-step");
         if (rowSteps.length >= 2) {
@@ -689,34 +789,36 @@
     const metroOn = Boolean(st?.mixer?.metronomeEnabled);
     const relSongSec = curSec - gridOff;
 
-    updatePlayheadVisuals(relSongSec);
+    updatePlayheadVisuals(curSec);
 
-    if (relSongSec < 0) return;
     if (!virtuals.length && !metroOn) return;
 
     const beatSec = 60 / getBpm();
     const stepSec = beatSec / 4;
-    const globalStep = Math.floor(relSongSec / stepSec);
     const ctx = getCtx();
     const master = Number(st?.mixer?.master ?? 1);
 
-    // Metronome
-    if (globalStep !== pro.lastGlobalStep) {
-      pro.lastGlobalStep = globalStep;
-      const beatsPerBar = getTimeSigBeats();
-      if (metroOn && globalStep % 4 === 0) {
-        playSyncedMetroClick((globalStep / 4) % beatsPerBar === 0);
+    // Metronome follows Tempo 1 (gridOffset)
+    if (relSongSec >= 0) {
+      const globalStep = Math.floor(relSongSec / stepSec);
+      if (globalStep !== pro.lastGlobalStep) {
+        pro.lastGlobalStep = globalStep;
+        const beatsPerBar = getTimeSigBeats();
+        if (metroOn && globalStep % 4 === 0) {
+          playSyncedMetroClick((globalStep / 4) % beatsPerBar === 0);
+        }
       }
     }
 
-    // Continuous beat triggering for MIDI & Drum tracks (respects clip length in bars * loopReps!)
+    // Continuous beat triggering for MIDI & Drum tracks (works BEFORE Tempo 1 and loops cleanly!)
     for (const tr of virtuals) {
       if (!isTrackAudible(tr)) continue;
-      const localSec = relSongSec - Math.max(0, Number(tr.offset || 0));
+      const localSec = curSec - Math.max(0, Number(tr.offset || 0));
       const oneLoopSec = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats() * beatSec;
-      const clipTotalSec = oneLoopSec * Math.max(1, Number(tr.loopReps || 1));
+      const loopAll = tr.loopAll !== false; // default TRUE so drum/MIDI loops play across the whole song!
+      const clipTotalSec = loopAll ? Infinity : oneLoopSec * Math.max(1, Number(tr.loopReps || 1));
       if (localSec < 0 || localSec >= clipTotalSec) { tr._lastLocalBeat = -1; tr._lastDrumStep = -1; continue; }
-      const trVol = Math.max(0, Number(tr.volume ?? 0.6)) * master;
+      const trVol = Math.max(0, Number(tr.volume ?? 0.75)) * master;
       if (trVol <= 0.005) continue;
 
       if (tr.kind === "midi") {
@@ -736,7 +838,7 @@
           if (hit) {
             const vel = Math.max(0.05, Math.min(1, Number(n.velocity ?? 0.85)));
             playSynthNote(ctx, n.midi, tr.instrument || "piano", null, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.42 * vel * trVol);
-            if (tr.key === pro.selectedTrackKey && pro.activeDockTab === "pianoroll") {
+            if (tr.key === pro.selectedTrackKey && !$("dock-pane-pianoroll")?.classList.contains("hidden")) {
               flashNoteEl(n.id, Math.max(140, Math.min(420, Number(n.duration || 0.25) * beatSec * 850)));
               flashKeyEl(n.midi, 200);
             }
@@ -759,7 +861,7 @@
           if (val > 0) {
             const mult = val >= 2 ? 1.32 : 0.92;
             playDrumHit(ctx, r.key, null, trVol * mult);
-            if (tr.key === pro.selectedTrackKey && pro.activeDockTab === "drums") {
+            if (tr.key === pro.selectedTrackKey && !$("dock-pane-drums")?.classList.contains("hidden")) {
               const cell = document.querySelector(`#drum-grid .drum-step[data-row="${r.key}"][data-step="${baseStep}"]`);
               if (cell) {
                 cell.classList.remove("is-hit");
@@ -1178,7 +1280,7 @@
     const note = { id: makeNoteId(), midi, start: Math.max(0, Math.min(totalBeats - 0.125, b)), duration: Math.max(0.25, pro.quantizeDiv || 0.25), velocity };
     ensureTrackNotes(tr).push(note);
     updateTrackPreviewLabel(tr);
-    if (pro.activeDockTab === "pianoroll") renderPianoRoll();
+    if (!$("dock-pane-pianoroll")?.classList.contains("hidden")) renderPianoRoll();
   }
 
   /* ==================== ENHANCED DRUM SEQUENCER (16/32 + ACCENTS) ==================== */
@@ -2109,8 +2211,28 @@
     $("btn-dock-expand")?.addEventListener("click", toggleExpand);
     $("btn-pr-popout")?.addEventListener("click", () => toggleDetachPane("dock-pane-pianoroll"));
     $("btn-pr-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-pianoroll"));
+    $("btn-pr-win-close")?.addEventListener("click", () => { stopPrPreview(); $("dock-pane-pianoroll")?.classList.add("hidden"); });
     $("btn-drum-popout")?.addEventListener("click", () => toggleDetachPane("dock-pane-drums"));
     $("btn-drum-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-drums"));
+    $("btn-drum-win-close")?.addEventListener("click", () => { stopDrumPreview(); $("dock-pane-drums")?.classList.add("hidden"); });
+    $("btn-drum-preview-play")?.addEventListener("click", toggleDrumPreview);
+    $("btn-pr-preview-play")?.addEventListener("click", togglePrPreview);
+    $("btn-drum-loop-all")?.addEventListener("click", () => {
+      const tr = getSelectedTrack("drums");
+      if (!tr) return;
+      tr.loopAll = tr.loopAll === false ? true : false;
+      const b = $("btn-drum-loop-all");
+      if (b) { b.classList.toggle("is-active", tr.loopAll !== false); b.setAttribute("aria-pressed", String(tr.loopAll !== false)); }
+      app().positionVirtualClip?.(tr, app().getMasterDuration?.());
+    });
+    $("btn-pr-loop-all")?.addEventListener("click", () => {
+      const tr = getSelectedTrack("midi");
+      if (!tr) return;
+      tr.loopAll = tr.loopAll === false ? true : false;
+      const b = $("btn-pr-loop-all");
+      if (b) { b.classList.toggle("is-active", tr.loopAll !== false); b.setAttribute("aria-pressed", String(tr.loopAll !== false)); }
+      app().positionVirtualClip?.(tr, app().getMasterDuration?.());
+    });
     $("btn-tools-popout")?.addEventListener("click", () => toggleDetachPane("dock-pane-tools"));
     $("btn-tools-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-tools"));
     $("btn-pr-vsti-gui")?.addEventListener("click", () => openVstiGui("pr-vsti-select"));
@@ -2242,7 +2364,7 @@
     // Keyboard editing inside Piano Roll + optional PC-keyboard piano
     document.addEventListener("keydown", (e) => {
       if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target && e.target.tagName) || "")) return;
-      const inPianoRoll = pro.activeDockTab === "pianoroll" && !$("daw-studio-dock")?.classList.contains("hidden");
+      const inPianoRoll = !$("dock-pane-pianoroll")?.classList.contains("hidden");
 
       if (inPianoRoll) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && pro.selectedNoteIds.size) {
@@ -2297,6 +2419,12 @@
     onTick(curSec) {
       if ($("daw-lcd-time")) $("daw-lcd-time").textContent = fmtLcdTime(curSec);
     },
+    onSeek(sec) {
+      pro.lastGlobalStep = -1;
+      const tracks = app().state?.mixer?.tracks || [];
+      tracks.forEach((t) => { t._lastLocalBeat = -1; t._lastDrumStep = -1; });
+      updatePlayheadVisuals(Number(sec || 0));
+    },
     onPlaybackTick,
     onPlaybackStop,
     selectVirtualTrack,
@@ -2311,14 +2439,14 @@
     syncGridDivFromTimeline(divVal) {
       pro.quantizeDiv = Number(divVal || 0);
       if ($("pr-quantize-grid")) $("pr-quantize-grid").value = String(pro.quantizeDiv);
-      if (pro.activeDockTab === "pianoroll") renderPianoRoll();
+      if (!$("dock-pane-pianoroll")?.classList.contains("hidden")) renderPianoRoll();
     },
     isPcKeyboardMidiActive(key) {
-      if (!pro.pcMidiEnabled || pro.activeDockTab !== "pianoroll") return false;
+      if (!pro.pcMidiEnabled || $("dock-pane-pianoroll")?.classList.contains("hidden")) return false;
       return String(key || "").toLowerCase() in PC_KEY_MAP;
     },
     isPianoRollFocused() {
-      return pro.activeDockTab === "pianoroll" && pro.selectedNoteIds.size > 0;
+      return !$("dock-pane-pianoroll")?.classList.contains("hidden") && pro.selectedNoteIds.size > 0;
     },
     toggleCloudDrawer,
     loadAudioDevices,
