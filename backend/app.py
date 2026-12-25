@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.3.0")
+app = FastAPI(title="Musique", version="5.4.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -4167,13 +4167,46 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                     "empty": False,
                     "kind": raw_kind,
                     "offset": offset_val,
-                    "bars": max(1, min(8, int(s.get("bars") or 1))),
+                    "bars": max(1, min(16, int(s.get("bars") or 1))),
                 }
                 if raw_kind == "midi":
                     entry["instrument"] = str(s.get("instrument") or "piano")[:32]
                     entry["octave"] = max(1, min(6, int(s.get("octave") or 4)))
                     raw_notes = s.get("notes")
-                    entry["notes"] = [str(n)[:24] for n in raw_notes[:2000]] if isinstance(raw_notes, list) else []
+                    cleaned_notes: list = []
+                    if isinstance(raw_notes, list):
+                        for idx_n, n in enumerate(raw_notes[:4000]):
+                            if isinstance(n, dict):
+                                try:
+                                    n_midi = max(0, min(127, int(n.get("midi", 60))))
+                                    n_start = max(0.0, min(512.0, round(float(n.get("start", 0.0)), 4)))
+                                    n_dur = max(0.0625, min(64.0, round(float(n.get("duration", 0.25)), 4)))
+                                    n_vel = max(0.05, min(1.0, round(float(n.get("velocity", 0.85)), 3)))
+                                    n_id = str(n.get("id") or f"n{idx_n}_{uuid.uuid4().hex[:6]}")[:24]
+                                    cleaned_notes.append({
+                                        "id": n_id,
+                                        "midi": n_midi,
+                                        "start": n_start,
+                                        "duration": n_dur,
+                                        "velocity": n_vel,
+                                    })
+                                except (TypeError, ValueError):
+                                    continue
+                            elif isinstance(n, str) and ":" in n:
+                                parts = n.split(":", 1)
+                                try:
+                                    n_midi = max(0, min(127, int(parts[0])))
+                                    n_step = max(0, min(2048, int(parts[1])))
+                                    cleaned_notes.append({
+                                        "id": f"lg_{n_midi}_{n_step}",
+                                        "midi": n_midi,
+                                        "start": round(n_step * 0.25, 4),
+                                        "duration": 0.25,
+                                        "velocity": 0.85,
+                                    })
+                                except (TypeError, ValueError):
+                                    continue
+                    entry["notes"] = cleaned_notes
                 else:
                     entry["swing"] = max(0.0, min(0.5, float(s.get("swing") or 0.0)))
                     raw_pat = s.get("pattern")
@@ -4936,6 +4969,7 @@ async def api_daw_upload_track(
     file: UploadFile = File(...),
     replace_key: str = Form(""),
     label: str = Form(""),
+    offset: float = Form(0.0),
 ) -> dict:
     try:
         folder_path = safe_resolve(STEMS_DIR, folder)
@@ -4947,6 +4981,11 @@ async def api_daw_upload_track(
     orig_name = Path(file.filename or "track.mp3").name
     if Path(orig_name).suffix.lower() not in ALLOWED_AUDIO_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Formato de áudio não suportado.")
+
+    try:
+        clean_offset = max(0.0, min(600.0, round(float(offset or 0.0), 3)))
+    except (TypeError, ValueError):
+        clean_offset = 0.0
 
     meta = _read_stem_meta_or_404(folder_path)
     tmp_src = TEMP_DIR / f"trup_{uuid.uuid4().hex[:8]}_{sanitize_filename(orig_name, max_length=60)}"
@@ -4971,6 +5010,8 @@ async def api_daw_upload_track(
                 s["filename"] = out_path.name
                 s["size_bytes"] = out_path.stat().st_size
                 s["empty"] = False
+                if clean_offset > 0:
+                    s["offset"] = clean_offset
                 if label.strip():
                     s["label"] = clean_label
                 target_stem = s
@@ -4979,6 +5020,8 @@ async def api_daw_upload_track(
             if isinstance(t, dict) and str(t.get("key") or "") == rk:
                 t["filename"] = out_path.name
                 t["empty"] = False
+                if clean_offset > 0:
+                    t["offset"] = clean_offset
                 if label.strip():
                     t["label"] = clean_label
                 break
@@ -4991,6 +5034,8 @@ async def api_daw_upload_track(
             "filename": out_path.name,
             "size_bytes": out_path.stat().st_size,
             "empty": False,
+            "kind": "audio",
+            "offset": clean_offset,
         }
         stems.append(target_stem)
         ds_tracks.append({
@@ -5003,6 +5048,7 @@ async def api_daw_upload_track(
             "solo": False,
             "eq": [0, 0, 0],
             "empty": False,
+            "offset": clean_offset,
         })
 
     if old_fn_to_remove and old_fn_to_remove != out_path.name:

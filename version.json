@@ -1,7 +1,7 @@
 {
-  "version": "5.3.0",
-  "tag": "v5.3.0",
-  "notes": "Layout DAW Tela Cheia estilo REAPER v7 (4 zonas: Barra Superior Compacta -> Arranjo Horizontal Amplo com TCP colorido e Grid -> Barra de Transporte Central com 1.1.00 / 0:00.000 -> Mixer Vertical Colorido Fixo embaixo com MASTER e VU ao vivo) + Sincronia de Tempo Quebrado / Silêncio no Início (botão Alinhar 1.1 Aqui, metrônomo sem drift e clipes MIDI/Bateria arrastáveis horizontalmente na timeline).",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.3.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.3.0/Musique-Setup.exe"
+  "version": "5.4.0",
+  "tag": "v5.4.0",
+  "notes": "DAW Pro estilo REAPER v7: Piano Roll interativo completo (arrastar tempo/pitch, redimensionar duração pela borda direita, excluir com botão direito/Del, duplicar Ctrl+D, transpor com setas, agulha animada 60fps e destaque visual das notas tocando), Quantizer real (Q) + Snap à Grade (G), Janela flutuante arrastável de FX e Plugins VST3 (com FX Chain, Bypass e EQ 3 Bandas), Toolbar superior 100% em ícones SVG com tooltips ricos, Jogar Bateria/MIDI direto em faixa WAV na timeline (com offset e repetições), atalhos completos de teclado (?) e nova tipografia séria (Inter + JetBrains Mono).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.4.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.4.0/Musique-Setup.exe"
 }

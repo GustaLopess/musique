@@ -1,11 +1,18 @@
-/* Musique Studio Pro v5.2 — Track-Bound Live-Synced MIDI Piano Roll & Drum Sequencer,
- * Real Windows Audio/ASIO Settings (Config + DAW), Integrated Project Cloud Drawer,
- * Chromatic Tuner, Diatonic Chord Helper & Vertical Console Mixer.
+/* Musique Studio Pro v5.4 — Interactive Piano Roll (Drag/Move/Resize/Transpose/Animate),
+ * Real Quantizer (Q), Snap-Aware Beat Engine, PC-MIDI Toggle (Alt+K),
+ * Enhanced 16/32-Step Drum Sequencer with Accents & Bounce-to-Audio-Track (with offset),
+ * Real Windows Audio/ASIO Settings, Cloud Drawer, Console Mixer, Tuner, Chords & Web MIDI.
  */
 (() => {
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const NOTE_NAMES_PT = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"];
   const BLACK_SEMITONES = new Set([1, 3, 6, 8, 10]);
+
+  const PR_LOW_MIDI = 36;  // C2
+  const PR_HIGH_MIDI = 84; // C6 (inclusive -> 49 rows)
+  const PR_ROWS = PR_HIGH_MIDI - PR_LOW_MIDI + 1;
+  const PR_ROW_H = 20;
+  const PR_BEAT_W = 88;
 
   const SCALES = {
     major: { label: "Maior", intervals: [0, 2, 4, 5, 7, 9, 11], qualities: ["", "m", "m", "", "", "m", "°"] },
@@ -28,50 +35,50 @@
 
   const DRUM_PRESETS = {
     pop: {
-      kick: [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0],
-      snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+      kick: [2,0,0,0, 1,0,0,0, 2,0,0,0, 1,0,0,0],
+      snare: [0,0,0,0, 2,0,0,0, 0,0,0,0, 2,0,0,0],
       clap: [0,0,0,0, 0,0,0,0, 0,0,0,0, 1,0,0,0],
-      ch: [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
+      ch: [2,0,1,0, 2,0,1,0, 2,0,1,0, 2,0,1,0],
       oh: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,1,0],
       perc: [0,0,0,0, 0,0,0,1, 0,0,0,0, 0,0,0,0],
     },
     trap: {
-      kick: [1,0,0,0, 0,0,1,0, 0,0,1,0, 0,0,0,0],
-      snare: [0,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0],
-      clap: [0,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0],
-      ch: [1,1,1,1, 1,0,1,1, 1,1,1,1, 1,1,1,0],
+      kick: [2,0,0,0, 0,0,1,0, 0,0,2,0, 0,0,0,0],
+      snare: [0,0,0,0, 0,0,0,0, 2,0,0,0, 0,0,0,0],
+      clap: [0,0,0,0, 1,0,0,0, 2,0,0,0, 1,0,0,0],
+      ch: [2,1,1,1, 2,0,1,1, 2,1,1,1, 2,1,1,0],
       oh: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,1,0],
       perc: [0,0,0,1, 0,0,0,0, 0,0,0,1, 0,1,0,0],
     },
     lofi: {
-      kick: [1,0,0,0, 0,0,0,1, 0,0,1,0, 0,0,0,0],
-      snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+      kick: [2,0,0,0, 0,0,0,1, 0,0,1,0, 0,0,0,0],
+      snare: [0,0,0,0, 2,0,0,0, 0,0,0,0, 1,0,0,0],
       clap: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
       ch: [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
       oh: [0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0],
       perc: [0,0,0,0, 0,0,1,0, 0,0,0,0, 0,0,1,0],
     },
     funkbr: {
-      kick: [1,0,0,1, 0,0,1,0, 1,0,0,1, 0,0,1,0],
-      snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1],
+      kick: [2,0,0,1, 0,0,2,0, 2,0,0,1, 0,0,1,0],
+      snare: [0,0,0,0, 2,0,0,0, 0,0,0,0, 2,0,0,1],
       clap: [0,0,1,0, 0,0,0,1, 0,0,1,0, 0,0,0,0],
-      ch: [1,1,0,1, 1,1,0,1, 1,1,0,1, 1,1,0,1],
+      ch: [2,1,0,1, 2,1,0,1, 2,1,0,1, 2,1,0,1],
       oh: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1],
       perc: [0,0,1,0, 0,1,0,0, 0,0,1,0, 0,1,0,0],
     },
     reggaeton: {
-      kick: [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0],
-      snare: [0,0,0,1, 0,0,1,0, 0,0,0,1, 0,0,1,0],
+      kick: [2,0,0,0, 2,0,0,0, 2,0,0,0, 2,0,0,0],
+      snare: [0,0,0,2, 0,0,1,0, 0,0,0,2, 0,0,1,0],
       clap: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
       ch: [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
       oh: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
       perc: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1],
     },
     house: {
-      kick: [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0],
+      kick: [2,0,0,0, 2,0,0,0, 2,0,0,0, 2,0,0,0],
       snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
-      clap: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
-      ch: [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,0,1,0],
+      clap: [0,0,0,0, 2,0,0,0, 0,0,0,0, 2,0,0,0],
+      ch: [0,0,2,0, 0,0,2,0, 0,0,2,0, 0,0,2,0],
       oh: [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,0,1,0],
       perc: [0,0,0,1, 0,0,0,0, 0,1,0,0, 0,0,1,0],
     },
@@ -92,16 +99,74 @@
     },
     selectedTrackKey: "",
     scaleLock: true,
+    quantizeDiv: 0.25,     // beats (0.25 = 1/16)
+    quantizeStrength: 1.0,
+    autoQuantize: true,
+    pcMidiEnabled: false,  // OFF by default so DAW shortcuts (W, G, F...) always work!
+    lastNoteDur: 0.5,      // 1/8 beat default for pleasant musical notes
+    selectedNoteIds: new Set(),
+    prScrolledOnce: false,
+    drumStepsCount: 16,
     lastGlobalStep: -1,
+    lastDrumStep: -1,
+    activeDockTab: "console",
     midiAccess: null,
     selectedMidiInputId: "",
     tuner: { active: false, stream: null, ctx: null, analyser: null, raf: null },
   };
 
-  function clonePattern(p) {
+  function makeNoteId() {
+    return `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function normalizeNotes(raw) {
+    if (!raw) return [];
+    const arr = raw instanceof Set ? Array.from(raw) : (Array.isArray(raw) ? raw : []);
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const n = arr[i];
+      if (n && typeof n === "object" && "midi" in n) {
+        out.push({
+          id: String(n.id || makeNoteId()),
+          midi: Math.max(0, Math.min(127, Math.round(Number(n.midi) || 60))),
+          start: Math.max(0, Math.round((Number(n.start) || 0) * 10000) / 10000),
+          duration: Math.max(0.0625, Math.round((Number(n.duration) || 0.25) * 10000) / 10000),
+          velocity: Math.max(0.05, Math.min(1, Number(n.velocity ?? 0.85))),
+        });
+      } else if (typeof n === "string" && n.includes(":")) {
+        const [mStr, sStr] = n.split(":");
+        const midi = Number(mStr);
+        const step = Number(sStr);
+        if (Number.isFinite(midi) && Number.isFinite(step)) {
+          out.push({
+            id: `lg_${midi}_${step}`,
+            midi: Math.max(0, Math.min(127, Math.round(midi))),
+            start: Math.max(0, Math.round(step * 0.25 * 10000) / 10000),
+            duration: 0.25,
+            velocity: 0.85,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  function ensureTrackNotes(tr) {
+    if (!tr) return [];
+    if (!Array.isArray(tr.notes)) tr.notes = normalizeNotes(tr.notes);
+    return tr.notes;
+  }
+
+  function clonePattern(p, len = 16) {
     const out = {};
     DRUM_ROWS.forEach((r) => {
-      out[r.key] = Array.isArray(p?.[r.key]) && p[r.key].length === 16 ? [...p[r.key]] : Array(16).fill(0);
+      const src = Array.isArray(p?.[r.key]) ? p[r.key] : [];
+      if (src.length === len) out[r.key] = [...src];
+      else {
+        const arr = Array(len).fill(0);
+        for (let i = 0; i < len; i++) arr[i] = src.length ? Number(src[i % src.length] || 0) : 0;
+        out[r.key] = arr;
+      }
     });
     return out;
   }
@@ -133,6 +198,12 @@
     return Math.max(40, Math.min(240, Number(app().state?.mixer?.targetBpm || 120)));
   }
 
+  function getTimeSigBeats() {
+    const s = String(pro.projectConfig.time_sig || "4/4");
+    const n = Number(s.split("/")[0]);
+    return Number.isFinite(n) && n >= 2 && n <= 12 ? n : 4;
+  }
+
   function isTrackAudible(track) {
     const tracks = app().state?.mixer?.tracks || [];
     const anySolo = tracks.some((t) => t.solo);
@@ -143,24 +214,55 @@
     return 440 * Math.pow(2, (m - 69) / 12);
   }
 
+  function midiToName(m) {
+    return `${NOTE_NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
+  }
+
   function isMidiInScale(midi) {
     const sc = SCALES[pro.projectConfig.scale] || SCALES.major;
     const rel = ((midi % 12) - pro.projectConfig.key_root + 12) % 12;
     return sc.intervals.includes(rel);
   }
 
+  function snapBeat(beat, bypassAlt = false) {
+    const b = Math.max(0, Number(beat) || 0);
+    if (bypassAlt || !pro.quantizeDiv || pro.quantizeDiv <= 0) {
+      return Math.round(b * 64) / 64;
+    }
+    return Math.max(0, Math.round(b / pro.quantizeDiv) * pro.quantizeDiv);
+  }
+
   function fmtLcdTime(sec) {
     sec = Math.max(0, Number(sec || 0));
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
-    const cs = Math.floor((sec - Math.floor(sec)) * 100);
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+    const ms = Math.floor((sec - Math.floor(sec)) * 1000);
+    return `${m}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+  }
+
+  function flashKeyEl(midi, ms = 180) {
+    const k = document.querySelector(`.pr-key-label[data-midi="${midi}"]`);
+    if (!k) return;
+    k.classList.add("is-lit");
+    clearTimeout(k._litTimer);
+    k._litTimer = setTimeout(() => k.classList.remove("is-lit"), ms);
+  }
+
+  function flashNoteEl(noteId, ms = 220) {
+    const el = document.querySelector(`.pr-note[data-note-id="${noteId}"]`);
+    if (!el) return;
+    el.classList.remove("is-hit");
+    void el.offsetWidth;
+    el.classList.add("is-hit");
+    clearTimeout(el._hitTimer);
+    el._hitTimer = setTimeout(() => el.classList.remove("is-hit"), ms);
   }
 
   /* ==================== SYNTH & DRUM ENGINE ==================== */
   function playSynthNote(ctx, midi, instrument = "piano", startTime = null, duration = 0.36, velocity = 0.22) {
     if (!ctx) return;
     const t0 = startTime !== null ? startTime : ctx.currentTime;
+    const dur = Math.max(0.06, Math.min(8, Number(duration) || 0.36));
     const freq = midiToFreq(midi);
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.0001, t0);
@@ -173,7 +275,7 @@
       const flt = ctx.createBiquadFilter(); flt.type = "lowpass"; flt.frequency.setValueAtTime(Math.min(6000, freq * 6), t0);
       o1.connect(flt); o2.connect(g2); g2.connect(flt); flt.connect(out);
       out.gain.linearRampToValueAtTime(velocity, t0 + 0.01);
-      out.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 1.4);
+      out.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 1.25);
       oscs.push(o1, o2);
     } else if (instrument === "rhodes") {
       const o1 = ctx.createOscillator(); o1.type = "sine"; o1.frequency.setValueAtTime(freq, t0);
@@ -181,7 +283,7 @@
       const g2 = ctx.createGain(); g2.gain.setValueAtTime(0.14, t0); g2.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
       o1.connect(out); o2.connect(g2); g2.connect(out);
       out.gain.linearRampToValueAtTime(velocity * 0.9, t0 + 0.012);
-      out.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 1.7);
+      out.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 1.45);
       oscs.push(o1, o2);
     } else if (instrument === "lead") {
       const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq, t0);
@@ -189,14 +291,14 @@
       const flt = ctx.createBiquadFilter(); flt.type = "lowpass"; flt.frequency.setValueAtTime(2200, t0); flt.Q.value = 3;
       o1.connect(flt); o2.connect(flt); flt.connect(out);
       out.gain.linearRampToValueAtTime(velocity * 0.42, t0 + 0.012);
-      out.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 1.15);
+      out.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 1.1);
       oscs.push(o1, o2);
     } else if (instrument === "bass") {
       const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq / 2, t0);
       const flt = ctx.createBiquadFilter(); flt.type = "lowpass"; flt.frequency.setValueAtTime(340, t0);
       o1.connect(flt); flt.connect(out);
       out.gain.linearRampToValueAtTime(velocity * 0.95, t0 + 0.01);
-      out.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 1.15);
+      out.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 1.12);
       oscs.push(o1);
     } else {
       const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq, t0);
@@ -204,10 +306,10 @@
       const flt = ctx.createBiquadFilter(); flt.type = "lowpass"; flt.frequency.setValueAtTime(1100, t0);
       o1.connect(flt); o2.connect(flt); flt.connect(out);
       out.gain.linearRampToValueAtTime(velocity * 0.4, t0 + 0.08);
-      out.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 2.0);
+      out.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 1.65);
       oscs.push(o1, o2);
     }
-    const stopAt = t0 + duration * 2.1 + 0.04;
+    const stopAt = t0 + dur * 1.7 + 0.05;
     oscs.forEach((o) => { o.start(t0); o.stop(stopAt); });
   }
 
@@ -222,11 +324,11 @@
   function playDrumHit(ctx, key, startTime = null, gainScale = 1.0) {
     if (!ctx) return;
     const t0 = startTime !== null ? startTime : ctx.currentTime;
-    const gs = Math.max(0.02, Math.min(1.5, gainScale));
+    const gs = Math.max(0.02, Math.min(1.6, gainScale));
     if (key === "kick") {
       const o = ctx.createOscillator(); const g = ctx.createGain();
       o.type = "sine"; o.frequency.setValueAtTime(145, t0); o.frequency.exponentialRampToValueAtTime(40, t0 + 0.14);
-      g.gain.setValueAtTime(0.7 * gs, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      g.gain.setValueAtTime(0.72 * gs, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
       o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.3);
     } else if (key === "snare") {
       const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, 0.2);
@@ -235,7 +337,7 @@
       n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0);
       const o = ctx.createOscillator(); const og = ctx.createGain();
       o.type = "triangle"; o.frequency.setValueAtTime(190, t0); o.frequency.exponentialRampToValueAtTime(110, t0 + 0.08);
-      og.gain.setValueAtTime(0.25 * gs, t0); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
+      og.gain.setValueAtTime(0.26 * gs, t0); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
       o.connect(og); og.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.12);
     } else if (key === "clap") {
       const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, 0.18);
@@ -284,44 +386,60 @@
   function updateTrackPreviewLabel(t) {
     if (!t?.previewTitleEl) return;
     if (t.kind === "midi") {
-      t.previewTitleEl.textContent = `MIDI • ${t.instrument || "piano"} (${t.notes ? t.notes.size : 0} notas)`;
+      const cnt = ensureTrackNotes(t).length;
+      t.previewTitleEl.textContent = `MIDI • ${t.instrument || "piano"} (${cnt} nota${cnt === 1 ? "" : "s"})`;
     } else if (t.kind === "drums") {
       let hits = 0;
-      if (t.pattern) Object.values(t.pattern).forEach((arr) => { if (Array.isArray(arr)) hits += arr.filter(Boolean).length; });
-      t.previewTitleEl.textContent = `Bateria • ${hits} batida(s) (16 steps)`;
+      let steps = 16;
+      if (t.pattern) {
+        Object.values(t.pattern).forEach((arr) => {
+          if (Array.isArray(arr)) { hits += arr.filter(Boolean).length; steps = Math.max(steps, arr.length); }
+        });
+      }
+      t.previewTitleEl.textContent = `Bateria • ${hits} batida(s) (${steps} steps)`;
     }
   }
 
   function openDockTab(tabName) {
     const dock = $("daw-studio-dock");
     if (!dock) return;
+    pro.activeDockTab = tabName;
     dock.classList.remove("hidden");
     $("daw-dock-body")?.classList.remove("hidden");
+    dock.classList.remove("is-collapsed");
     document.querySelectorAll(".dock-tab").forEach((x) => x.classList.toggle("active", x.dataset.dock === tabName));
     document.querySelectorAll(".dock-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `dock-pane-${tabName}`));
     if (tabName === "console") renderConsoleMixer();
+    if (tabName === "pianoroll") {
+      renderPianoRoll();
+      if (!pro.prScrolledOnce) scrollPianoRollToC4();
+    }
+    if (tabName === "drums") renderDrumGrid();
     if (tabName === "tools") renderChordHelper();
   }
 
   function selectVirtualTrack(track) {
     if (!track) return;
     pro.selectedTrackKey = track.key;
+    pro.selectedNoteIds.clear();
     document.querySelectorAll(".midi-lane-preview, .drum-lane-preview").forEach((el) => {
       el.classList.toggle("is-selected", el.dataset.trackKey === track.key);
     });
     if (track.kind === "midi") {
-      if (!track.notes) track.notes = new Set();
+      ensureTrackNotes(track);
       if ($("midi-instrument")) $("midi-instrument").value = track.instrument || "piano";
-      if ($("midi-octave")) $("midi-octave").value = String(track.octave || 4);
       if ($("midi-bars")) $("midi-bars").value = String(track.bars || 1);
-      if ($("dock-active-track-label")) $("dock-active-track-label").textContent = `Editando: ${track.label} (sincronizado)`;
+      if ($("dock-active-track-label")) $("dock-active-track-label").textContent = `${track.label} • MIDI`;
       openDockTab("pianoroll");
       renderPianoRoll();
-      renderVirtualPiano();
+      if (!pro.prScrolledOnce) scrollPianoRollToC4();
     } else if (track.kind === "drums") {
-      if (!track.pattern) track.pattern = clonePattern(DRUM_PRESETS.pop);
+      if (!track.pattern) track.pattern = clonePattern(DRUM_PRESETS.pop, pro.drumStepsCount);
+      const curLen = Object.values(track.pattern)[0]?.length || 16;
+      pro.drumStepsCount = curLen >= 32 ? 32 : 16;
+      if ($("drum-steps-count")) $("drum-steps-count").value = String(pro.drumStepsCount);
       if ($("drum-swing")) $("drum-swing").value = String(track.swing || 0);
-      if ($("dock-active-track-label")) $("dock-active-track-label").textContent = `Editando: ${track.label} (sincronizado)`;
+      if ($("dock-active-track-label")) $("dock-active-track-label").textContent = `${track.label} • Bateria`;
       openDockTab("drums");
       renderDrumGrid();
     }
@@ -340,47 +458,44 @@
     const meta = (st.library?.stems || []).find((s) => s.folder === st.mixer.folder);
     const newStem = isMidi
       ? { key, kind: "midi", label, filename: "", empty: false, offset: 0, instrument: "piano", octave: 4, bars: 1, notes: [] }
-      : { key, kind: "drums", label, filename: "", empty: false, offset: 0, bars: 1, swing: 0, pattern: clonePattern(DRUM_PRESETS.pop) };
+      : { key, kind: "drums", label, filename: "", empty: false, offset: 0, bars: 1, swing: 0, pattern: clonePattern(DRUM_PRESETS.pop, 16) };
 
-    if (app().saveDawStateToServer) {
-      // Save current state plus new virtual track
-      const curStateTracks = (st.mixer.tracks || []).map((t) => ({
-        key: t.key, kind: t.kind || (t.empty ? "empty" : "audio"),
-        label: t.label, filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
-        empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
-        offset: Math.max(0, Number(t.offset || 0)),
-        instrument: t.instrument, octave: t.octave, bars: t.bars,
-        notes: t.kind === "midi" ? Array.from(t.notes || []) : undefined,
-        pattern: t.kind === "drums" ? t.pattern : undefined,
-        swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
-      }));
-      curStateTracks.push(newStem);
-      const res = await app().apiJson("/api/daw/state", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          folder: st.mixer.folder,
-          daw_state: Object.assign({}, meta?.daw_state || {}, {
-            master: st.mixer.master ?? 1, speed: st.mixer.speed ?? 1, pitch: st.mixer.pitch ?? 0,
-            eq_enabled: Boolean(st.mixer.eqEnabled), eq_gains: [...(st.mixer.eqGains || [0,0,0,0,0])],
-            markers: [...(st.mixer.markers || [])],
-            project_config: Object.assign({}, pro.projectConfig),
-          }),
-          stems: curStateTracks,
-          markers: st.mixer.markers || [],
+    const curStateTracks = (st.mixer.tracks || []).map((t) => ({
+      key: t.key, kind: t.kind || (t.empty ? "empty" : "audio"),
+      label: t.label, filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
+      empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
+      offset: Math.max(0, Number(t.offset || 0)),
+      instrument: t.instrument, octave: t.octave, bars: t.bars,
+      notes: t.kind === "midi" ? ensureTrackNotes(t) : undefined,
+      pattern: t.kind === "drums" ? t.pattern : undefined,
+      swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
+    }));
+    curStateTracks.push(newStem);
+    const res = await app().apiJson("/api/daw/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: st.mixer.folder,
+        daw_state: Object.assign({}, meta?.daw_state || {}, {
+          master: st.mixer.master ?? 1, speed: st.mixer.speed ?? 1, pitch: st.mixer.pitch ?? 0,
+          eq_enabled: Boolean(st.mixer.eqEnabled), eq_gains: [...(st.mixer.eqGains || [0,0,0,0,0])],
+          markers: [...(st.mixer.markers || [])],
+          project_config: Object.assign({}, pro.projectConfig),
         }),
-      });
-      await app().loadLibrary?.();
-      if (res?.stems) {
-        app().openMixer?.(res.stems);
-        const added = (st.mixer.tracks || []).find((x) => x.key === key);
-        if (added) selectVirtualTrack(added);
-      }
-      app().showToast?.(`Faixa "${label}" criada! Dê Play para tocar junto com a música.`);
+        stems: curStateTracks,
+        markers: st.mixer.markers || [],
+      }),
+    });
+    await app().loadLibrary?.();
+    if (res?.stems) {
+      app().openMixer?.(res.stems);
+      const added = (st.mixer.tracks || []).find((x) => x.key === key);
+      if (added) selectVirtualTrack(added);
     }
+    app().showToast?.(`Faixa "${label}" criada!`);
   }
 
-  /* ==================== LIVE SONG-SYNCED SEQUENCER (LOCKED TO GRID 1.1) ==================== */
+  /* ==================== LIVE SONG-SYNCED ENGINE (CONTINUOUS BEATS + 60FPS PLAYHEAD) ==================== */
   function playSyncedMetroClick(accent) {
     const ctx = getCtx();
     if (!ctx) return;
@@ -394,6 +509,52 @@
     osc.start(); osc.stop(ctx.currentTime + 0.055);
   }
 
+  function updatePlayheadVisuals(relSongSec) {
+    const beatSec = 60 / getBpm();
+    // Piano Roll smooth playhead
+    const prHead = $("pr-playhead");
+    const prTrack = getSelectedTrack("midi");
+    if (prHead && pro.activeDockTab === "pianoroll") {
+      if (prTrack) {
+        const totalBeats = Math.max(1, Number(prTrack.bars || 1)) * getTimeSigBeats();
+        const localSec = relSongSec - Math.max(0, Number(prTrack.offset || 0));
+        if (localSec >= 0) {
+          const localBeat = (localSec / beatSec) % totalBeats;
+          prHead.style.transform = `translateX(${(localBeat * PR_BEAT_W).toFixed(1)}px)`;
+        } else {
+          prHead.style.transform = "translateX(0px)";
+        }
+      } else {
+        prHead.style.transform = "translateX(0px)";
+      }
+    }
+    // Drum smooth playhead
+    const drumHead = $("drum-playhead");
+    const drumTrack = getSelectedTrack("drums");
+    const grid = $("drum-grid");
+    if (drumHead && grid && pro.activeDockTab === "drums") {
+      const firstRow = grid.querySelector(".drum-row");
+      const firstStep = firstRow?.querySelector(".drum-step");
+      if (drumTrack && firstStep && relSongSec >= Math.max(0, Number(drumTrack.offset || 0))) {
+        const stepsCount = Object.values(drumTrack.pattern || {})[0]?.length || pro.drumStepsCount || 16;
+        const stepSec = beatSec / 4;
+        const localStep = ((relSongSec - Math.max(0, Number(drumTrack.offset || 0))) / stepSec) % stepsCount;
+        const gridRect = grid.getBoundingClientRect();
+        const rowSteps = firstRow.querySelectorAll(".drum-step");
+        if (rowSteps.length >= 2) {
+          const r0 = rowSteps[0].getBoundingClientRect();
+          const rLast = rowSteps[rowSteps.length - 1].getBoundingClientRect();
+          const span = Math.max(1, (rLast.right - r0.left));
+          const x = (r0.left - gridRect.left) + (localStep / stepsCount) * span;
+          drumHead.style.transform = `translateX(${x.toFixed(1)}px)`;
+          drumHead.classList.add("is-visible");
+        }
+      } else {
+        drumHead.classList.remove("is-visible");
+      }
+    }
+  }
+
   function onPlaybackTick(curSec, isPlaying) {
     if (!isPlaying) return;
     const st = app().state;
@@ -401,164 +562,552 @@
     const tracks = st?.mixer?.tracks || [];
     const virtuals = tracks.filter((t) => t.kind === "midi" || t.kind === "drums");
     const metroOn = Boolean(st?.mixer?.metronomeEnabled);
+    const relSongSec = curSec - gridOff;
+
+    updatePlayheadVisuals(relSongSec);
+
+    if (relSongSec < 0) return;
     if (!virtuals.length && !metroOn) return;
 
-    const stepSec = 60 / getBpm() / 4;
-    const relSongSec = curSec - gridOff;
-    if (relSongSec < 0) return;
-
+    const beatSec = 60 / getBpm();
+    const stepSec = beatSec / 4;
     const globalStep = Math.floor(relSongSec / stepSec);
-    if (globalStep === pro.lastGlobalStep) return;
-    pro.lastGlobalStep = globalStep;
     const ctx = getCtx();
     const master = Number(st?.mixer?.master ?? 1);
 
-    // Sample-accurate metronome locked to Bar 1.1!
-    if (metroOn && globalStep % 4 === 0) {
-      playSyncedMetroClick((globalStep / 4) % 4 === 0);
+    // Metronome
+    if (globalStep !== pro.lastGlobalStep) {
+      pro.lastGlobalStep = globalStep;
+      const beatsPerBar = getTimeSigBeats();
+      if (metroOn && globalStep % 4 === 0) {
+        playSyncedMetroClick((globalStep / 4) % beatsPerBar === 0);
+      }
     }
 
+    // Continuous beat triggering for MIDI tracks (supports any start/duration!)
     for (const tr of virtuals) {
       if (!isTrackAudible(tr)) continue;
       const localSec = relSongSec - Math.max(0, Number(tr.offset || 0));
-      if (localSec < 0) continue;
+      if (localSec < 0) { tr._lastLocalBeat = -1; continue; }
       const trVol = Math.max(0, Number(tr.volume ?? 0.6)) * master;
       if (trVol <= 0.005) continue;
 
-      if (tr.kind === "midi" && tr.notes && tr.notes.size) {
-        const totalSteps = Math.max(1, Number(tr.bars || 1)) * 16;
-        const ls = Math.floor(localSec / stepSec) % totalSteps;
-        tr.notes.forEach((k) => {
-          const [mStr, sStr] = k.split(":");
-          if (Number(sStr) === ls) {
-            playSynthNote(ctx, Number(mStr), tr.instrument || "piano", null, stepSec * 2.2, 0.35 * trVol);
+      if (tr.kind === "midi") {
+        const notes = ensureTrackNotes(tr);
+        if (!notes.length) continue;
+        const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
+        const curBeat = (localSec / beatSec) % totalBeats;
+        const prevBeat = typeof tr._lastLocalBeat === "number" ? tr._lastLocalBeat : -0.001;
+        const wrapped = prevBeat > curBeat + totalBeats * 0.4;
+        tr._lastLocalBeat = curBeat;
+
+        for (const n of notes) {
+          const ns = Number(n.start || 0) % totalBeats;
+          const hit = wrapped
+            ? (ns > prevBeat || ns <= curBeat)
+            : (ns > prevBeat && ns <= curBeat);
+          if (hit) {
+            const vel = Math.max(0.05, Math.min(1, Number(n.velocity ?? 0.85)));
+            playSynthNote(ctx, n.midi, tr.instrument || "piano", null, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.42 * vel * trVol);
+            if (tr.key === pro.selectedTrackKey && pro.activeDockTab === "pianoroll") {
+              flashNoteEl(n.id, Math.max(140, Math.min(420, Number(n.duration || 0.25) * beatSec * 850)));
+              flashKeyEl(n.midi, 200);
+            }
           }
-        });
-        if (tr.key === pro.selectedTrackKey) {
-          document.querySelectorAll("#piano-roll-grid .pr-cell.playhead").forEach((c) => c.classList.remove("playhead"));
-          document.querySelectorAll(`#piano-roll-grid .pr-cell[data-step="${ls}"]`).forEach((c) => c.classList.add("playhead"));
         }
       } else if (tr.kind === "drums" && tr.pattern) {
-        const ls = Math.floor(localSec / stepSec) % 16;
+        const stepsCount = Object.values(tr.pattern)[0]?.length || 16;
+        const swing = Math.max(0, Math.min(0.45, Number(tr.swing || 0)));
+        const rawStepPos = (localSec / stepSec) % stepsCount;
+        const baseStep = Math.floor(rawStepPos);
+        const frac = rawStepPos - baseStep;
+        // Apply swing delay on odd steps
+        const isOdd = baseStep % 2 === 1;
+        if (isOdd && frac < swing) continue;
+        if (tr._lastDrumStep === baseStep) continue;
+        tr._lastDrumStep = baseStep;
+
         DRUM_ROWS.forEach((r) => {
-          if (tr.pattern[r.key]?.[ls]) playDrumHit(ctx, r.key, null, trVol);
+          const val = Number(tr.pattern[r.key]?.[baseStep] || 0);
+          if (val > 0) {
+            const mult = val >= 2 ? 1.32 : 0.92;
+            playDrumHit(ctx, r.key, null, trVol * mult);
+            if (tr.key === pro.selectedTrackKey && pro.activeDockTab === "drums") {
+              const cell = document.querySelector(`#drum-grid .drum-step[data-row="${r.key}"][data-step="${baseStep}"]`);
+              if (cell) {
+                cell.classList.remove("is-hit");
+                void cell.offsetWidth;
+                cell.classList.add("is-hit");
+                setTimeout(() => cell.classList.remove("is-hit"), 170);
+              }
+            }
+          }
         });
-        if (tr.key === pro.selectedTrackKey) {
-          document.querySelectorAll("#drum-grid .drum-step.playhead").forEach((c) => c.classList.remove("playhead"));
-          document.querySelectorAll(`#drum-grid .drum-step[data-step="${ls}"]`).forEach((c) => c.classList.add("playhead"));
-        }
       }
     }
   }
 
   function onPlaybackStop() {
     pro.lastGlobalStep = -1;
-    document.querySelectorAll("#piano-roll-grid .pr-cell.playhead, #drum-grid .drum-step.playhead").forEach((c) => c.classList.remove("playhead"));
+    const tracks = app().state?.mixer?.tracks || [];
+    tracks.forEach((t) => { t._lastLocalBeat = -1; t._lastDrumStep = -1; });
+    const dh = $("drum-playhead");
+    if (dh) dh.classList.remove("is-visible");
   }
 
-  /* ==================== PIANO ROLL & VIRTUAL PIANO ==================== */
+  /* ==================== INTERACTIVE PIANO ROLL (DRAG / RESIZE / ANIMATE) ==================== */
+  function scrollPianoRollToC4() {
+    const sc = $("pr-scroll");
+    if (!sc) return;
+    const c4Row = PR_HIGH_MIDI - 60; // C4 = 60
+    sc.scrollTop = Math.max(0, c4Row * PR_ROW_H - sc.clientHeight * 0.45);
+    pro.prScrolledOnce = true;
+  }
+
   function renderPianoRoll() {
-    const grid = $("piano-roll-grid");
-    if (!grid) return;
+    const ruler = $("pr-ruler");
+    const keysEl = $("pr-keys");
+    const wrap = $("pr-canvas-wrap");
+    const bgEl = $("pr-grid-bg");
+    const notesLayer = $("pr-notes-layer");
+    if (!ruler || !keysEl || !wrap || !bgEl || !notesLayer) return;
+
     const tr = getSelectedTrack("midi");
     const bars = tr ? Math.max(1, Number(tr.bars || 1)) : 1;
-    const octave = tr ? Number(tr.octave || 4) : 4;
-    const notes = tr?.notes || new Set();
-    const totalSteps = bars * 16;
-    const baseMidi = (octave + 1) * 12;
-    grid.innerHTML = "";
-    for (let offset = 15; offset >= 0; offset--) {
-      const midi = baseMidi + offset;
-      const semi = midi % 12;
-      const isBlack = BLACK_SEMITONES.has(semi);
-      const inScale = isMidiInScale(midi);
-      const row = document.createElement("div"); row.className = "pr-row";
-      const keyBtn = document.createElement("button");
-      keyBtn.type = "button";
-      keyBtn.className = `pr-key${isBlack ? " is-black" : ""}${pro.scaleLock && inScale ? " in-scale" : ""}`;
-      keyBtn.textContent = `${NOTE_NAMES[semi]}${Math.floor(midi / 12) - 1}`;
-      keyBtn.addEventListener("pointerdown", () => playSynthNote(getCtx(), midi, tr?.instrument || "piano"));
-      const stepsWrap = document.createElement("div"); stepsWrap.className = "pr-steps";
-      for (let s = 0; s < totalSteps; s++) {
-        const cell = document.createElement("button");
-        cell.type = "button";
-        const k = `${midi}:${s}`;
-        cell.dataset.step = String(s);
-        cell.className = "pr-cell" + (s % 4 === 0 ? " bar-start" : "") + (pro.scaleLock && inScale ? " in-scale" : "") + (notes.has(k) ? " active" : "");
-        cell.addEventListener("click", () => {
-          if (!tr) { app().showToast?.("Clique em '+ MIDI' no topo para criar uma faixa MIDI primeiro.", "info"); return; }
-          if (!tr.notes) tr.notes = new Set();
-          if (tr.notes.has(k)) { tr.notes.delete(k); cell.classList.remove("active"); }
-          else { tr.notes.add(k); cell.classList.add("active"); playSynthNote(getCtx(), midi, tr.instrument || "piano", null, 0.25); }
-          updateTrackPreviewLabel(tr);
-          app().saveDawStateToServer?.(true);
-        });
-        stepsWrap.appendChild(cell);
-      }
-      row.append(keyBtn, stepsWrap);
-      grid.appendChild(row);
-    }
-  }
+    const beatsPerBar = getTimeSigBeats();
+    const totalBeats = bars * beatsPerBar;
+    const totalW = totalBeats * PR_BEAT_W;
+    const totalH = PR_ROWS * PR_ROW_H;
 
-  function renderVirtualPiano() {
-    const wrap = $("virtual-piano-keys");
-    if (!wrap) return;
-    const tr = getSelectedTrack("midi");
-    const octave = tr ? Number(tr.octave || 4) : 4;
-    wrap.innerHTML = "";
-    const startMidi = (octave + 1) * 12;
-    for (let i = 0; i < 25; i++) {
-      const midi = startMidi + i;
+    wrap.style.width = `${totalW}px`;
+    wrap.style.height = `${totalH}px`;
+    ruler.style.width = `${totalW}px`;
+
+    // Ruler
+    ruler.innerHTML = "";
+    for (let b = 0; b < totalBeats; b++) {
+      const tick = document.createElement("div");
+      const isBar = b % beatsPerBar === 0;
+      tick.className = `pr-ruler-tick${isBar ? " bar" : ""}`;
+      tick.style.left = `${b * PR_BEAT_W}px`;
+      tick.textContent = isBar ? `${Math.floor(b / beatsPerBar) + 1}.1` : `${Math.floor(b / beatsPerBar) + 1}.${(b % beatsPerBar) + 1}`;
+      ruler.appendChild(tick);
+    }
+
+    // Piano Keys (left fixed column)
+    keysEl.innerHTML = "";
+    for (let midi = PR_HIGH_MIDI; midi >= PR_LOW_MIDI; midi--) {
       const semi = midi % 12;
       const isBlack = BLACK_SEMITONES.has(semi);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `vp-key${isBlack ? " black" : ""}${isMidiInScale(midi) ? " in-scale" : ""}`;
-      if (!isBlack) btn.textContent = NOTE_NAMES[semi];
+      const inScale = pro.scaleLock && isMidiInScale(midi);
+      const btn = document.createElement("div");
+      btn.className = `pr-key-label${isBlack ? " is-black" : ""}${semi === 0 ? " is-c" : ""}${inScale ? " in-scale" : ""}`;
+      btn.dataset.midi = String(midi);
+      btn.textContent = semi === 0 || isBlack === false ? midiToName(midi) : "";
+      btn.title = midiToName(midi);
       btn.addEventListener("pointerdown", (e) => {
         e.preventDefault();
-        btn.classList.add("pressed");
-        flashMidiLed();
+        flashKeyEl(midi, 260);
         const activeTr = getSelectedTrack("midi");
-        playSynthNote(getCtx(), midi, activeTr?.instrument || "piano", null, 0.5);
-        // Live recording onto MIDI track while song plays!
-        const st = app().state;
-        if (activeTr && st?.mixer?.playing && st?.mixer?.recording) {
-          const stepSec = 60 / getBpm() / 4;
-          const totalSteps = Math.max(1, Number(activeTr.bars || 1)) * 16;
-          const ls = Math.floor(Math.max(0, Number(st.mixer.currentTime || 0) - Number(activeTr.offset || 0)) / stepSec) % totalSteps;
-          activeTr.notes.add(`${midi}:${ls}`);
-          updateTrackPreviewLabel(activeTr);
-          renderPianoRoll();
-        }
+        playSynthNote(getCtx(), midi, activeTr?.instrument || "piano", null, 0.45, 0.25);
       });
-      const rel = () => btn.classList.remove("pressed");
-      btn.addEventListener("pointerup", rel); btn.addEventListener("pointerleave", rel); btn.addEventListener("pointercancel", rel);
-      wrap.appendChild(btn);
+      keysEl.appendChild(btn);
+    }
+
+    // Background Grid
+    bgEl.innerHTML = "";
+    for (let midi = PR_HIGH_MIDI; midi >= PR_LOW_MIDI; midi--) {
+      const semi = midi % 12;
+      const isBlack = BLACK_SEMITONES.has(semi);
+      const inScale = pro.scaleLock && isMidiInScale(midi);
+      const row = document.createElement("div");
+      row.className = `pr-grid-row${isBlack ? " is-black" : ""}${semi === 0 ? " is-c" : ""}${inScale ? " in-scale" : ""}`;
+      bgEl.appendChild(row);
+    }
+    const subDiv = pro.quantizeDiv > 0 ? pro.quantizeDiv : 0.25;
+    for (let b = 0; b <= totalBeats; b += subDiv) {
+      const isBar = Math.abs(b % beatsPerBar) < 0.001;
+      const isBeat = Math.abs(b - Math.round(b)) < 0.001;
+      const vl = document.createElement("div");
+      vl.className = `pr-grid-vline${isBar ? " bar" : isBeat ? " beat" : ""}`;
+      vl.style.left = `${(b * PR_BEAT_W).toFixed(1)}px`;
+      bgEl.appendChild(vl);
+    }
+
+    // Notes Layer
+    notesLayer.innerHTML = "";
+    const notes = tr ? ensureTrackNotes(tr) : [];
+    for (const n of notes) {
+      if (n.midi < PR_LOW_MIDI || n.midi > PR_HIGH_MIDI) continue;
+      notesLayer.appendChild(createNoteElement(n, tr, totalBeats));
+    }
+
+    if ($("pr-status-hint")) {
+      $("pr-status-hint").textContent = tr
+        ? `${notes.length} nota(s) • Clique cria • Arraste move (↑↓ pitch) • Borda direita redimensiona • Dir. exclui`
+        : "Clique em + MIDI na barra superior para criar uma faixa";
     }
   }
 
+  function createNoteElement(note, tr, totalBeats) {
+    const el = document.createElement("div");
+    el.className = `pr-note${pro.selectedNoteIds.has(note.id) ? " is-selected" : ""}`;
+    el.dataset.noteId = note.id;
+    const x = note.start * PR_BEAT_W;
+    const y = (PR_HIGH_MIDI - note.midi) * PR_ROW_H;
+    const w = Math.max(12, note.duration * PR_BEAT_W);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.width = `${w}px`;
+    el.style.opacity = String(0.65 + (note.velocity ?? 0.85) * 0.35);
+
+    const lbl = document.createElement("span");
+    lbl.className = "pr-note-label";
+    lbl.textContent = midiToName(note.midi);
+
+    const handle = document.createElement("div");
+    handle.className = "pr-note-resize";
+    handle.title = "Arraste para diminuir / aumentar duração";
+
+    el.append(lbl, handle);
+
+    // Right click deletes note instantly
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const notes = ensureTrackNotes(tr);
+      const idx = notes.findIndex((x) => x.id === note.id);
+      if (idx >= 0) {
+        notes.splice(idx, 1);
+        pro.selectedNoteIds.delete(note.id);
+        el.remove();
+        updateTrackPreviewLabel(tr);
+        app().saveDawStateToServer?.(true);
+      }
+    });
+
+    // Resize duration via right handle
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      handle.setPointerCapture?.(e.pointerId);
+      el.classList.add("is-dragging");
+      const startX = e.clientX;
+      const origDur = Number(note.duration || 0.25);
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const deltaBeat = dx / PR_BEAT_W;
+        const rawEnd = note.start + origDur + deltaBeat;
+        const snappedEnd = ev.altKey || !pro.quantizeDiv
+          ? Math.max(note.start + 0.125, Math.min(totalBeats, rawEnd))
+          : Math.max(note.start + Math.max(0.125, pro.quantizeDiv), Math.min(totalBeats, snapBeat(rawEnd, false)));
+        note.duration = Math.max(0.125, Math.round((snappedEnd - note.start) * 64) / 64);
+        el.style.width = `${Math.max(12, note.duration * PR_BEAT_W)}px`;
+        pro.lastNoteDur = note.duration;
+      };
+      const onUp = (ev) => {
+        handle.releasePointerCapture?.(ev.pointerId);
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", onUp);
+        handle.removeEventListener("pointercancel", onUp);
+        el.classList.remove("is-dragging");
+        app().saveDawStateToServer?.(true);
+      };
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", onUp);
+      handle.addEventListener("pointercancel", onUp);
+    });
+
+    // Drag body to move time & transpose pitch (with live sound preview!)
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target === handle) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (e.shiftKey) {
+        if (pro.selectedNoteIds.has(note.id)) pro.selectedNoteIds.delete(note.id);
+        else pro.selectedNoteIds.add(note.id);
+        el.classList.toggle("is-selected", pro.selectedNoteIds.has(note.id));
+      } else if (!pro.selectedNoteIds.has(note.id)) {
+        pro.selectedNoteIds.clear();
+        document.querySelectorAll(".pr-note.is-selected").forEach((x) => x.classList.remove("is-selected"));
+        pro.selectedNoteIds.add(note.id);
+        el.classList.add("is-selected");
+      }
+
+      el.setPointerCapture?.(e.pointerId);
+      el.classList.add("is-dragging");
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origStart = note.start;
+      const origMidi = note.midi;
+      let lastPreviewMidi = origMidi;
+      let moved = false;
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) moved = true;
+        if (!moved) return;
+
+        const dBeat = dx / PR_BEAT_W;
+        const dRow = Math.round(dy / PR_ROW_H);
+        const rawStart = Math.max(0, Math.min(totalBeats - note.duration, origStart + dBeat));
+        note.start = ev.altKey ? Math.round(rawStart * 64) / 64 : Math.max(0, Math.min(totalBeats - 0.125, snapBeat(rawStart, false)));
+        note.midi = Math.max(PR_LOW_MIDI, Math.min(PR_HIGH_MIDI, origMidi - dRow));
+
+        el.style.left = `${note.start * PR_BEAT_W}px`;
+        el.style.top = `${(PR_HIGH_MIDI - note.midi) * PR_ROW_H}px`;
+        lbl.textContent = midiToName(note.midi);
+
+        if (note.midi !== lastPreviewMidi) {
+          lastPreviewMidi = note.midi;
+          flashKeyEl(note.midi, 180);
+          playSynthNote(getCtx(), note.midi, tr?.instrument || "piano", null, 0.22, 0.24);
+        }
+      };
+
+      const onUp = (ev) => {
+        el.releasePointerCapture?.(ev.pointerId);
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerup", onUp);
+        el.removeEventListener("pointercancel", onUp);
+        el.classList.remove("is-dragging");
+        if (moved) {
+          app().saveDawStateToServer?.(true);
+        } else {
+          flashKeyEl(note.midi, 180);
+          playSynthNote(getCtx(), note.midi, tr?.instrument || "piano", null, 0.25, 0.24);
+        }
+      };
+      el.addEventListener("pointermove", onMove);
+      el.addEventListener("pointerup", onUp);
+      el.addEventListener("pointercancel", onUp);
+    });
+
+    return el;
+  }
+
+  function bindPianoRollCanvas() {
+    const wrap = $("pr-canvas-wrap");
+    if (!wrap) return;
+    wrap.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest(".pr-note")) return;
+      const tr = getSelectedTrack("midi");
+      if (!tr) {
+        app().showToast?.("Clique no ícone + MIDI na barra superior para criar uma faixa MIDI.", "info");
+        return;
+      }
+      const rect = wrap.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const beatsPerBar = getTimeSigBeats();
+      const totalBeats = Math.max(1, Number(tr.bars || 1)) * beatsPerBar;
+      const rawBeat = Math.max(0, x / PR_BEAT_W);
+      const startBeat = Math.max(0, Math.min(totalBeats - 0.125, e.altKey ? Math.round(rawBeat * 64) / 64 : snapBeat(rawBeat, false)));
+      const rowIdx = Math.floor(y / PR_ROW_H);
+      const midi = Math.max(PR_LOW_MIDI, Math.min(PR_HIGH_MIDI, PR_HIGH_MIDI - rowIdx));
+      const dur = Math.max(0.125, Math.min(totalBeats - startBeat, pro.lastNoteDur || 0.5));
+
+      const note = { id: makeNoteId(), midi, start: startBeat, duration: dur, velocity: 0.85 };
+      const notes = ensureTrackNotes(tr);
+      notes.push(note);
+      pro.selectedNoteIds.clear();
+      pro.selectedNoteIds.add(note.id);
+      document.querySelectorAll(".pr-note.is-selected").forEach((el) => el.classList.remove("is-selected"));
+      const noteEl = createNoteElement(note, tr, totalBeats);
+      noteEl.classList.add("is-new");
+      $("pr-notes-layer")?.appendChild(noteEl);
+      flashKeyEl(midi, 220);
+      playSynthNote(getCtx(), midi, tr.instrument || "piano", null, Math.min(0.6, dur * (60 / getBpm()) + 0.1), 0.25);
+      updateTrackPreviewLabel(tr);
+      if ($("pr-status-hint")) $("pr-status-hint").textContent = `${notes.length} nota(s) • ${midiToName(midi)} em ${(startBeat + 1).toFixed(2)}`;
+      app().saveDawStateToServer?.(true);
+    });
+
+    // Keep ruler scrolling horizontally in sync with pr-scroll
+    const sc = $("pr-scroll");
+    const ruler = $("pr-ruler");
+    sc?.addEventListener("scroll", () => {
+      if (ruler) ruler.style.transform = `translateX(${-sc.scrollLeft}px)`;
+    });
+  }
+
+  /* ==================== QUANTIZER & NOTE EDITING ==================== */
+  function quantizeSelectedOrAll() {
+    const tr = getSelectedTrack("midi");
+    if (!tr) { app().showToast?.("Abra uma faixa MIDI para quantizar.", "info"); return; }
+    const notes = ensureTrackNotes(tr);
+    if (!notes.length) { app().showToast?.("Nenhuma nota para quantizar.", "info"); return; }
+    const div = pro.quantizeDiv > 0 ? pro.quantizeDiv : 0.25;
+    const strength = Math.max(0.1, Math.min(1.0, pro.quantizeStrength || 1.0));
+    const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
+    const targetNotes = pro.selectedNoteIds.size
+      ? notes.filter((n) => pro.selectedNoteIds.has(n.id))
+      : notes;
+    let count = 0;
+    for (const n of targetNotes) {
+      const snapped = Math.round(n.start / div) * div;
+      const next = Math.max(0, Math.min(totalBeats - 0.125, n.start + (snapped - n.start) * strength));
+      if (Math.abs(next - n.start) > 0.001) {
+        n.start = Math.round(next * 10000) / 10000;
+        count++;
+      }
+    }
+    renderPianoRoll();
+    app().saveDawStateToServer?.(true);
+    const label = div === 1 ? "1/4" : div === 0.5 ? "1/8" : div === 0.25 ? "1/16" : div === 0.125 ? "1/32" : "1/8T";
+    app().showToast?.(`${count || targetNotes.length} nota(s) quantizada(s) para ${label} (${Math.round(strength * 100)}%)!`);
+  }
+
+  function deleteSelectedNotes() {
+    const tr = getSelectedTrack("midi");
+    if (!tr || !pro.selectedNoteIds.size) return;
+    const notes = ensureTrackNotes(tr);
+    tr.notes = notes.filter((n) => !pro.selectedNoteIds.has(n.id));
+    pro.selectedNoteIds.clear();
+    renderPianoRoll();
+    updateTrackPreviewLabel(tr);
+    app().saveDawStateToServer?.(true);
+  }
+
+  function duplicateSelectedNotes() {
+    const tr = getSelectedTrack("midi");
+    if (!tr || !pro.selectedNoteIds.size) return;
+    const notes = ensureTrackNotes(tr);
+    const sel = notes.filter((n) => pro.selectedNoteIds.has(n.id));
+    if (!sel.length) return;
+    const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
+    const minS = Math.min(...sel.map((n) => n.start));
+    const maxE = Math.max(...sel.map((n) => n.start + n.duration));
+    const shift = Math.max(pro.quantizeDiv || 0.25, maxE - minS);
+    const newIds = new Set();
+    for (const n of sel) {
+      const ns = Math.min(totalBeats - 0.125, n.start + shift);
+      const copy = { id: makeNoteId(), midi: n.midi, start: Math.round(ns * 10000) / 10000, duration: n.duration, velocity: n.velocity };
+      notes.push(copy);
+      newIds.add(copy.id);
+    }
+    pro.selectedNoteIds = newIds;
+    renderPianoRoll();
+    updateTrackPreviewLabel(tr);
+    app().saveDawStateToServer?.(true);
+  }
+
+  function transposeSelectedNotes(deltaSemi) {
+    const tr = getSelectedTrack("midi");
+    if (!tr || !pro.selectedNoteIds.size) return;
+    const notes = ensureTrackNotes(tr);
+    let lastMidi = null;
+    for (const n of notes) {
+      if (pro.selectedNoteIds.has(n.id)) {
+        n.midi = Math.max(PR_LOW_MIDI, Math.min(PR_HIGH_MIDI, n.midi + deltaSemi));
+        lastMidi = n.midi;
+      }
+    }
+    if (lastMidi !== null) {
+      flashKeyEl(lastMidi, 180);
+      playSynthNote(getCtx(), lastMidi, tr.instrument || "piano", null, 0.22, 0.22);
+    }
+    renderPianoRoll();
+    app().saveDawStateToServer?.(true);
+  }
+
+  function nudgeSelectedNotes(deltaBeat) {
+    const tr = getSelectedTrack("midi");
+    if (!tr || !pro.selectedNoteIds.size) return;
+    const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
+    for (const n of ensureTrackNotes(tr)) {
+      if (pro.selectedNoteIds.has(n.id)) {
+        n.start = Math.max(0, Math.min(totalBeats - 0.125, Math.round((n.start + deltaBeat) * 64) / 64));
+      }
+    }
+    renderPianoRoll();
+    app().saveDawStateToServer?.(true);
+  }
+
+  function togglePcMidi() {
+    pro.pcMidiEnabled = !pro.pcMidiEnabled;
+    const btn = $("btn-pr-pc-keys");
+    if (btn) {
+      btn.classList.toggle("is-active", pro.pcMidiEnabled);
+      btn.setAttribute("aria-pressed", String(pro.pcMidiEnabled));
+    }
+    app().showToast?.(pro.pcMidiEnabled ? "Teclado PC → Piano ativado (A–K). Alt+K para desligar." : "Teclado PC → Piano desligado (atalhos DAW livres).", "info");
+  }
+
+  function recordLiveMidiNote(midi, velocity = 0.85) {
+    const tr = getSelectedTrack("midi");
+    const st = app().state;
+    if (!tr || !st?.mixer?.playing || !st?.mixer?.recording) return;
+    const beatSec = 60 / getBpm();
+    const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
+    const gridOff = Math.max(0, Number(st.mixer.gridOffset || 0));
+    const localSec = Math.max(0, Number(st.mixer.currentTime || 0) - gridOff - Number(tr.offset || 0));
+    let b = (localSec / beatSec) % totalBeats;
+    if (pro.autoQuantize && pro.quantizeDiv > 0) b = snapBeat(b, false);
+    const note = { id: makeNoteId(), midi, start: Math.max(0, Math.min(totalBeats - 0.125, b)), duration: Math.max(0.25, pro.quantizeDiv || 0.25), velocity };
+    ensureTrackNotes(tr).push(note);
+    updateTrackPreviewLabel(tr);
+    if (pro.activeDockTab === "pianoroll") renderPianoRoll();
+  }
+
+  /* ==================== ENHANCED DRUM SEQUENCER (16/32 + ACCENTS) ==================== */
   function renderDrumGrid() {
     const grid = $("drum-grid");
     if (!grid) return;
     const tr = getSelectedTrack("drums");
-    if (tr && !tr.pattern) tr.pattern = clonePattern(DRUM_PRESETS.pop);
-    const pat = tr?.pattern || clonePattern(DRUM_PRESETS.pop);
+    const stepsCount = pro.drumStepsCount === 32 ? 32 : 16;
+    if (tr) {
+      if (!tr.pattern) tr.pattern = clonePattern(DRUM_PRESETS.pop, stepsCount);
+      // resize smoothly if user changed 16 <-> 32
+      DRUM_ROWS.forEach((r) => {
+        const cur = Array.isArray(tr.pattern[r.key]) ? tr.pattern[r.key] : [];
+        if (cur.length !== stepsCount) {
+          const next = Array(stepsCount).fill(0);
+          for (let i = 0; i < stepsCount; i++) next[i] = cur.length ? Number(cur[i % cur.length] || 0) : 0;
+          tr.pattern[r.key] = next;
+        }
+      });
+    }
+    const pat = tr?.pattern || clonePattern(DRUM_PRESETS.pop, stepsCount);
     grid.innerHTML = "";
     for (const r of DRUM_ROWS) {
-      const row = document.createElement("div"); row.className = "drum-row";
-      const lbl = document.createElement("span"); lbl.className = "drum-lbl"; lbl.textContent = r.label;
+      const row = document.createElement("div");
+      row.className = "drum-row";
+      const lbl = document.createElement("span");
+      lbl.className = "drum-lbl";
+      lbl.textContent = r.label;
+      lbl.title = `Clique para ouvir ${r.label}`;
+      lbl.addEventListener("click", () => playDrumHit(getCtx(), r.key, null, 1.0));
       row.appendChild(lbl);
-      const arr = pat[r.key] || Array(16).fill(0);
-      for (let s = 0; s < 16; s++) {
+
+      const arr = pat[r.key] || Array(stepsCount).fill(0);
+      for (let s = 0; s < stepsCount; s++) {
+        const val = Number(arr[s] || 0);
         const b = document.createElement("button");
-        b.type = "button"; b.dataset.step = String(s);
-        b.className = `drum-step${s % 4 === 0 ? " beat-start" : ""}${arr[s] ? " active" : ""}`;
-        b.addEventListener("click", () => {
-          if (!tr) { app().showToast?.("Clique em '+ Bateria' no topo para criar uma faixa primeiro.", "info"); return; }
-          tr.pattern[r.key][s] = tr.pattern[r.key][s] ? 0 : 1;
-          b.classList.toggle("active", Boolean(tr.pattern[r.key][s]));
-          if (tr.pattern[r.key][s]) playDrumHit(getCtx(), r.key);
+        b.type = "button";
+        b.dataset.row = r.key;
+        b.dataset.step = String(s);
+        b.className = `drum-step${s % 4 === 0 ? " beat-start" : ""}${val > 0 ? " active" : ""}${val >= 2 ? " is-accent" : ""}`;
+        b.title = `Step ${s + 1} • Clique liga/desliga • Shift+clique = acento`;
+        b.addEventListener("click", (e) => {
+          if (!tr) { app().showToast?.("Clique em + Bateria na barra superior primeiro.", "info"); return; }
+          const curVal = Number(tr.pattern[r.key][s] || 0);
+          const nextVal = e.shiftKey ? (curVal === 2 ? 0 : 2) : (curVal > 0 ? 0 : 1);
+          tr.pattern[r.key][s] = nextVal;
+          b.classList.toggle("active", nextVal > 0);
+          b.classList.toggle("is-accent", nextVal >= 2);
+          if (nextVal > 0) playDrumHit(getCtx(), r.key, null, nextVal >= 2 ? 1.3 : 0.95);
+          updateTrackPreviewLabel(tr);
+          app().saveDawStateToServer?.(true);
+        });
+        b.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          if (!tr) return;
+          tr.pattern[r.key][s] = 0;
+          b.classList.remove("active", "is-accent");
           updateTrackPreviewLabel(tr);
           app().saveDawStateToServer?.(true);
         });
@@ -568,34 +1117,80 @@
     }
   }
 
+  /* ==================== BOUNCE DRUMS / MIDI TO AUDIO TRACK (WITH OFFSET) ==================== */
   async function renderSelectedVirtualToWav(kind) {
     const tr = getSelectedTrack(kind);
     if (!tr || !app().state?.mixer?.folder) { app().showToast?.("Selecione uma faixa primeiro.", "info"); return; }
-    const stepSec = 60 / getBpm() / 4;
-    const totalSteps = kind === "midi" ? Math.max(1, Number(tr.bars || 1)) * 16 : 16;
-    const dur = totalSteps * stepSec + 1.0;
-    const sr = pro.projectConfig.sample_rate || 48000;
+    const loopSel = $(kind === "drums" ? "drum-bounce-loops" : "midi-bounce-loops");
+    const loopMode = loopSel?.value || "4";
+    const bpm = getBpm();
+    const beatSec = 60 / bpm;
+    const stepSec = beatSec / 4;
+    const stepsCount = kind === "drums"
+      ? (Object.values(tr.pattern || {})[0]?.length || 16)
+      : (Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats() * 4);
+    const oneLoopSec = stepsCount * stepSec;
+
+    let loopCount = Number(loopMode);
+    if (loopMode === "full" || !Number.isFinite(loopCount) || loopCount < 1) {
+      const songDur = Math.max(oneLoopSec, Number(app().getMasterDuration?.() || oneLoopSec * 4));
+      loopCount = Math.max(1, Math.min(64, Math.ceil(songDur / oneLoopSec)));
+    }
+    const dur = Math.min(360, oneLoopSec * loopCount + 0.6);
+    const sr = Math.min(48000, pro.projectConfig.sample_rate || 44100);
     const off = new OfflineAudioContext(2, Math.ceil(sr * dur), sr);
+
     if (kind === "midi") {
-      (tr.notes || new Set()).forEach((k) => {
-        const [mStr, sStr] = k.split(":");
-        playSynthNote(off, Number(mStr), tr.instrument || "piano", Number(sStr) * stepSec, stepSec * 2.2);
-      });
+      const notes = ensureTrackNotes(tr);
+      if (!notes.length) { app().showToast?.("Crie pelo menos uma nota antes de jogar na faixa.", "info"); return; }
+      const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
+      for (let lp = 0; lp < loopCount; lp++) {
+        const baseT = lp * totalBeats * beatSec;
+        for (const n of notes) {
+          const t0 = baseT + Number(n.start || 0) * beatSec;
+          if (t0 >= dur) continue;
+          const vel = Math.max(0.05, Math.min(1, Number(n.velocity ?? 0.85)));
+          playSynthNote(off, n.midi, tr.instrument || "piano", t0, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.42 * vel);
+        }
+      }
     } else {
-      for (let s = 0; s < 16; s++) {
-        DRUM_ROWS.forEach((r) => { if (tr.pattern?.[r.key]?.[s]) playDrumHit(off, r.key, s * stepSec); });
+      const swing = Math.max(0, Math.min(0.45, Number(tr.swing || 0)));
+      for (let lp = 0; lp < loopCount; lp++) {
+        const baseT = lp * oneLoopSec;
+        for (let s = 0; s < stepsCount; s++) {
+          const t0 = baseT + s * stepSec + (s % 2 === 1 ? swing * stepSec : 0);
+          if (t0 >= dur) continue;
+          DRUM_ROWS.forEach((r) => {
+            const val = Number(tr.pattern?.[r.key]?.[s] || 0);
+            if (val > 0) playDrumHit(off, r.key, t0, val >= 2 ? 1.32 : 0.92);
+          });
+        }
       }
     }
-    const wav = encodeAudioBufferToWavBlob(await off.startRendering());
-    const fd = new FormData();
-    fd.append("folder", app().state.mixer.folder);
-    fd.append("file", wav, `${tr.label.replace(/\s+/g, "_")}_${getBpm()}bpm.wav`);
-    const res = await fetch("/api/daw/track/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Falha ao congelar WAV.");
-    await app().loadLibrary?.();
-    if (data.stems) app().openMixer?.(data.stems);
-    app().showToast?.("Faixa congelada em WAV!");
+
+    const btn = $(kind === "drums" ? "btn-drum-render" : "btn-midi-render");
+    if (btn) btn.disabled = true;
+    try {
+      const wav = encodeAudioBufferToWavBlob(await off.startRendering());
+      const targetOffset = Math.max(0, Number(tr.offset || 0)) > 0.01
+        ? Number(tr.offset || 0)
+        : Math.max(0, Number(app().getCurrentMixerTime?.() || 0));
+      const fd = new FormData();
+      fd.append("folder", app().state.mixer.folder);
+      fd.append("label", `${tr.label} (Áudio)`);
+      fd.append("offset", targetOffset.toFixed(3));
+      fd.append("file", wav, `${tr.label.replace(/\s+/g, "_")}_${bpm}bpm.wav`);
+      const res = await fetch("/api/daw/track/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao renderizar WAV.");
+      await app().loadLibrary?.();
+      if (data.stems) app().openMixer?.(data.stems);
+      app().showToast?.(`"${tr.label} (Áudio)" adicionada na timeline (${loopCount}x) — arraste a onda para alinhar!`);
+    } catch (err) {
+      app().showToast?.(err.message || "Erro ao jogar faixa na timeline.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   /* ==================== REAL AUDIO / ASIO DRIVER SETTINGS ==================== */
@@ -679,7 +1274,7 @@
     }
   }
 
-  /* ==================== INTEGRATED PROJECT CLOUD DRAWER ==================== */
+  /* ==================== CLOUD DRAWER, CONSOLE MIXER, CHORDS, TUNER, MIDI & CATALOG ==================== */
   async function toggleCloudDrawer() {
     const dr = $("daw-cloud-drawer");
     if (!dr) return;
@@ -690,19 +1285,14 @@
     try {
       const d = await app().apiJson("/api/community/tracks");
       const rows = (d.tracks || []).slice(0, 12);
-      if (!rows.length) {
-        list.innerHTML = '<small class="muted-sm">Nenhuma sessão na nuvem ainda.</small>';
-        return;
-      }
+      if (!rows.length) { list.innerHTML = '<small class="muted-sm">Nenhuma sessão na nuvem ainda.</small>'; return; }
       list.innerHTML = "";
       rows.forEach((tr) => {
-        const chip = document.createElement("div");
-        chip.className = "daw-cloud-chip";
+        const chip = document.createElement("div"); chip.className = "daw-cloud-chip";
         const st = document.createElement("strong"); st.textContent = tr.title || "Sem título";
         const sm = document.createElement("small"); sm.className = "muted-sm";
         sm.textContent = `por ${tr.shared_by || "Anônimo"}${tr.bpm ? ` • ${Math.round(tr.bpm)} BPM` : ""}`;
-        const btn = document.createElement("button");
-        btn.type = "button"; btn.className = "btn btn-secondary btn-xs";
+        const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn btn-secondary btn-xs";
         btn.textContent = tr.installed ? "Abrir Sessão" : "Baixar & Abrir";
         btn.addEventListener("click", async () => {
           try {
@@ -711,22 +1301,18 @@
             if (res.stems) app().openMixer?.(res.stems);
             dr.classList.add("hidden");
             app().showToast?.(`"${tr.title}" aberta no Studio!`);
-          } catch (e) {
-            app().showToast?.(e.message || "Erro ao abrir da nuvem.", "error");
-          }
+          } catch (e) { app().showToast?.(e.message || "Erro ao abrir da nuvem.", "error"); }
         });
         chip.append(st, sm, btn);
         list.appendChild(chip);
       });
-    } catch {
-      list.innerHTML = '<small class="muted-sm">Falha ao carregar nuvem.</small>';
-    }
+    } catch { list.innerHTML = '<small class="muted-sm">Falha ao carregar nuvem.</small>'; }
   }
 
-  /* ==================== LCD, CONSOLE, CHORDS, TUNER, MIDI & CATALOG ==================== */
   function updateLcd() {
     const cfg = pro.projectConfig;
     const scLabel = (SCALES[cfg.scale] || SCALES.major).label;
+    if ($("daw-lcd-sig")) $("daw-lcd-sig").textContent = cfg.time_sig || "4/4";
     if ($("daw-lcd-sr")) {
       const khz = cfg.sample_rate === 44100 ? "44.1k" : `${Math.round(cfg.sample_rate / 1000)}k`;
       const bits = cfg.master_format === "wav24" ? "24b" : cfg.master_format === "flac" ? "FLAC" : cfg.master_format === "mp3" ? "320k" : "16b";
@@ -742,9 +1328,7 @@
     const tracks = st?.mixer?.tracks || [];
     box.innerHTML = "";
 
-    // Pinned left MASTER strip (REAPER style!)
-    const mast = document.createElement("div");
-    mast.className = "reaper-strip master";
+    const mast = document.createElement("div"); mast.className = "reaper-strip master";
     const mTop = document.createElement("div"); mTop.className = "reaper-strip-top";
     const mVal = document.createElement("small"); mVal.className = "muted-sm"; mVal.textContent = `${Math.round((st?.mixer?.master ?? 1) * 100)}%`;
     mTop.appendChild(mVal);
@@ -764,12 +1348,10 @@
     mast.append(mTop, mMid, mFoot);
     box.appendChild(mast);
 
-    if (!tracks.length) return;
     tracks.forEach((t, idx) => {
       const ch = document.createElement("div");
       ch.className = "reaper-strip";
       ch.style.setProperty("--track-color", t.color || "#e89c4f");
-
       const top = document.createElement("div"); top.className = "reaper-strip-top";
       const val = document.createElement("small"); val.className = "muted-sm"; val.textContent = `${Math.round((t.volume ?? 0.5) * 100)}%`;
       const btns = document.createElement("div"); btns.className = "reaper-strip-btns";
@@ -778,8 +1360,8 @@
       const sBtn = document.createElement("button"); sBtn.type = "button"; sBtn.className = `ms-btn${t.solo ? " active-solo" : ""}`; sBtn.textContent = "S";
       sBtn.addEventListener("click", () => { t.solo = !t.solo; sBtn.classList.toggle("active-solo", t.solo); app().applyMixerVolumes?.(); });
       const fxBtn = document.createElement("button"); fxBtn.type = "button"; fxBtn.className = "ms-btn"; fxBtn.textContent = "FX";
-      fxBtn.title = "Abrir FX / VST3 desta faixa";
-      fxBtn.addEventListener("click", () => t.fxBtn?.click());
+      fxBtn.title = "Abrir janela FX / VST3 desta faixa";
+      fxBtn.addEventListener("click", () => app().openTrackFxWindow?.(t, "rt"));
       btns.append(mBtn, sBtn, fxBtn);
       top.append(val, btns);
 
@@ -870,7 +1452,7 @@
           const mf = 69 + 12 * Math.log2(f / 440);
           const m = Math.round(mf);
           const cents = Math.round((mf - m) * 100);
-          if ($("tuner-note")) $("tuner-note").textContent = `${NOTE_NAMES[(m % 12 + 12) % 12]}${Math.floor(m / 12) - 1}`;
+          if ($("tuner-note")) $("tuner-note").textContent = midiToName(m);
           if ($("tuner-freq")) $("tuner-freq").textContent = `${f.toFixed(1)} Hz`;
           if ($("tuner-needle")) $("tuner-needle").style.left = `${Math.max(4, Math.min(96, 50 + cents))}%`;
           if ($("tuner-cents")) $("tuner-cents").textContent = Math.abs(cents) <= 5 ? "Afinado" : `${cents > 0 ? "+" : ""}${cents} cents`;
@@ -905,15 +1487,9 @@
         if ((st & 0xf0) === 0x90 && vel > 0) {
           flashMidiLed();
           const tr = getSelectedTrack("midi");
-          playSynthNote(getCtx(), note, tr?.instrument || "piano", null, 0.6, Math.max(0.1, vel / 127) * 0.4);
-          if (tr && app().state?.mixer?.playing && app().state?.mixer?.recording) {
-            const stepSec = 60 / getBpm() / 4;
-            const totalSteps = Math.max(1, Number(tr.bars || 1)) * 16;
-            const ls = Math.floor(Math.max(0, Number(app().state.mixer.currentTime || 0) - Number(tr.offset || 0)) / stepSec) % totalSteps;
-            tr.notes.add(`${note}:${ls}`);
-            updateTrackPreviewLabel(tr);
-            renderPianoRoll();
-          }
+          playSynthNote(getCtx(), note, tr?.instrument || "piano", null, 0.55, Math.max(0.1, vel / 127) * 0.4);
+          flashKeyEl(note, 200);
+          recordLiveMidiNote(note, Math.max(0.1, vel / 127));
         }
       };
     });
@@ -961,7 +1537,7 @@
       pro.projectConfig.key_root = Number($("proj-cfg-root")?.value || 0);
       pro.projectConfig.scale = $("proj-cfg-scale")?.value || "major";
       await saveAudioSettings("proj-cfg");
-      updateLcd(); renderPianoRoll(); renderVirtualPiano(); renderChordHelper();
+      updateLcd(); renderPianoRoll(); renderChordHelper();
       await app().saveDawStateToServer?.(true);
       $("daw-project-config-panel")?.classList.add("hidden");
       app().showToast?.("Configurações de Áudio, ASIO e Projeto salvas!");
@@ -974,17 +1550,28 @@
     $("btn-daw-set-grid-origin")?.addEventListener("click", () => {
       const cur = Number(app().state?.mixer?.currentTime || 0);
       app().setGridOffset?.(cur);
-      app().showToast?.(`Compasso 1.1 alinhado em ${cur.toFixed(2)}s! Metrônomo, MIDI e Bateria sincronizados.`);
+      app().showToast?.(`Compasso 1.1 alinhado em ${cur.toFixed(2)}s!`);
     });
     $("btn-daw-reset-grid-origin")?.addEventListener("click", () => {
       app().setGridOffset?.(0);
-      app().showToast?.("Início do compasso 1.1 zerado (0.00s).");
+      app().showToast?.("Origem do compasso 1.1 zerada (0.00s).");
     });
 
+    const toggleExpand = () => {
+      const dock = $("daw-studio-dock");
+      if (!dock) return;
+      $("daw-dock-body")?.classList.remove("hidden");
+      dock.classList.remove("is-collapsed");
+      dock.classList.toggle("is-expanded");
+      if (pro.activeDockTab === "pianoroll" && !pro.prScrolledOnce) scrollPianoRollToC4();
+    };
+    $("btn-dock-expand")?.addEventListener("click", toggleExpand);
+    $("btn-pr-popout")?.addEventListener("click", toggleExpand);
     $("btn-dock-collapse")?.addEventListener("click", () => {
       const dock = $("daw-studio-dock");
       const body = $("daw-dock-body");
       if (!dock || !body) return;
+      dock.classList.remove("is-expanded");
       const collapsed = body.classList.toggle("hidden");
       dock.classList.toggle("is-collapsed", collapsed);
     });
@@ -992,66 +1579,108 @@
       b.addEventListener("click", () => openDockTab(b.dataset.dock));
     });
 
-    // MIDI track controls
+    // Piano Roll Controls
     $("midi-instrument")?.addEventListener("change", (e) => {
       const tr = getSelectedTrack("midi");
       if (tr) { tr.instrument = e.target.value; updateTrackPreviewLabel(tr); app().saveDawStateToServer?.(true); }
-    });
-    $("midi-octave")?.addEventListener("change", (e) => {
-      const tr = getSelectedTrack("midi");
-      if (tr) { tr.octave = Number(e.target.value || 4); app().saveDawStateToServer?.(true); }
-      renderPianoRoll(); renderVirtualPiano();
     });
     $("midi-bars")?.addEventListener("change", (e) => {
       const tr = getSelectedTrack("midi");
       if (tr) { tr.bars = Number(e.target.value || 1); app().saveDawStateToServer?.(true); }
       renderPianoRoll();
     });
-    $("midi-scale-lock")?.addEventListener("change", (e) => { pro.scaleLock = Boolean(e.target.checked); renderPianoRoll(); });
+    $("pr-quantize-grid")?.addEventListener("change", (e) => {
+      pro.quantizeDiv = Number(e.target.value || 0);
+      app().setGridDiv?.(pro.quantizeDiv);
+      renderPianoRoll();
+    });
+    $("pr-quantize-strength")?.addEventListener("change", (e) => {
+      pro.quantizeStrength = Number(e.target.value || 1.0);
+    });
+    $("btn-pr-quantize")?.addEventListener("click", quantizeSelectedOrAll);
+    $("btn-pr-auto-quantize")?.addEventListener("click", () => {
+      pro.autoQuantize = !pro.autoQuantize;
+      $("btn-pr-auto-quantize")?.classList.toggle("is-active", pro.autoQuantize);
+      $("btn-pr-auto-quantize")?.setAttribute("aria-pressed", String(pro.autoQuantize));
+    });
+    $("btn-pr-scale-lock")?.addEventListener("click", () => {
+      pro.scaleLock = !pro.scaleLock;
+      if ($("midi-scale-lock")) $("midi-scale-lock").checked = pro.scaleLock;
+      $("btn-pr-scale-lock")?.classList.toggle("is-active", pro.scaleLock);
+      $("btn-pr-scale-lock")?.setAttribute("aria-pressed", String(pro.scaleLock));
+      renderPianoRoll();
+    });
+    $("btn-pr-pc-keys")?.addEventListener("click", togglePcMidi);
+    $("btn-pr-dup")?.addEventListener("click", duplicateSelectedNotes);
+    $("btn-pr-del")?.addEventListener("click", deleteSelectedNotes);
     $("btn-midi-auto-chords")?.addEventListener("click", () => {
       const tr = getSelectedTrack("midi");
       if (!tr) { app().showToast?.("Crie uma faixa MIDI primeiro.", "info"); return; }
-      tr.notes = new Set();
       const sc = SCALES[pro.projectConfig.scale] || SCALES.major;
-      const base = (Number(tr.octave || 4) + 1) * 12 + pro.projectConfig.key_root;
-      const sp = (Math.max(1, Number(tr.bars || 1)) * 16) / 4;
+      const beatsPerBar = getTimeSigBeats();
+      const totalBeats = Math.max(1, Number(tr.bars || 1)) * beatsPerBar;
+      const chordDur = totalBeats / 4;
+      const base = 60 + pro.projectConfig.key_root;
+      const newNotes = [];
       [0, 4, 5, 3].forEach((rd, ci) => {
         const d = rd % sc.intervals.length;
-        const st = Math.floor(ci * sp);
+        const st = ci * chordDur;
         [0, 2, 4].forEach((tri) => {
           const i = (d + tri) % sc.intervals.length;
-          tr.notes.add(`${base + sc.intervals[i] + (d + tri >= sc.intervals.length ? 12 : 0)}:${st}`);
+          const midi = base + sc.intervals[i] + (d + tri >= sc.intervals.length ? 12 : 0);
+          newNotes.push({ id: makeNoteId(), midi, start: Math.round(st * 64) / 64, duration: Math.round(chordDur * 0.96 * 64) / 64, velocity: 0.82 });
         });
       });
+      tr.notes = newNotes;
+      pro.selectedNoteIds.clear();
       updateTrackPreviewLabel(tr);
       renderPianoRoll();
       app().saveDawStateToServer?.(true);
     });
     $("btn-midi-clear")?.addEventListener("click", () => {
       const tr = getSelectedTrack("midi");
-      if (tr) { tr.notes = new Set(); updateTrackPreviewLabel(tr); renderPianoRoll(); app().saveDawStateToServer?.(true); }
+      if (tr) { tr.notes = []; pro.selectedNoteIds.clear(); updateTrackPreviewLabel(tr); renderPianoRoll(); app().saveDawStateToServer?.(true); }
     });
     $("btn-midi-render")?.addEventListener("click", () => renderSelectedVirtualToWav("midi"));
 
-    // Drum track controls
+    // Drum Controls
     $("drum-preset")?.addEventListener("change", (e) => {
       const p = DRUM_PRESETS[e.target.value];
       const tr = getSelectedTrack("drums");
       if (!p || !tr) return;
-      tr.pattern = clonePattern(p);
+      tr.pattern = clonePattern(p, pro.drumStepsCount);
       updateTrackPreviewLabel(tr);
       renderDrumGrid();
       app().saveDawStateToServer?.(true);
       e.target.value = "";
     });
+    $("drum-steps-count")?.addEventListener("change", (e) => {
+      pro.drumStepsCount = Number(e.target.value) === 32 ? 32 : 16;
+      renderDrumGrid();
+      const tr = getSelectedTrack("drums");
+      if (tr) { updateTrackPreviewLabel(tr); app().saveDawStateToServer?.(true); }
+    });
     $("drum-swing")?.addEventListener("input", (e) => {
       const tr = getSelectedTrack("drums");
       if (tr) tr.swing = Number(e.target.value || 0);
     });
+    $("btn-drum-humanize")?.addEventListener("click", () => {
+      const tr = getSelectedTrack("drums");
+      if (!tr || !tr.pattern) return;
+      DRUM_ROWS.forEach((r) => {
+        const arr = tr.pattern[r.key] || [];
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i] > 0) arr[i] = (i % 4 === 0) ? 2 : 1;
+        }
+      });
+      renderDrumGrid();
+      app().saveDawStateToServer?.(true);
+      app().showToast?.("Acentos de groove aplicados nos tempos fortes!");
+    });
     $("btn-drum-clear")?.addEventListener("click", () => {
       const tr = getSelectedTrack("drums");
       if (!tr) return;
-      tr.pattern = clonePattern({});
+      tr.pattern = clonePattern({}, pro.drumStepsCount);
       updateTrackPreviewLabel(tr);
       renderDrumGrid();
       app().saveDawStateToServer?.(true);
@@ -1060,20 +1689,44 @@
 
     $("btn-tuner-toggle")?.addEventListener("click", toggleTuner);
 
+    // Keyboard editing inside Piano Roll + optional PC-keyboard piano
     document.addEventListener("keydown", (e) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target && e.target.tagName) || "")) return;
+      const inPianoRoll = pro.activeDockTab === "pianoroll" && !$("daw-studio-dock")?.classList.contains("hidden");
+
+      if (inPianoRoll) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && pro.selectedNoteIds.size) {
+          e.preventDefault(); duplicateSelectedNotes(); return;
+        }
+        if ((e.key === "Delete" || e.key === "Backspace") && pro.selectedNoteIds.size) {
+          e.preventDefault(); deleteSelectedNotes(); return;
+        }
+        if (e.key === "ArrowUp" && pro.selectedNoteIds.size) {
+          e.preventDefault(); transposeSelectedNotes(e.shiftKey ? 12 : 1); return;
+        }
+        if (e.key === "ArrowDown" && pro.selectedNoteIds.size) {
+          e.preventDefault(); transposeSelectedNotes(e.shiftKey ? -12 : -1); return;
+        }
+        if (e.key === "ArrowLeft" && pro.selectedNoteIds.size) {
+          e.preventDefault(); nudgeSelectedNotes(-(pro.quantizeDiv || 0.25)); return;
+        }
+        if (e.key === "ArrowRight" && pro.selectedNoteIds.size) {
+          e.preventDefault(); nudgeSelectedNotes(pro.quantizeDiv || 0.25); return;
+        }
+      }
+
+      if (!pro.pcMidiEnabled || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (!(k in PC_KEY_MAP)) return;
-      const dock = $("daw-studio-dock");
-      const pane = $("dock-pane-pianoroll");
-      if (!dock || dock.classList.contains("hidden") || !pane || pane.classList.contains("hidden")) return;
+      if (!(k in PC_KEY_MAP) || !inPianoRoll) return;
       const tr = getSelectedTrack("midi");
-      const midi = (Number(tr?.octave || 4) + 1) * 12 + PC_KEY_MAP[k];
+      const midi = 60 + PC_KEY_MAP[k];
       flashMidiLed();
+      flashKeyEl(midi, 200);
       playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, 0.45);
+      recordLiveMidiNote(midi, 0.85);
     });
 
+    bindPianoRollCanvas();
     loadAudioDevices(false);
     initWebMidi(false);
     updateLcd();
@@ -1095,8 +1748,23 @@
     onPlaybackTick,
     onPlaybackStop,
     selectVirtualTrack,
+    openDockTab,
     addMidiTrack: () => addVirtualTrack("midi"),
     addDrumTrack: () => addVirtualTrack("drums"),
+    quantizeNow: quantizeSelectedOrAll,
+    togglePcMidi,
+    syncGridDivFromTimeline(divVal) {
+      pro.quantizeDiv = Number(divVal || 0);
+      if ($("pr-quantize-grid")) $("pr-quantize-grid").value = String(pro.quantizeDiv);
+      if (pro.activeDockTab === "pianoroll") renderPianoRoll();
+    },
+    isPcKeyboardMidiActive(key) {
+      if (!pro.pcMidiEnabled || pro.activeDockTab !== "pianoroll") return false;
+      return String(key || "").toLowerCase() in PC_KEY_MAP;
+    },
+    isPianoRollFocused() {
+      return pro.activeDockTab === "pianoroll" && pro.selectedNoteIds.size > 0;
+    },
     toggleCloudDrawer,
     loadAudioDevices,
     renderConsoleMixer,
