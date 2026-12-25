@@ -2983,6 +2983,174 @@ input[type="range"]:hover::-moz-range-thumb {
   border: none;
   border-radius: 0;
   background: transparent;
+  position: relative;
+}
+
+/* Barra de Estúdio DAW (v4.7.0) */
+.daw-studio-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.daw-studio-toolbar-left,
+.daw-studio-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.daw-markers-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.daw-marker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.daw-marker-chip:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.daw-marker-chip-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  opacity: 0.9;
+}
+
+.daw-marker-chip-del {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.daw-marker-chip-del:hover {
+  opacity: 1;
+}
+
+.daw-ruler-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 3;
+}
+
+.daw-ruler-marker::after {
+  content: attr(data-label);
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  padding: 0 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stem-strip.is-empty-track {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+.empty-track-lane {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 16px;
+  border: 1px dashed color-mix(in srgb, var(--border) 90%, var(--accent));
+  border-radius: 10px;
+  margin: 6px 10px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.empty-track-lane-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.empty-track-lane-text strong {
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+.track-move-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.track-move-btns .btn-xs {
+  padding: 1px 5px;
+  font-size: 0.72rem;
+}
+
+.stem-name {
+  cursor: text;
+}
+
+@media (max-width: 860px) {
+  .daw-studio-toolbar {
+    padding: 8px 10px;
+  }
+
+  .daw-studio-toolbar-left,
+  .daw-studio-toolbar-right {
+    width: 100%;
+  }
+
+  .daw-studio-toolbar .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .empty-track-lane {
+    flex-direction: column;
+    align-items: stretch;
+    margin: 6px 0;
+  }
 }
 
 .daw-tracks-wrap {

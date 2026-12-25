@@ -58,7 +58,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.6.1")
+app = FastAPI(title="Musique", version="4.7.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -139,13 +139,14 @@ class SeparateExistingRequest(BaseModel):
 
 
 class MixerTrackSetting(BaseModel):
-    filename: str
+    filename: str = ""
     volume: float = 1.0
     muted: bool = False
     pan: float = 0.0
     solo: bool = False
     label: str = ""
     eq: list[float] | None = None
+    empty: bool = False
 
 
 class MixerExportRequest(BaseModel):
@@ -170,6 +171,25 @@ class MixerReaperExportRequest(BaseModel):
     eq_enabled: bool = True
     bake_fx: bool = False
     save_to_disk: bool = False
+    markers: list[dict] | None = None
+
+
+class DawStateSaveRequest(BaseModel):
+    folder: str
+    daw_state: dict
+    stems: list[dict] | None = None
+    markers: list[dict] | None = None
+
+
+class DawTrackDeleteRequest(BaseModel):
+    folder: str
+    key: str = ""
+    filename: str = ""
+
+
+class DawAddEmptyTrackRequest(BaseModel):
+    folder: str
+    label: str = "Nova Track"
 
 
 class MixerDawExportRequest(MixerReaperExportRequest):
@@ -3027,13 +3047,23 @@ def api_library() -> dict:
                 meta["folder"] = folder.name
                 meta["full_path"] = str(folder.resolve())
                 meta.setdefault("created_at", folder.stat().st_mtime)
-                # Ensure all listed stem files actually exist
-                meta["stems"] = [
-                    s for s in meta.get("stems", []) if (folder / s.get("filename", "")).is_file()
-                ]
-                meta["total_size_bytes"] = sum(
-                    (folder / s["filename"]).stat().st_size for s in meta["stems"]
-                )
+                # Ensure all listed stem files actually exist (keep empty placeholder tracks)
+                cleaned_stems = []
+                total_sz = 0
+                for s in meta.get("stems", []):
+                    if not isinstance(s, dict):
+                        continue
+                    is_empty = bool(s.get("empty")) or not str(s.get("filename") or "").strip()
+                    if is_empty:
+                        cleaned_stems.append({**s, "empty": True, "filename": "", "size_bytes": 0})
+                    else:
+                        sf = folder / str(s.get("filename") or "")
+                        if sf.is_file():
+                            sz = sf.stat().st_size
+                            total_sz += sz
+                            cleaned_stems.append({**s, "empty": False, "size_bytes": sz})
+                meta["stems"] = cleaned_stems
+                meta["total_size_bytes"] = total_sz
                 if meta["stems"]:
                     stems.append(meta)
             except Exception:
@@ -3176,7 +3206,7 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
     if not folder_path.is_dir():
         raise HTTPException(status_code=404, detail="Pasta de faixas nÃ£o encontrada.")
 
-    active_tracks = [t for t in payload.tracks if not t.muted and t.volume > 0.001]
+    active_tracks = [t for t in payload.tracks if not t.muted and t.volume > 0.001 and not t.empty and str(t.filename or "").strip()]
     if not active_tracks:
         raise HTTPException(status_code=400, detail="Nenhuma faixa ativa para exportar.")
 
@@ -3328,6 +3358,723 @@ def _rpp_escape(text: str) -> str:
     return str(text or "").replace("\\", "/").replace('"', "'").replace("\r", " ").replace("\n", " ").strip()
 
 
+def _sanitize_markers(raw_markers: list | None) -> list[dict]:
+    if not isinstance(raw_markers, list):
+        return []
+    out: list[dict] = []
+    for m in raw_markers[:100]:
+        if not isinstance(m, dict):
+            continue
+        try:
+            t_val = max(0.0, round(float(m.get("time", 0.0)), 3))
+        except (TypeError, ValueError):
+            continue
+        name = str(m.get("name") or "Marcador").strip()[:60] or "Marcador"
+        mk_id = str(m.get("id") or f"mk_{uuid.uuid4().hex[:6]}").strip()[:32]
+        color = str(m.get("color") or "").strip()[:24]
+        out.append({"id": mk_id, "time": t_val, "name": name, "color": color})
+    out.sort(key=lambda x: x["time"])
+    return out
+
+
+def _resolve_rpp_audio_path(raw_file: str, base_dir: Path | None) -> Path | None:
+    cleaned = str(raw_file or "").strip().strip('"').strip("'").replace("\\", "/")
+    if not cleaned:
+        return None
+    filename = Path(cleaned).name
+    if base_dir and base_dir.is_dir():
+        candidates = [
+            base_dir / cleaned,
+            base_dir / "Audio" / filename,
+            base_dir / "Media" / filename,
+            base_dir / filename,
+        ]
+        for cand in candidates:
+            try:
+                if cand.is_file():
+                    return cand.resolve()
+            except Exception:
+                pass
+        # Shallow case-insensitive search (max depth 2)
+        fn_lower = filename.lower()
+        for root_dir in (base_dir,):
+            for child in root_dir.iterdir():
+                if child.is_file() and child.name.lower() == fn_lower:
+                    return child.resolve()
+                if child.is_dir():
+                    for sub in child.iterdir():
+                        if sub.is_file() and sub.name.lower() == fn_lower:
+                            return sub.resolve()
+                        if sub.is_dir():
+                            for sub2 in sub.iterdir():
+                                if sub2.is_file() and sub2.name.lower() == fn_lower:
+                                    return sub2.resolve()
+    p = Path(raw_file.strip().strip('"').strip("'"))
+    if p.is_absolute() and p.is_file():
+        return p.resolve()
+    return None
+
+
+def _parse_rpp_tokens(line: str) -> list[str]:
+    import shlex
+
+    try:
+        return shlex.split(line, posix=True)
+    except ValueError:
+        return re.findall(r'"[^"]*"|\S+', line)
+
+
+def _parse_reaper_rpp(rpp_text: str, base_dir: Path | None = None) -> dict:
+    """Parse a REAPER .RPP project file extracting tempo, master volume, markers, tracks and audio sources."""
+    bpm = 120.0
+    master_vol = 1.0
+    raw_markers: list[dict] = []
+    seen_markers: set[tuple[float, str]] = set()
+    tracks: list[dict] = []
+
+    stack: list[str] = []
+    cur_track: dict | None = None
+
+    for raw_line in (rpp_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("<"):
+            tag = line[1:].split()[0].upper()
+            stack.append(tag)
+            if tag == "TRACK" and len(stack) == 2:
+                cur_track = {
+                    "label": f"Track {len(tracks) + 1}",
+                    "volume": 0.5,
+                    "pan": 0.0,
+                    "muted": False,
+                    "solo": False,
+                    "source_file": None,
+                    "raw_file": "",
+                    "empty": True,
+                }
+            continue
+        if line == ">":
+            if stack:
+                closed = stack.pop()
+                if closed == "TRACK" and len(stack) == 1 and cur_track is not None:
+                    tracks.append(cur_track)
+                    cur_track = None
+            continue
+
+        tokens = _parse_rpp_tokens(line)
+        if not tokens:
+            continue
+        cmd = tokens[0].upper()
+        depth = len(stack)
+
+        if depth == 1 and stack[0] == "REAPER_PROJECT":
+            if cmd == "TEMPO" and len(tokens) >= 2:
+                try:
+                    bpm = max(20.0, min(320.0, float(tokens[1])))
+                except ValueError:
+                    pass
+            elif cmd == "MASTER_VOLUME" and len(tokens) >= 2:
+                try:
+                    master_vol = max(0.0, min(1.0, float(tokens[1])))
+                except ValueError:
+                    pass
+            elif cmd == "MARKER" and len(tokens) >= 3:
+                try:
+                    m_time = max(0.0, round(float(tokens[2]), 3))
+                except ValueError:
+                    continue
+                m_name = (tokens[3] if len(tokens) >= 4 else f"Marcador {tokens[1]}").strip('"').strip()
+                if not m_name:
+                    continue
+                key = (m_time, m_name.lower())
+                if key in seen_markers:
+                    continue
+                seen_markers.add(key)
+                raw_markers.append({"id": f"mk_{uuid.uuid4().hex[:6]}", "time": m_time, "name": m_name, "color": ""})
+        elif cur_track is not None:
+            if depth == 2 and stack[-1] == "TRACK":
+                if cmd == "NAME" and len(tokens) >= 2:
+                    nm = tokens[1].strip('"').strip()
+                    if nm:
+                        cur_track["label"] = nm[:80]
+                elif cmd == "VOLPAN" and len(tokens) >= 3:
+                    try:
+                        cur_track["volume"] = max(0.0, min(1.0, float(tokens[1])))
+                        cur_track["pan"] = max(-1.0, min(1.0, float(tokens[2])))
+                    except ValueError:
+                        pass
+                elif cmd == "MUTESOLO" and len(tokens) >= 3:
+                    cur_track["muted"] = tokens[1] != "0"
+                    cur_track["solo"] = tokens[2] != "0"
+            elif cmd == "FILE" and "SOURCE" in stack and cur_track["source_file"] is None and len(tokens) >= 2:
+                raw_f = " ".join(tokens[1:]).strip().strip('"')
+                if raw_f and not cur_track["raw_file"]:
+                    cur_track["raw_file"] = raw_f
+                    resolved = _resolve_rpp_audio_path(raw_f, base_dir)
+                    if resolved is not None:
+                        cur_track["source_file"] = resolved
+                        cur_track["empty"] = False
+
+    return {
+        "bpm": bpm,
+        "master": master_vol,
+        "markers": _sanitize_markers(raw_markers),
+        "tracks": tracks,
+    }
+
+
+def _prepare_track_audio_file(src_path: Path, dest_dir: Path, preferred_stem: str) -> Path:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    base = sanitize_filename(preferred_stem or src_path.stem, max_length=65)
+    ext = src_path.suffix.lower()
+    direct_exts = {".mp3", ".wav", ".m4a", ".ogg"}
+    ffmpeg_path = get_ffmpeg_path()
+
+    out_ext = ext if (ext in direct_exts or not ffmpeg_path) else ".mp3"
+    candidate = dest_dir / f"{base}{out_ext}"
+    counter = 2
+    while candidate.exists():
+        candidate = dest_dir / f"{base}_{counter}{out_ext}"
+        counter += 1
+
+    if ext in direct_exts or not ffmpeg_path:
+        shutil.copy2(str(src_path), str(candidate))
+        return candidate
+
+    cmd = [
+        ffmpeg_path, "-y", "-i", str(src_path),
+        "-codec:a", "libmp3lame", "-b:a", "320k", "-ac", "2", "-ar", "44100",
+        str(candidate),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode == 0 and candidate.is_file() and candidate.stat().st_size > 0:
+        return candidate
+    fallback = dest_dir / f"{base}{ext}"
+    if fallback.exists():
+        fallback = dest_dir / f"{base}_{uuid.uuid4().hex[:4]}{ext}"
+    shutil.copy2(str(src_path), str(fallback))
+    return fallback
+
+
+def _import_daw_project_from_dir(source_dir: Path, rpp_file: Path | None, project_title: str) -> dict:
+    import time
+
+    title = (project_title or (rpp_file.stem if rpp_file else source_dir.name) or "Projeto DAW").strip()[:120]
+    base_folder = sanitize_filename(title, max_length=70)
+    folder_name = base_folder
+    dest_dir = STEMS_DIR / folder_name
+    if dest_dir.exists():
+        folder_name = f"{base_folder}__{uuid.uuid4().hex[:4]}"
+        dest_dir = STEMS_DIR / folder_name
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    stems: list[dict] = []
+    daw_tracks: list[dict] = []
+    markers: list[dict] = []
+    master_vol = 1.0
+    bpm = 120.0
+    is_rpp = rpp_file is not None and rpp_file.is_file()
+
+    try:
+        if is_rpp and rpp_file is not None:
+            parsed = _parse_reaper_rpp(rpp_file.read_text(encoding="utf-8", errors="replace"), rpp_file.parent)
+            bpm = float(parsed.get("bpm") or 120.0)
+            master_vol = float(parsed.get("master") or 1.0)
+            markers = parsed.get("markers") or []
+            for idx, tr in enumerate(parsed.get("tracks") or [], start=1):
+                label = str(tr.get("label") or f"Track {idx}").strip()[:80]
+                key_slug = _storage_safe_slug(label, 24) or f"track_{idx}"
+                tr_key = f"{key_slug}_{idx}" if any(s["key"] == key_slug for s in stems) else key_slug
+                src_p = tr.get("source_file")
+                if isinstance(src_p, Path) and src_p.is_file():
+                    out_p = _prepare_track_audio_file(src_p, dest_dir, label)
+                    stems.append({
+                        "key": tr_key,
+                        "label": label,
+                        "filename": out_p.name,
+                        "size_bytes": out_p.stat().st_size,
+                        "empty": False,
+                    })
+                    daw_tracks.append({
+                        "key": tr_key,
+                        "label": label,
+                        "filename": out_p.name,
+                        "volume": float(tr.get("volume", 0.5)),
+                        "pan": float(tr.get("pan", 0.0)),
+                        "muted": bool(tr.get("muted", False)),
+                        "solo": bool(tr.get("solo", False)),
+                        "eq": [0, 0, 0],
+                        "empty": False,
+                    })
+                else:
+                    stems.append({
+                        "key": tr_key,
+                        "label": label,
+                        "filename": "",
+                        "size_bytes": 0,
+                        "empty": True,
+                    })
+                    daw_tracks.append({
+                        "key": tr_key,
+                        "label": label,
+                        "filename": "",
+                        "volume": float(tr.get("volume", 0.5)),
+                        "pan": float(tr.get("pan", 0.0)),
+                        "muted": bool(tr.get("muted", False)),
+                        "solo": bool(tr.get("solo", False)),
+                        "eq": [0, 0, 0],
+                        "empty": True,
+                    })
+        else:
+            search_dirs = [source_dir]
+            audio_sub = source_dir / "Audio"
+            if audio_sub.is_dir():
+                search_dirs.append(audio_sub)
+            found_files: list[Path] = []
+            seen_names: set[Path] = set()
+            for d in search_dirs:
+                for p in sorted(d.iterdir()):
+                    if p.is_file() and p.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS and p.resolve() not in seen_names:
+                        seen_names.add(p.resolve())
+                        found_files.append(p)
+            for idx, src_p in enumerate(found_files, start=1):
+                label = src_p.stem[:80]
+                key_slug = _storage_safe_slug(label, 24) or f"track_{idx}"
+                tr_key = f"{key_slug}_{idx}" if any(s["key"] == key_slug for s in stems) else key_slug
+                out_p = _prepare_track_audio_file(src_p, dest_dir, label)
+                stems.append({
+                    "key": tr_key,
+                    "label": label,
+                    "filename": out_p.name,
+                    "size_bytes": out_p.stat().st_size,
+                    "empty": False,
+                })
+                daw_tracks.append({
+                    "key": tr_key,
+                    "label": label,
+                    "filename": out_p.name,
+                    "volume": 0.5,
+                    "pan": 0.0,
+                    "muted": False,
+                    "solo": False,
+                    "eq": [0, 0, 0],
+                    "empty": False,
+                })
+
+        if not stems:
+            shutil.rmtree(dest_dir, ignore_errors=True)
+            raise HTTPException(
+                status_code=400,
+                detail="Nenhuma track ou arquivo de áudio encontrado no projeto selecionado.",
+            )
+
+        if bpm and 20.0 <= bpm <= 320.0:
+            (dest_dir / ".bpm.json").write_text(json.dumps({"bpm": round(bpm, 2)}, indent=2), encoding="utf-8")
+
+        daw_state = {
+            "master": master_vol,
+            "speed": 1.0,
+            "pitch": 0,
+            "eq_enabled": True,
+            "eq_gains": [0, 0, 0, 0, 0],
+            "loopA": None,
+            "loopB": None,
+            "key_info": None,
+            "markers": markers,
+            "tracks": daw_tracks,
+        }
+        has_wav = any(s["filename"].lower().endswith(".wav") for s in stems if s["filename"])
+        meta = {
+            "folder": folder_name,
+            "full_path": str(dest_dir.resolve()),
+            "source_name": title,
+            "mode": "daw_project",
+            "mode_label": "Projeto REAPER (.RPP)" if is_rpp else "Projeto DAW",
+            "format": "wav" if has_wav else "mp3",
+            "created_at": time.time(),
+            "stems": stems,
+            "markers": markers,
+            "daw_state": daw_state,
+        }
+        (dest_dir / "daw_state.json").write_text(json.dumps(daw_state, ensure_ascii=False, indent=2), encoding="utf-8")
+        (dest_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        _invalidate_library_cache()
+        return {"ok": True, "stems": meta}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        shutil.rmtree(dest_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao importar projeto DAW: {exc}") from exc
+
+
+def _extract_zip_safely(zip_path: Path, dest_dir: Path) -> None:
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            if member.is_dir():
+                continue
+            rel = member.filename.replace("\\", "/").lstrip("/")
+            parts = Path(rel).parts
+            if not parts or ".." in parts or ":" in parts[0]:
+                continue
+            target = (dest_dir / Path(*parts)).resolve()
+            if not target.is_relative_to(dest_resolved):
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(member) as src_f, target.open("wb") as dst_f:
+                shutil.copyfileobj(src_f, dst_f)
+
+
+def _find_first_rpp(root_dir: Path) -> Path | None:
+    for p in sorted(root_dir.rglob("*.rpp")):
+        if len(p.relative_to(root_dir).parts) <= 3:
+            return p
+    return None
+
+
+@app.post("/api/daw/import-local")
+def api_daw_import_local() -> dict:
+    """Open a native Windows file picker to import a .RPP project or .ZIP DAW package."""
+    ps_script = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+        "$d.Title = 'Abrir projeto do REAPER (.RPP) ou pacote ZIP no Musique'; "
+        "$d.Filter = 'Projetos REAPER e ZIP (*.rpp;*.zip)|*.rpp;*.zip|Projeto REAPER (*.rpp)|*.rpp|Pacote ZIP (*.zip)|*.zip'; "
+        "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        chosen_raw = (proc.stdout or "").strip()
+        if not chosen_raw:
+            return {"cancelled": True}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Não foi possível abrir o seletor de arquivos: {exc}") from exc
+
+    chosen = Path(chosen_raw)
+    if not chosen.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo selecionado não encontrado.")
+
+    ext = chosen.suffix.lower()
+    if ext == ".rpp":
+        return _import_daw_project_from_dir(chosen.parent, chosen, chosen.stem)
+    if ext == ".zip":
+        tmp_dir = TEMP_DIR / f"dawimp_{uuid.uuid4().hex[:8]}"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            _extract_zip_safely(chosen, tmp_dir)
+            rpp = _find_first_rpp(tmp_dir)
+            return _import_daw_project_from_dir(rpp.parent if rpp else tmp_dir, rpp, rpp.stem if rpp else chosen.stem)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+    raise HTTPException(status_code=400, detail="Selecione um arquivo .rpp ou .zip.")
+
+
+@app.post("/api/daw/import-upload")
+async def api_daw_import_upload(
+    files: list[UploadFile] = File(...),
+    title: str = Form(""),
+) -> dict:
+    if not files:
+        raise HTTPException(status_code=400, detail="Nenhum arquivo enviado.")
+    tmp_dir = TEMP_DIR / f"dawup_{uuid.uuid4().hex[:8]}"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        saved_paths: list[Path] = []
+        for uf in files:
+            safe_name = Path(uf.filename or "arquivo").name
+            if not safe_name or safe_name.startswith(".."):
+                continue
+            dst = tmp_dir / safe_name
+            data = await uf.read()
+            dst.write_bytes(data)
+            saved_paths.append(dst)
+
+        if len(saved_paths) == 1 and saved_paths[0].suffix.lower() == ".zip":
+            ext_dir = tmp_dir / "extracted"
+            ext_dir.mkdir(parents=True, exist_ok=True)
+            _extract_zip_safely(saved_paths[0], ext_dir)
+            rpp = _find_first_rpp(ext_dir)
+            proj_title = title.strip() or (rpp.stem if rpp else saved_paths[0].stem)
+            return _import_daw_project_from_dir(rpp.parent if rpp else ext_dir, rpp, proj_title)
+
+        rpp = _find_first_rpp(tmp_dir)
+        proj_title = title.strip() or (rpp.stem if rpp else (saved_paths[0].stem if saved_paths else "Projeto DAW"))
+        return _import_daw_project_from_dir(tmp_dir, rpp, proj_title)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _read_stem_meta_or_404(folder_path: Path) -> dict:
+    meta_path = folder_path / "meta.json"
+    if not meta_path.is_file():
+        raise HTTPException(status_code=404, detail="meta.json da sessão não encontrado.")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            raise ValueError("Formato inválido")
+        return meta
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao ler sessão: {exc}") from exc
+
+
+def _write_stem_meta_and_state(folder_path: Path, meta: dict) -> None:
+    meta["folder"] = folder_path.name
+    meta["full_path"] = str(folder_path.resolve())
+    if isinstance(meta.get("daw_state"), dict):
+        (folder_path / "daw_state.json").write_text(
+            json.dumps(meta["daw_state"], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    (folder_path / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    _invalidate_library_cache()
+
+
+@app.post("/api/daw/state")
+def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta da sessão não encontrada.")
+
+    meta = _read_stem_meta_or_404(folder_path)
+    daw_state = dict(payload.daw_state or {})
+    if payload.markers is not None:
+        sanitized_mk = _sanitize_markers(payload.markers)
+        meta["markers"] = sanitized_mk
+        daw_state["markers"] = sanitized_mk
+    elif "markers" in daw_state:
+        sanitized_mk = _sanitize_markers(daw_state.get("markers"))
+        meta["markers"] = sanitized_mk
+        daw_state["markers"] = sanitized_mk
+
+    if payload.stems is not None:
+        cleaned_stems: list[dict] = []
+        for s in payload.stems:
+            if not isinstance(s, dict):
+                continue
+            fn = str(s.get("filename") or "").strip()
+            is_empty = bool(s.get("empty")) or not fn
+            key = str(s.get("key") or f"tr_{uuid.uuid4().hex[:6]}").strip()
+            label = str(s.get("label") or key.capitalize()).strip()[:80]
+            if is_empty:
+                cleaned_stems.append({"key": key, "label": label, "filename": "", "size_bytes": 0, "empty": True})
+            else:
+                sf = safe_resolve(folder_path, fn)
+                if sf.is_file():
+                    cleaned_stems.append({
+                        "key": key,
+                        "label": label,
+                        "filename": sf.name,
+                        "size_bytes": sf.stat().st_size,
+                        "empty": False,
+                    })
+        meta["stems"] = cleaned_stems
+
+    meta["daw_state"] = daw_state
+    _write_stem_meta_and_state(folder_path, meta)
+    return {"ok": True, "stems": meta}
+
+
+@app.post("/api/daw/track/add-empty")
+def api_daw_add_empty_track(payload: DawAddEmptyTrackRequest) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta da sessão não encontrada.")
+
+    meta = _read_stem_meta_or_404(folder_path)
+    label = (payload.label or "Nova Track").strip()[:80] or "Nova Track"
+    new_key = f"empty_{uuid.uuid4().hex[:6]}"
+    new_stem = {"key": new_key, "label": label, "filename": "", "size_bytes": 0, "empty": True}
+
+    stems = list(meta.get("stems") or [])
+    stems.append(new_stem)
+    meta["stems"] = stems
+
+    daw_state = dict(meta.get("daw_state") or {})
+    ds_tracks = list(daw_state.get("tracks") or [])
+    ds_tracks.append({
+        "key": new_key,
+        "label": label,
+        "filename": "",
+        "volume": 0.5,
+        "pan": 0.0,
+        "muted": False,
+        "solo": False,
+        "eq": [0, 0, 0],
+        "empty": True,
+    })
+    daw_state["tracks"] = ds_tracks
+    meta["daw_state"] = daw_state
+    _write_stem_meta_and_state(folder_path, meta)
+    return {"ok": True, "track": new_stem, "stems": meta}
+
+
+@app.post("/api/daw/track/delete")
+def api_daw_delete_track(payload: DawTrackDeleteRequest) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta da sessão não encontrada.")
+
+    meta = _read_stem_meta_or_404(folder_path)
+    target_key = str(payload.key or "").strip()
+    target_fn = str(payload.filename or "").strip()
+    removed_files: set[str] = set()
+    kept_stems: list[dict] = []
+    removed_any = False
+
+    for s in (meta.get("stems") or []):
+        if not isinstance(s, dict):
+            continue
+        sk = str(s.get("key") or "")
+        sf = str(s.get("filename") or "")
+        match = (target_key and sk == target_key) or (target_fn and sf == target_fn and not target_key)
+        if match and not removed_any:
+            removed_any = True
+            if sf:
+                removed_files.add(sf)
+            continue
+        kept_stems.append(s)
+
+    if not removed_any:
+        raise HTTPException(status_code=404, detail="Track não encontrada na sessão.")
+
+    meta["stems"] = kept_stems
+    if isinstance(meta.get("daw_state"), dict):
+        ds = dict(meta["daw_state"])
+        ds_tracks = []
+        removed_ds = False
+        for t in (ds.get("tracks") or []):
+            if not isinstance(t, dict):
+                continue
+            tk = str(t.get("key") or "")
+            tf = str(t.get("filename") or "")
+            if not removed_ds and ((target_key and tk == target_key) or (target_fn and tf == target_fn and not target_key)):
+                removed_ds = True
+                continue
+            ds_tracks.append(t)
+        ds["tracks"] = ds_tracks
+        meta["daw_state"] = ds
+
+    still_used = {str(s.get("filename") or "") for s in kept_stems if s.get("filename")}
+    for fn in removed_files:
+        if fn and fn not in still_used:
+            try:
+                p = safe_resolve(folder_path, fn)
+                _remove_file_quiet(p)
+                _remove_file_quiet(folder_path / f".peaks_{fn}.json")
+            except Exception:
+                pass
+
+    _write_stem_meta_and_state(folder_path, meta)
+    return {"ok": True, "stems": meta}
+
+
+@app.post("/api/daw/track/upload")
+async def api_daw_upload_track(
+    folder: str = Form(...),
+    file: UploadFile = File(...),
+    replace_key: str = Form(""),
+    label: str = Form(""),
+) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta da sessão não encontrada.")
+
+    orig_name = Path(file.filename or "track.mp3").name
+    if Path(orig_name).suffix.lower() not in ALLOWED_AUDIO_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Formato de áudio não suportado.")
+
+    meta = _read_stem_meta_or_404(folder_path)
+    tmp_src = TEMP_DIR / f"trup_{uuid.uuid4().hex[:8]}_{sanitize_filename(orig_name, max_length=60)}"
+    try:
+        tmp_src.write_bytes(await file.read())
+        clean_label = (label or Path(orig_name).stem).strip()[:80] or Path(orig_name).stem
+        out_path = _prepare_track_audio_file(tmp_src, folder_path, clean_label)
+    finally:
+        _remove_file_quiet(tmp_src)
+
+    stems = list(meta.get("stems") or [])
+    daw_state = dict(meta.get("daw_state") or {})
+    ds_tracks = list(daw_state.get("tracks") or [])
+    target_stem: dict | None = None
+    old_fn_to_remove = ""
+
+    if replace_key.strip():
+        rk = replace_key.strip()
+        for s in stems:
+            if isinstance(s, dict) and str(s.get("key") or "") == rk:
+                old_fn_to_remove = str(s.get("filename") or "")
+                s["filename"] = out_path.name
+                s["size_bytes"] = out_path.stat().st_size
+                s["empty"] = False
+                if label.strip():
+                    s["label"] = clean_label
+                target_stem = s
+                break
+        for t in ds_tracks:
+            if isinstance(t, dict) and str(t.get("key") or "") == rk:
+                t["filename"] = out_path.name
+                t["empty"] = False
+                if label.strip():
+                    t["label"] = clean_label
+                break
+
+    if target_stem is None:
+        new_key = f"tr_{uuid.uuid4().hex[:6]}"
+        target_stem = {
+            "key": new_key,
+            "label": clean_label,
+            "filename": out_path.name,
+            "size_bytes": out_path.stat().st_size,
+            "empty": False,
+        }
+        stems.append(target_stem)
+        ds_tracks.append({
+            "key": new_key,
+            "label": clean_label,
+            "filename": out_path.name,
+            "volume": 0.5,
+            "pan": 0.0,
+            "muted": False,
+            "solo": False,
+            "eq": [0, 0, 0],
+            "empty": False,
+        })
+
+    if old_fn_to_remove and old_fn_to_remove != out_path.name:
+        still_used = {str(s.get("filename") or "") for s in stems if s.get("filename")}
+        if old_fn_to_remove not in still_used:
+            try:
+                _remove_file_quiet(safe_resolve(folder_path, old_fn_to_remove))
+                _remove_file_quiet(folder_path / f".peaks_{old_fn_to_remove}.json")
+            except Exception:
+                pass
+
+    meta["stems"] = stems
+    daw_state["tracks"] = ds_tracks
+    meta["daw_state"] = daw_state
+    _write_stem_meta_and_state(folder_path, meta)
+    return {"ok": True, "track": target_stem, "stems": meta}
+
+
 def _build_reaper_rpp(
     tracks_info: list[dict],
     bpm: float,
@@ -3335,8 +4082,9 @@ def _build_reaper_rpp(
     pitch_semitones: int,
     master_volume: float,
     baked: bool,
+    markers: list[dict] | None = None,
 ) -> str:
-    """Generate a valid REAPER 7 .RPP project file referencing Audio/<filename> stems."""
+    """Generate a valid REAPER 7 .RPP project file referencing Audio/<filename> stems, markers and empty tracks."""
     # BGR integer palette for visual separation in REAPER
     peakcols = [
         23309026, 20013775, 29795410, 22962815, 28617315, 25008568,
@@ -3359,16 +4107,41 @@ def _build_reaper_rpp(
         f"  MASTER_VOLUME {m_vol:.6f} 0 -1 -1 1",
         "  MASTER_NCH 2 2",
     ]
+    for idx, m in enumerate(_sanitize_markers(markers)):
+        mk_guid = str(uuid.uuid4()).upper()
+        mk_name = _rpp_escape(m["name"])
+        lines.append(f'  MARKER {idx + 1} {m["time"]:.6f} "{mk_name}" 0 0 1 R {{{mk_guid}}} 0')
+
     for idx, tr in enumerate(tracks_info):
         tr_guid = str(uuid.uuid4()).upper()
-        item_guid = str(uuid.uuid4()).upper()
         col = peakcols[idx % len(peakcols)]
         name = _rpp_escape(tr.get("name") or f"Track {idx + 1}")
-        rel_file = _rpp_escape(tr["file"])
+        is_empty = bool(tr.get("empty")) or not str(tr.get("file") or "").strip()
         vol = max(0.0, min(2.0, float(tr.get("volume", 1.0))))
         pan = max(-1.0, min(1.0, float(tr.get("pan", 0.0))))
         muted = 1 if tr.get("muted") else 0
         solo = 1 if tr.get("solo") else 0
+
+        if is_empty:
+            lines.extend(
+                [
+                    f"  <TRACK {{{tr_guid}}}",
+                    f'    NAME "{name}"',
+                    f"    PEAKCOL {col}",
+                    f"    VOLPAN {vol:.6f} {pan:.6f} -1 -1 1",
+                    f"    MUTESOLO {muted} {solo} 0",
+                    "    IPHASE 0",
+                    "    REC 0 0 1 0 0 0 0",
+                    "    NCHAN 2",
+                    "    FX 1",
+                    f"    TRACKID {{{tr_guid}}}",
+                    "  >",
+                ]
+            )
+            continue
+
+        item_guid = str(uuid.uuid4()).upper()
+        rel_file = _rpp_escape(tr["file"])
         raw_dur = max(0.5, float(tr.get("duration", 180.0)))
         length = raw_dur if baked else (raw_dur / item_rate)
         src_type = "MP3" if rel_file.lower().endswith(".mp3") else "WAVE"
@@ -3445,6 +4218,20 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
     tracks_info: list[dict] = []
 
     for tr in payload.tracks:
+        if tr.empty or not str(tr.filename or "").strip():
+            tracks_info.append(
+                {
+                    "name": tr.label or "Track Vazia",
+                    "file": "",
+                    "empty": True,
+                    "volume": tr.volume,
+                    "pan": tr.pan,
+                    "muted": tr.muted,
+                    "solo": tr.solo,
+                    "duration": 0.0,
+                }
+            )
+            continue
         try:
             track_path = safe_resolve(folder_path, tr.filename)
         except ValueError as exc:
@@ -3521,6 +4308,19 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
     safe_name = sanitize_filename(display_name, max_length=72)
     dest_root = get_downloads_dir()
 
+    if payload.markers is not None:
+        sanitized_markers = _sanitize_markers(payload.markers)
+    else:
+        meta_file_mk = folder_path / "meta.json"
+        fallback_mk: list | None = None
+        if meta_file_mk.is_file():
+            try:
+                loaded_m = json.loads(meta_file_mk.read_text(encoding="utf-8"))
+                fallback_mk = loaded_m.get("markers") or (loaded_m.get("daw_state") or {}).get("markers")
+            except Exception:
+                fallback_mk = None
+        sanitized_markers = _sanitize_markers(fallback_mk)
+
     # ----- REAPER (.RPP) -----
     if is_reaper:
         rpp_text = _build_reaper_rpp(
@@ -3530,6 +4330,7 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
             pitch_semitones=pitch,
             master_volume=float(payload.master_volume if payload.master_volume is not None else 1.0),
             baked=do_bake,
+            markers=sanitized_markers,
         )
         if payload.save_to_disk:
             proj_dir = dest_root / f"{safe_name} - REAPER"
@@ -3584,6 +4385,7 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
                 title=display_name,
                 audio_entries=audio_entries,
                 app_version=app.version,
+                markers=sanitized_markers,
             )
         except Exception as exc:
             _cleanup_paths(temp_files)
@@ -3632,6 +4434,8 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
         pitch_semitones=pitch,
         tracks_info=tracks_info,
         baked=do_bake,
+        markers=sanitized_markers,
+        app_version=app.version,
     )
     suffix_label = profile["folder_suffix"]
 
@@ -3982,9 +4786,6 @@ def _build_local_community_index() -> dict:
                 p for p in sorted(folder.iterdir())
                 if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
             ]
-            if not audio_files:
-                continue
-
             meta_file = folder / "meta.json"
             meta: dict = {}
             if meta_file.is_file():
@@ -3995,27 +4796,39 @@ def _build_local_community_index() -> dict:
                 except Exception:
                     meta = {}
 
+            if not audio_files and not (meta.get("stems")):
+                continue
+
             meta["folder"] = folder.name
             meta["full_path"] = str(folder.resolve())
             meta.setdefault("created_at", folder.stat().st_mtime)
-            existing_stems = [
-                s for s in (meta.get("stems") or [])
-                if isinstance(s, dict) and s.get("filename") and (folder / str(s.get("filename"))).is_file()
-            ]
-            if not existing_stems:
+            existing_stems = []
+            total_sz = 0
+            for s in (meta.get("stems") or []):
+                if not isinstance(s, dict):
+                    continue
+                if bool(s.get("empty")) or not str(s.get("filename") or "").strip():
+                    existing_stems.append({**s, "empty": True, "filename": "", "size_bytes": 0})
+                else:
+                    sf = folder / str(s.get("filename"))
+                    if sf.is_file():
+                        sz = sf.stat().st_size
+                        total_sz += sz
+                        existing_stems.append({**s, "empty": False, "size_bytes": sz})
+            if not existing_stems and audio_files:
                 existing_stems = [
                     {
                         "key": p.stem.lower(),
                         "label": p.stem.capitalize(),
                         "filename": p.name,
                         "size_bytes": p.stat().st_size,
+                        "empty": False,
                     }
                     for p in audio_files
                 ]
+                total_sz = sum(p.stat().st_size for p in audio_files)
             meta["stems"] = existing_stems
-            meta["total_size_bytes"] = sum(
-                (folder / s["filename"]).stat().st_size for s in existing_stems
-            )
+            meta["total_size_bytes"] = total_sz
             meta.setdefault("source_name", folder.name.split("__")[0])
 
             track_id = str(meta.get("community_track_id") or "").strip()
@@ -4391,22 +5204,55 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
             packed_list = list(pool.map(_do_one, audio_files))
 
         meta_out = dict(meta)
-        orig_stems_by_fn = {str(s.get("filename") or ""): s for s in (meta.get("stems") or []) if isinstance(s, dict)}
-        new_stems_meta = []
+        orig_stems_by_fn = {str(s.get("filename") or ""): s for s in (meta.get("stems") or []) if isinstance(s, dict) and s.get("filename")}
+        packed_by_orig = {orig_name: packed_path for orig_name, packed_path in packed_list}
         for orig_name, packed_path in packed_list:
             fn_map[orig_name] = packed_path.name
-            prev_s = orig_stems_by_fn.get(orig_name, {})
-            new_stems_meta.append({
-                "key": prev_s.get("key") or packed_path.stem.lower(),
-                "label": prev_s.get("label") or packed_path.stem.capitalize(),
-                "filename": packed_path.name,
-                "size_bytes": packed_path.stat().st_size,
-            })
+        new_stems_meta = []
+        used_orig: set[str] = set()
+        for prev_s in (meta.get("stems") or []):
+            if not isinstance(prev_s, dict):
+                continue
+            orig_fn = str(prev_s.get("filename") or "")
+            if bool(prev_s.get("empty")) or not orig_fn:
+                new_stems_meta.append({
+                    "key": prev_s.get("key") or f"empty_{uuid.uuid4().hex[:6]}",
+                    "label": prev_s.get("label") or "Track Vazia",
+                    "filename": "",
+                    "size_bytes": 0,
+                    "empty": True,
+                })
+            elif orig_fn in packed_by_orig:
+                packed_path = packed_by_orig[orig_fn]
+                used_orig.add(orig_fn)
+                new_stems_meta.append({
+                    "key": prev_s.get("key") or packed_path.stem.lower(),
+                    "label": prev_s.get("label") or packed_path.stem.capitalize(),
+                    "filename": packed_path.name,
+                    "size_bytes": packed_path.stat().st_size,
+                    "empty": False,
+                })
+        for orig_name, packed_path in packed_list:
+            if orig_name not in used_orig:
+                prev_s = orig_stems_by_fn.get(orig_name, {})
+                new_stems_meta.append({
+                    "key": prev_s.get("key") or packed_path.stem.lower(),
+                    "label": prev_s.get("label") or packed_path.stem.capitalize(),
+                    "filename": packed_path.name,
+                    "size_bytes": packed_path.stat().st_size,
+                    "empty": False,
+                })
         meta_out["format"] = "mp3" if all(p.suffix.lower() == ".mp3" for _, p in packed_list) else str(meta.get("format") or "mp3")
         meta_out["stems"] = new_stems_meta
 
         daw_state_norm = _normalize_daw_state_for_pack(payload.daw_state, fn_map)
         if daw_state_norm is not None:
+            if "markers" in daw_state_norm:
+                meta_out["markers"] = _sanitize_markers(daw_state_norm.get("markers"))
+                daw_state_norm["markers"] = meta_out["markers"]
+            elif meta.get("markers"):
+                meta_out["markers"] = _sanitize_markers(meta.get("markers"))
+                daw_state_norm["markers"] = meta_out["markers"]
             meta_out["daw_state"] = daw_state_norm
             (pack_dir / "daw_state.json").write_text(json.dumps(daw_state_norm, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -4592,6 +5438,10 @@ def api_community_import(track_id: str) -> dict:
                     meta["community_track_id"] = resolved_track_id
                 if loaded_daw_state is not None and not meta.get("daw_state"):
                     meta["daw_state"] = loaded_daw_state
+                if not meta.get("markers") and isinstance(meta.get("daw_state"), dict) and meta["daw_state"].get("markers"):
+                    meta["markers"] = _sanitize_markers(meta["daw_state"].get("markers"))
+                elif meta.get("markers"):
+                    meta["markers"] = _sanitize_markers(meta.get("markers"))
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
             else:
                 stems = [

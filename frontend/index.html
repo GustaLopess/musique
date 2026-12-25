@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.6.1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.6.1" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.6.1" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.7.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.7.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.7.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.6.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.7.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -405,6 +405,9 @@
               <h2 class="daw-page-title">Faixas Separadas <span id="stems-count" class="count-pill">0</span></h2>
             </div>
             <div class="daw-picker-controls">
+              <button type="button" id="btn-daw-import-project" class="btn btn-primary btn-sm" title="Abrir projeto do REAPER (.RPP), ZIP ou pasta de áudios na DAW">Importar Projeto</button>
+              <input type="file" id="daw-import-file-input" accept=".rpp,.zip,.mp3,.wav,.m4a,.flac,.ogg,.opus,.aac" multiple hidden />
+              <input type="file" id="daw-track-upload-input" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac" hidden />
               <select id="daw-project-select" class="compact-select daw-select" aria-label="Escolher música separada">
                 <option value="">Selecionar sessão...</option>
               </select>
@@ -497,7 +500,7 @@
               <div class="fx-actions">
                 <button type="button" id="btn-fx-reset" class="btn btn-ghost btn-sm">Resetar</button>
               </div>
-              <span class="shortcut-hint">Espaço • 1–6 (M) • Shift+1–6 (S) • &larr;/&rarr; (&plusmn;5s)</span>
+              <span class="shortcut-hint">Espaço • W (Início) • M (Marcador) • 1–6 (M) • Shift+1–6 (S) • &larr;/&rarr; (&plusmn;5s)</span>
             </div>
 
             <!-- Equalizador Master de 5 Bandas (RECOLHIDO POR PADRÃO) -->
@@ -550,12 +553,25 @@
               </div>
             </div>
 
+            <!-- Barra de Estúdio (Tracks, Marcadores e Salvar Sessão) -->
+            <div class="daw-studio-toolbar">
+              <div class="daw-studio-toolbar-left">
+                <button type="button" id="btn-daw-add-empty" class="btn btn-secondary btn-sm" title="Criar uma track vazia (ex.: Guitarra, Voz) pronta para exportar para outra DAW">+ Track Vazia</button>
+                <button type="button" id="btn-daw-add-audio" class="btn btn-secondary btn-sm" title="Adicionar um arquivo de áudio como nova faixa">+ Faixa de Áudio</button>
+                <button type="button" id="btn-daw-add-marker" class="btn btn-secondary btn-sm" title="Adicionar marcador na posição atual (atalho: M)">+ Marcador (M)</button>
+              </div>
+              <div class="daw-studio-toolbar-right">
+                <button type="button" id="btn-daw-save-state" class="btn btn-ghost btn-sm" title="Salvar ordem das tracks, nomes, volumes, pan, EQ e marcadores">Salvar Sessão</button>
+              </div>
+            </div>
+
             <!-- Área de Arranjo -->
             <div class="daw-arrangement">
               <div class="daw-timeline-head">
                 <div class="daw-track-head-label">FAIXAS / MIX (M • S • E)</div>
                 <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
               </div>
+              <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
               <div class="daw-tracks-wrap">
                 <div id="mixer-tracks" class="mixer-tracks"></div>
                 <div id="daw-global-playhead" class="daw-global-playhead" aria-hidden="true"></div>
@@ -765,7 +781,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.6.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.7.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -813,7 +829,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.6.1</h3>
+                  <h3>Novidades da v4.7.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1048,8 +1064,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.6.1</span>
+            <span class="mode-badge">v4.7.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Importar projetos do REAPER (.RPP) e ZIP na DAW:</strong> abra sessões externas direto dentro do Musique preservando BPM, volume master, pan, mute/solo, tracks vazias e marcadores — ideal para trocar uma guitarra no REAPER e postar de volta na Comunidade.</li>
+            <li><strong>Gestão completa de tracks na DAW:</strong> renomeie com duplo clique, reordene com <code>↑</code>/<code>↓</code>, carregue/troque o áudio de qualquer faixa, adicione novas faixas de áudio e exclua tracks pelo menu de contexto.</li>
+            <li><strong>Track Vazia pronta para exportar:</strong> crie tracks vazias (ex.: Guitarra, Voz Lead) que são exportadas como faixas prontas para gravar no REAPER (<code>.RPP</code>), DAWproject e guia das demais DAWs.</li>
+            <li><strong>Atalho <code>W</code> e Marcadores (<code>M</code>):</strong> aperte <code>W</code> para voltar ao início instantaneamente e <code>M</code> para criar marcadores na timeline (visíveis na régua e exportados junto no projeto e na Comunidade).</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.6.1</span>
           </div>
           <ul>
             <li><strong>Verificação automática na aba Comunidade:</strong> detecta se a sessão DAW ou MP3 já existe na pasta <code>stems/</code> ou na Pasta de Downloads escolhida (incluindo pastas de exportação de DAW) e marca com <code>✓ Já instalado</code> / <code>✓ Na pasta</code>.</li>
@@ -1348,6 +1375,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.6.1"></script>
+  <script src="/static/app.js?v=4.7.0"></script>
 </body>
 </html>

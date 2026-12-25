@@ -1,6 +1,6 @@
 ; Script do Inno Setup 6 para gerar o instalador Musique-Setup.exe
 #define MyAppName "Musique"
-#define MyAppVersion "4.6.1"
+#define MyAppVersion "4.7.0"
 #define MyAppPublisher "Musique"
 #define MyAppLauncher "Musique.exe"
 
@@ -13,8 +13,8 @@ AppPublisher={#MyAppPublisher}
 VersionInfoCompany=Musique
 VersionInfoDescription=Instalador do Musique
 VersionInfoProductName=Musique
-VersionInfoProductVersion=4.6.1.0
-VersionInfoVersion=4.6.1.0
+VersionInfoProductVersion=4.7.0.0
+VersionInfoVersion=4.7.0.0
 DefaultDirName={localappdata}\Musique
 UsePreviousAppDir=no
 DefaultGroupName=Musique

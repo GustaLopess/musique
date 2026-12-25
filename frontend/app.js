@@ -20,6 +20,7 @@ const MODE_SHORT = {
   "4stems_ft": "4 Faixas Pro",
   "4stems_mdx": "4 Faixas MDX",
   "bs_roformer_sw": "BS-RoFormer SW (6 Faixas)",
+  "daw_project": "Projeto DAW",
   "2stems": "2 Faixas (Voz)",
   "2stems_guitar": "2 Faixas (Guitarra/Violão)",
   "2stems_piano": "2 Faixas (Piano)",
@@ -149,12 +150,24 @@ const state = {
     eqNodes: [],
     loopA: null,
     loopB: null,
+    markers: [],
+    currentTime: 0,
     pitchPreviewUrl: null,
     tracks: [],
     rafId: null,
     seeking: false,
   },
 };
+
+function getMasterAudioTrack() {
+  return state.mixer.tracks.find((t) => !t.empty && t.audio) || null;
+}
+
+function getCurrentMixerTime() {
+  const m = getMasterAudioTrack();
+  if (m && Number.isFinite(m.audio.currentTime)) return m.audio.currentTime;
+  return Number(state.mixer.currentTime || 0);
+}
 
 function $(id) {
   return document.getElementById(id);
@@ -1245,11 +1258,13 @@ function switchTab(target) {
   if (currentTab === "daw" && state.mixer.tracks.length) {
     requestAnimationFrame(() => {
       const dur = getMasterDuration();
-      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      const cur = getCurrentMixerTime();
       const ratio = dur > 0 ? cur / dur : 0;
       for (const t of state.mixer.tracks) {
-        syncWaveformCanvasSize(t);
-        drawWaveform(t, ratio, true);
+        if (!t.empty) {
+          syncWaveformCanvasSize(t);
+          drawWaveform(t, ratio, true);
+        }
       }
       drawEqCurve();
       syncAllRangeFills($("mixer-panel") || document);
@@ -2041,13 +2056,14 @@ function drawWaveform(track, progressRatio = 0, force = false) {
 }
 
 async function loadTrackPeaks(folder, track) {
+  if (track.empty || !track.filename) return;
   try {
     const data = await apiJson(`/api/files/stem-peaks/${encodeSegment(folder)}/${encodeSegment(track.filename)}`);
     if (data && Array.isArray(data.peaks) && data.peaks.length) {
       track.peaks = data.peaks;
       syncWaveformCanvasSize(track);
       const dur = getMasterDuration();
-      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      const cur = getCurrentMixerTime();
       drawWaveform(track, dur > 0 ? cur / dur : 0, true);
     }
   } catch {
@@ -2062,7 +2078,7 @@ function stopMixerAudio() {
     state.mixer.rafId = null;
   }
   for (const t of state.mixer.tracks) {
-    t.audio.pause();
+    if (t.audio) t.audio.pause();
   }
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PLAY;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.add("hidden");
@@ -2992,9 +3008,12 @@ function collectCurrentDawState() {
     loopA: state.mixer.loopA,
     loopB: state.mixer.loopB,
     key_info: state.mixer.keyInfo || null,
+    markers: [...(state.mixer.markers || [])],
     tracks: state.mixer.tracks.map((t) => ({
       key: t.key,
-      filename: t.filename,
+      label: t.label || t.key,
+      filename: t.empty ? "" : (t.filename || ""),
+      empty: Boolean(t.empty),
       volume: t.volume,
       pan: t.pan || 0,
       muted: Boolean(t.muted),
@@ -3002,6 +3021,338 @@ function collectCurrentDawState() {
       eq: [...(t.eqGains || [0, 0, 0])],
     })),
   };
+}
+
+let pendingTrackUploadReplaceKey = "";
+
+async function saveDawStateToServer(silent = false) {
+  if (!state.mixer.folder) return false;
+  const stemsPayload = state.mixer.tracks.map((t) => ({
+    key: t.key,
+    label: t.label || t.key,
+    filename: t.empty ? "" : (t.filename || ""),
+    empty: Boolean(t.empty),
+  }));
+  try {
+    const res = await apiJson("/api/daw/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        daw_state: collectCurrentDawState(),
+        stems: stemsPayload,
+        markers: state.mixer.markers || [],
+      }),
+    });
+    if (res && res.stems && Array.isArray(state.library.stems)) {
+      const idx = state.library.stems.findIndex((s) => s.folder === res.stems.folder);
+      if (idx >= 0) state.library.stems[idx] = res.stems;
+    }
+    if (!silent) showToast("Sessão salva!");
+    return true;
+  } catch (err) {
+    if (!silent) showToast(err.message || "Erro ao salvar sessão.", "error");
+    return false;
+  }
+}
+
+function renderDawMarkers() {
+  const bar = $("daw-markers-bar");
+  const ruler = $("daw-ruler");
+  const markers = [...(state.mixer.markers || [])].sort((a, b) => Number(a.time || 0) - Number(b.time || 0));
+  state.mixer.markers = markers;
+
+  if (bar) {
+    bar.innerHTML = "";
+    if (!markers.length) {
+      bar.classList.add("hidden");
+    } else {
+      bar.classList.remove("hidden");
+      for (const mk of markers) {
+        const chip = document.createElement("div");
+        chip.className = "daw-marker-chip";
+        chip.title = `Ir para ${formatTimeDaw(mk.time)} (duplo clique para renomear)`;
+        const timeSpan = document.createElement("span");
+        timeSpan.className = "daw-marker-chip-time";
+        timeSpan.textContent = formatTime(mk.time);
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = mk.name || "Marcador";
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "daw-marker-chip-del";
+        delBtn.textContent = "×";
+        delBtn.title = "Remover marcador";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteDawMarker(mk.id);
+        });
+        chip.addEventListener("click", () => seekMixerTo(Number(mk.time || 0)));
+        chip.addEventListener("dblclick", (e) => {
+          e.stopPropagation();
+          editDawMarker(mk.id);
+        });
+        chip.append(timeSpan, nameSpan, delBtn);
+        bar.appendChild(chip);
+      }
+    }
+  }
+
+  if (ruler) {
+    ruler.querySelectorAll(".daw-ruler-marker").forEach((el) => el.remove());
+    const dur = getMasterDuration();
+    if (dur > 0) {
+      for (const mk of markers) {
+        const pct = Math.max(0, Math.min(100, (Number(mk.time || 0) / dur) * 100));
+        const pin = document.createElement("div");
+        pin.className = "daw-ruler-marker";
+        pin.style.left = `${pct.toFixed(2)}%`;
+        pin.dataset.label = mk.name || "Marcador";
+        pin.title = `${formatTimeDaw(mk.time)} — ${mk.name}`;
+        pin.addEventListener("click", (e) => {
+          e.stopPropagation();
+          seekMixerTo(Number(mk.time || 0));
+        });
+        ruler.appendChild(pin);
+      }
+    }
+  }
+}
+
+async function addDawMarkerAtPlayhead() {
+  if (!state.mixer.folder) return;
+  const cur = Math.max(0, Math.round(getCurrentMixerTime() * 1000) / 1000);
+  const nextNum = (state.mixer.markers || []).length + 1;
+  const name = await appPrompt(
+    `Nome do marcador em ${formatTimeDaw(cur)}:`,
+    `Marcador ${nextNum}`,
+    { title: "Novo Marcador", placeholder: "Ex.: Intro, Refrão, Solo...", okText: "Adicionar" }
+  );
+  if (name === null) return;
+  const cleanName = (name.trim() || `Marcador ${nextNum}`).slice(0, 60);
+  state.mixer.markers = state.mixer.markers || [];
+  state.mixer.markers.push({
+    id: `mk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    time: cur,
+    name: cleanName,
+    color: "",
+  });
+  renderDawMarkers();
+  await saveDawStateToServer(true);
+  showToast(`Marcador "${cleanName}" adicionado em ${formatTime(cur)}.`, "success");
+}
+
+async function editDawMarker(id) {
+  const mk = (state.mixer.markers || []).find((m) => m.id === id);
+  if (!mk) return;
+  const name = await appPrompt("Novo nome do marcador:", mk.name || "Marcador", { title: "Renomear Marcador", okText: "Salvar" });
+  if (name === null || !name.trim()) return;
+  mk.name = name.trim().slice(0, 60);
+  renderDawMarkers();
+  await saveDawStateToServer(true);
+}
+
+async function deleteDawMarker(id) {
+  state.mixer.markers = (state.mixer.markers || []).filter((m) => m.id !== id);
+  renderDawMarkers();
+  await saveDawStateToServer(true);
+}
+
+function updateTrackNumbersUI() {
+  const container = $("mixer-tracks");
+  if (!container) return;
+  state.mixer.tracks.forEach((t, idx) => {
+    const numEl = t.stripEl?.querySelector(".track-num");
+    if (numEl) numEl.textContent = String(idx + 1).padStart(2, "0");
+    if (t.stripEl) container.appendChild(t.stripEl);
+  });
+}
+
+async function moveDawTrack(track, delta) {
+  const idx = state.mixer.tracks.indexOf(track);
+  const nextIdx = idx + delta;
+  if (idx < 0 || nextIdx < 0 || nextIdx >= state.mixer.tracks.length) return;
+  const [moved] = state.mixer.tracks.splice(idx, 1);
+  state.mixer.tracks.splice(nextIdx, 0, moved);
+  updateTrackNumbersUI();
+  bindMasterEndedListener();
+  await saveDawStateToServer(true);
+}
+
+async function renameDawTrack(track) {
+  const nextName = await appPrompt("Novo nome da faixa:", track.label || track.key, { title: "Renomear Faixa", okText: "Salvar" });
+  if (nextName === null || !nextName.trim()) return;
+  track.label = nextName.trim().slice(0, 80);
+  const nmEl = track.stripEl?.querySelector(".stem-name");
+  if (nmEl) nmEl.textContent = track.label;
+  await saveDawStateToServer(true);
+}
+
+async function addEmptyDawTrack() {
+  if (!state.mixer.folder) return;
+  const nextNum = state.mixer.tracks.length + 1;
+  const name = await appPrompt(
+    "Nome da nova track vazia (ex.: Guitarra Base, Voz Lead, Baixo):",
+    `Track ${nextNum}`,
+    { title: "Nova Track Vazia", placeholder: "Ex.: Guitarra Solo", okText: "Criar" }
+  );
+  if (name === null) return;
+  const label = (name.trim() || `Track ${nextNum}`).slice(0, 80);
+  try {
+    await saveDawStateToServer(true);
+    const res = await apiJson("/api/daw/track/add-empty", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder: state.mixer.folder, label }),
+    });
+    await loadLibrary();
+    if (res && res.stems) {
+      openMixer(res.stems);
+      showToast(`Track vazia "${label}" criada!`, "success");
+    }
+  } catch (err) {
+    showToast(err.message || "Erro ao criar track vazia.", "error");
+  }
+}
+
+async function deleteDawTrack(track) {
+  if (!state.mixer.folder) return;
+  const confirmed = await appConfirm(
+    `Excluir a faixa "${track.label || track.key}"${track.empty ? "" : " e o arquivo de áudio dela"} desta sessão?`,
+    { title: "Excluir Faixa", okText: "Excluir" }
+  );
+  if (!confirmed) return;
+  try {
+    await saveDawStateToServer(true);
+    const res = await apiJson("/api/daw/track/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        key: track.key || "",
+        filename: track.empty ? "" : (track.filename || ""),
+      }),
+    });
+    await loadLibrary();
+    if (res && res.stems && (res.stems.stems || []).length) {
+      openMixer(res.stems);
+    } else {
+      closeMixer();
+    }
+    showToast(`Faixa "${track.label || track.key}" excluída.`, "info");
+  } catch (err) {
+    showToast(err.message || "Erro ao excluir faixa.", "error");
+  }
+}
+
+async function uploadDawTrackFile(file, replaceKey = "") {
+  if (!state.mixer.folder || !file) return;
+  try {
+    await saveDawStateToServer(true);
+    const fd = new FormData();
+    fd.append("folder", state.mixer.folder);
+    fd.append("file", file);
+    if (replaceKey) fd.append("replace_key", replaceKey);
+    const res = await fetch("/api/daw/track/upload", { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Erro HTTP ${res.status}`);
+    await loadLibrary();
+    if (data && data.stems) {
+      openMixer(data.stems);
+      showToast(replaceKey ? "Áudio da faixa atualizado!" : "Nova faixa de áudio adicionada!", "success");
+    }
+  } catch (err) {
+    showToast(err.message || "Erro ao enviar áudio.", "error");
+  }
+}
+
+async function importExternalDawProject() {
+  if (isLocalDesktopClient()) {
+    const btn = $("btn-daw-import-project");
+    const old = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Abrindo...";
+    }
+    try {
+      const res = await apiJson("/api/daw/import-local", { method: "POST" });
+      if (res && res.cancelled) return;
+      await loadLibrary();
+      if (res && res.stems) {
+        openMixer(res.stems);
+        showToastCard({
+          title: "Projeto importado!",
+          message: `"${res.stems.source_name || res.stems.folder}" pronto na DAW.`,
+          type: "success",
+          duration: 5000,
+        });
+      }
+    } catch (err) {
+      showToast(err.message || "Erro ao importar projeto.", "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = old || "Importar Projeto";
+      }
+    }
+  } else {
+    const inp = $("daw-import-file-input");
+    if (inp) {
+      inp.value = "";
+      inp.click();
+    }
+  }
+}
+
+async function uploadExternalDawProjectFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  const btn = $("btn-daw-import-project");
+  const old = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Importando...";
+  }
+  try {
+    const fd = new FormData();
+    for (const f of files) fd.append("files", f);
+    const res = await fetch("/api/daw/import-upload", { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Erro HTTP ${res.status}`);
+    await loadLibrary();
+    if (data && data.stems) {
+      openMixer(data.stems);
+      showToastCard({
+        title: "Projeto importado!",
+        message: `"${data.stems.source_name || data.stems.folder}" pronto na DAW.`,
+        type: "success",
+        duration: 5000,
+      });
+    }
+  } catch (err) {
+    showToast(err.message || "Erro ao enviar projeto.", "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = old || "Importar Projeto";
+    }
+  }
+}
+
+function bindMasterEndedListener() {
+  for (const t of state.mixer.tracks) {
+    if (t._endedHandler && t.audio) {
+      t.audio.removeEventListener("ended", t._endedHandler);
+      t._endedHandler = null;
+    }
+  }
+  const master = getMasterAudioTrack();
+  if (master && master.audio) {
+    master._endedHandler = () => {
+      stopMixerAudio();
+      seekMixerTo(0);
+    };
+    master.audio.addEventListener("ended", master._endedHandler);
+  }
 }
 
 let commUploadKind = "stems";
@@ -3239,7 +3590,7 @@ async function previewPitchInApp() {
   stopMixerAudio();
 
   const anySolo = state.mixer.tracks.some((t) => t.solo);
-  const tracks = state.mixer.tracks.map((t) => ({
+  const tracks = state.mixer.tracks.filter((t) => !t.empty && t.filename).map((t) => ({
     filename: t.filename,
     volume: t.volume,
     muted: anySolo ? !(t.solo && !t.muted) : t.muted,
@@ -3385,6 +3736,7 @@ function buildDawRuler(duration) {
   playhead.id = "daw-playhead";
   playhead.className = "daw-playhead";
   ruler.appendChild(playhead);
+  renderDawMarkers();
 }
 
 function ensureAudioContext() {
@@ -3436,11 +3788,13 @@ function closeMixer() {
   closePitchPreview();
   clearLoop();
   for (const t of state.mixer.tracks) {
-    try {
-      t.audio.pause();
-      t.audio.removeAttribute("src");
-      t.audio.load();
-    } catch {}
+    if (t.audio) {
+      try {
+        t.audio.pause();
+        t.audio.removeAttribute("src");
+        t.audio.load();
+      } catch {}
+    }
     for (const node of [t.gainNode, t.panNode, t.analyser, ...(t.eqNodes || [])]) {
       if (node && typeof node.disconnect === "function") {
         try { node.disconnect(); } catch {}
@@ -3450,6 +3804,9 @@ function closeMixer() {
   }
   state.mixer.tracks = [];
   state.mixer.folder = null;
+  state.mixer.markers = [];
+  state.mixer.currentTime = 0;
+  renderDawMarkers();
   $("mixer-tracks").innerHTML = "";
   if ($("mixer-bpm")) $("mixer-bpm").classList.add("hidden");
   if ($("mixer-key")) $("mixer-key").classList.add("hidden");
@@ -3477,9 +3834,11 @@ function applyMixerVolumes() {
       t.panNode.pan.value = Math.max(-1, Math.min(1, t.pan || 0));
     }
     if (t.dbEl) {
-      t.dbEl.textContent = audible ? volumeToDb(effectiveVol) : "-∞ dB";
+      t.dbEl.textContent = t.empty ? "Vazia" : (audible ? volumeToDb(effectiveVol) : "-∞ dB");
     }
-    t.audio.playbackRate = state.mixer.speed;
+    if (t.audio) {
+      t.audio.playbackRate = state.mixer.speed;
+    }
     t.stripEl.classList.toggle("muted-strip", !audible);
     t.muteBtn.classList.toggle("active-mute", t.muted);
     t.soloBtn.classList.toggle("active-solo", t.solo);
@@ -3489,7 +3848,7 @@ function applyMixerVolumes() {
 function getMasterDuration() {
   let maxDur = 0;
   for (const t of state.mixer.tracks) {
-    if (Number.isFinite(t.audio.duration) && t.audio.duration > maxDur) {
+    if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > maxDur) {
       maxDur = t.audio.duration;
     }
   }
@@ -3499,7 +3858,9 @@ function getMasterDuration() {
 function seekMixerTo(seconds) {
   const dur = getMasterDuration();
   const target = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
+  state.mixer.currentTime = target;
   for (const track of state.mixer.tracks) {
+    if (!track.audio) continue;
     try {
       track.audio.currentTime = target;
     } catch {
@@ -3508,22 +3869,24 @@ function seekMixerTo(seconds) {
   }
   $("seek-bar").value = String(target);
   syncRangeFill($("seek-bar"));
-  $("time-current").textContent = formatTime(target);
+  $("time-current").textContent = formatTimeDaw(target);
   const ratio = dur > 0 ? target / dur : 0;
   for (const t of state.mixer.tracks) {
-    drawWaveform(t, ratio);
+    if (!t.empty) drawWaveform(t, ratio);
   }
 }
 
 function updateMixerTimeline() {
   if (!state.mixer.tracks.length) return;
-  const master = state.mixer.tracks[0].audio;
+  const masterTrack = getMasterAudioTrack();
+  const master = masterTrack ? masterTrack.audio : null;
   const duration = getMasterDuration();
   if (duration > 0) {
     $("seek-bar").max = String(duration);
     $("time-total").textContent = formatTimeDaw(duration);
   }
-  const cur = master.currentTime || 0;
+  const cur = master ? (master.currentTime || 0) : Number(state.mixer.currentTime || 0);
+  state.mixer.currentTime = cur;
   if (
     state.mixer.playing &&
     state.mixer.loopA !== null &&
@@ -3585,8 +3948,9 @@ function updateMixerTimeline() {
   }
 
   if (state.mixer.playing) {
-    for (let i = 1; i < state.mixer.tracks.length; i++) {
-      const a = state.mixer.tracks[i].audio;
+    for (const t of state.mixer.tracks) {
+      if (t === masterTrack || !t.audio) continue;
+      const a = t.audio;
       if (Math.abs(a.currentTime - cur) > 0.12 && !a.seeking) {
         try {
           a.currentTime = cur;
@@ -3610,7 +3974,7 @@ async function exportMixerMix(format = "mp3", triggerBtn = null) {
   }
 
   const anySolo = state.mixer.tracks.some((t) => t.solo);
-  const tracks = state.mixer.tracks.map((t) => ({
+  const tracks = state.mixer.tracks.filter((t) => !t.empty && t.filename).map((t) => ({
     filename: t.filename,
     volume: t.volume,
     pan: t.pan ?? 0,
@@ -3747,8 +4111,9 @@ async function exportDawProject(dawTarget = null, itemOverride = null) {
         eq: [0, 0, 0],
       }))
     : state.mixer.tracks.map((t) => ({
-        filename: t.filename,
-        label: t.label || t.filename.replace(/\.[^.]+$/, ""),
+        filename: t.empty ? "" : (t.filename || ""),
+        label: t.label || (t.filename ? t.filename.replace(/\.[^.]+$/, "") : "Track Vazia"),
+        empty: Boolean(t.empty),
         volume: t.volume,
         pan: t.pan ?? 0,
         muted: Boolean(t.muted),
@@ -3778,6 +4143,7 @@ async function exportDawProject(dawTarget = null, itemOverride = null) {
         eq_enabled: itemOverride ? false : state.mixer.eqEnabled,
         bake_fx: bakeFx,
         save_to_disk: saveLocal,
+        markers: itemOverride ? (itemOverride.markers || null) : [...(state.mixer.markers || [])],
       }),
     });
     if (!res.ok) {
@@ -3838,9 +4204,9 @@ function setPitchStatus(text, mode = "") {
 }
 
 async function swapMixerTrackSources(urlBuilder) {
-  const tracks = state.mixer.tracks;
+  const tracks = state.mixer.tracks.filter((t) => !t.empty && t.audio);
   if (!tracks.length) return;
-  const curTime = tracks[0].audio.currentTime || 0;
+  const curTime = getCurrentMixerTime();
   const wasPlaying = state.mixer.playing;
   const speed = state.mixer.speed || 1.0;
 
@@ -3958,7 +4324,7 @@ function openMixer(stemMeta) {
   $("time-total").textContent = "0:00";
   $("seek-bar").value = "0";
 
-  // Reset or restore global DAW state (master, speed, pitch, EQ, loop)
+  // Reset or restore global DAW state (master, speed, pitch, EQ, loop, markers)
   if (savedState) {
     state.mixer.master = Math.max(0, Math.min(1, Number(savedState.master ?? 1.0)));
     state.mixer.speed = Math.max(0.5, Math.min(2.0, Number(savedState.speed ?? 1.0)));
@@ -3969,10 +4335,14 @@ function openMixer(stemMeta) {
       : [0, 0, 0, 0, 0];
     state.mixer.loopA = typeof savedState.loopA === "number" ? savedState.loopA : null;
     state.mixer.loopB = typeof savedState.loopB === "number" ? savedState.loopB : null;
+    state.mixer.markers = Array.isArray(savedState.markers)
+      ? [...savedState.markers]
+      : (Array.isArray(stemMeta.markers) ? [...stemMeta.markers] : []);
   } else {
     state.mixer.master = 1.0;
     state.mixer.speed = 1.0;
     state.mixer.pitch = 0;
+    state.mixer.markers = Array.isArray(stemMeta.markers) ? [...stemMeta.markers] : [];
   }
   if ($("mixer-master")) { $("mixer-master").value = String(state.mixer.master); }
   if ($("mixer-master-val")) $("mixer-master-val").textContent = `${Math.round(state.mixer.master * 100)}%`;
@@ -3992,21 +4362,26 @@ function openMixer(stemMeta) {
 
   for (let stemIdx = 0; stemIdx < stemMeta.stems.length; stemIdx++) {
     const stem = stemMeta.stems[stemIdx];
-    const color = STEM_COLORS[stem.key] || "#a5b4fc";
-    const audio = new Audio(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`);
-    audio.preload = "metadata";
-    audio.preservesPitch = true;
-    audio.addEventListener("loadedmetadata", () => {
-      const dur = getMasterDuration();
-      if (dur > 0) {
-        $("seek-bar").max = String(dur);
-        $("time-total").textContent = formatTimeDaw(dur);
-        buildDawRuler(dur);
-      }
-    });
+    const isEmptyTrack = Boolean(stem.empty) || !String(stem.filename || "").trim();
+    const color = STEM_COLORS[stem.key] || (isEmptyTrack ? "#71717a" : "#a5b4fc");
+    let audio = null;
+    if (!isEmptyTrack) {
+      audio = new Audio(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`);
+      audio.preload = "metadata";
+      audio.preservesPitch = true;
+      audio.addEventListener("loadedmetadata", () => {
+        const dur = getMasterDuration();
+        if (dur > 0) {
+          $("seek-bar").max = String(dur);
+          $("time-total").textContent = formatTimeDaw(dur);
+          buildDawRuler(dur);
+        }
+      });
+    }
 
     const strip = document.createElement("div");
     strip.className = "stem-strip";
+    if (isEmptyTrack) strip.classList.add("is-empty-track");
 
     const labelWrap = document.createElement("div");
     labelWrap.className = "stem-label-wrap";
@@ -4015,7 +4390,8 @@ function openMixer(stemMeta) {
     dot.style.background = color;
     const nameEl = document.createElement("span");
     nameEl.className = "stem-name";
-    nameEl.textContent = stem.label;
+    nameEl.textContent = stem.label || stem.key || `Track ${stemIdx + 1}`;
+    nameEl.title = "Duplo clique para renomear esta faixa";
     labelWrap.append(dot, nameEl);
 
     const msBtns = document.createElement("div");
@@ -4088,7 +4464,7 @@ function openMixer(stemMeta) {
     let eqMid = null;
     let eqHigh = null;
     const ctx = ensureAudioContext();
-    if (ctx && typeof ctx.createMediaElementSource === "function") {
+    if (!isEmptyTrack && audio && ctx && typeof ctx.createMediaElementSource === "function") {
       try {
         const src = ctx.createMediaElementSource(audio);
         gainNode = ctx.createGain();
@@ -4140,8 +4516,9 @@ function openMixer(stemMeta) {
 
     const track = {
       key: stem.key,
-      label: stem.label,
-      filename: stem.filename,
+      label: stem.label || stem.key || `Track ${stemIdx + 1}`,
+      filename: isEmptyTrack ? "" : stem.filename,
+      empty: isEmptyTrack,
       audio,
       volume: initVol,
       pan: initPan,
@@ -4286,12 +4663,58 @@ function openMixer(stemMeta) {
     dlLink.textContent = "↓";
     dlLink.title = `Baixar ${stem.filename}`;
 
+    nameEl.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      renameDawTrack(track);
+    });
+
+    const moveWrap = document.createElement("span");
+    moveWrap.className = "track-move-btns";
+    const upBtn = document.createElement("button");
+    upBtn.type = "button";
+    upBtn.className = "btn btn-ghost btn-xs";
+    upBtn.textContent = "↑";
+    upBtn.title = "Mover faixa para cima";
+    upBtn.addEventListener("click", (e) => { e.stopPropagation(); moveDawTrack(track, -1); });
+    const downBtn = document.createElement("button");
+    downBtn.type = "button";
+    downBtn.className = "btn btn-ghost btn-xs";
+    downBtn.textContent = "↓";
+    downBtn.title = "Mover faixa para baixo";
+    downBtn.addEventListener("click", (e) => { e.stopPropagation(); moveDawTrack(track, 1); });
+    moveWrap.append(upBtn, downBtn);
+
     const buildTrackCtxItems = () => {
       const menu = [
         {
+          icon: "✎",
+          label: "Renomear Faixa",
+          primary: true,
+          onClick: () => renameDawTrack(track),
+        },
+        {
+          icon: "↑",
+          label: "Mover para Cima",
+          onClick: () => moveDawTrack(track, -1),
+        },
+        {
+          icon: "↓",
+          label: "Mover para Baixo",
+          onClick: () => moveDawTrack(track, 1),
+        },
+        {
+          icon: "♫",
+          label: track.empty ? "Carregar Áudio nesta Track" : "Trocar Áudio desta Faixa",
+          onClick: () => {
+            pendingTrackUploadReplaceKey = track.key || "";
+            const inp = $("daw-track-upload-input");
+            if (inp) { inp.value = ""; inp.click(); }
+          },
+        },
+        { sep: true },
+        {
           icon: track.solo ? "✓" : "S",
           label: track.solo ? "Desativar Solo" : "Solo (S)",
-          primary: true,
           onClick: () => { track.solo = !track.solo; applyMixerVolumes(); },
         },
         {
@@ -4333,36 +4756,45 @@ function openMixer(stemMeta) {
           label: "Resetar EQ desta faixa",
           onClick: () => eqZero.click(),
         },
-        { sep: true },
-        {
+      ];
+      if (!track.empty && track.filename) {
+        menu.push({ sep: true });
+        menu.push({
           icon: "↓",
           label: "Baixar esta Faixa",
-          onClick: () => triggerFileDownload(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`, stem.filename),
-        },
-      ];
-      if (isLocalDesktopClient()) {
-        menu.push({
-          icon: "📁",
-          label: "Mostrar na Pasta (Explorer)",
-          onClick: () => openFolder("stems", stemMeta.folder, stem.filename),
+          onClick: () => triggerFileDownload(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(track.filename)}`, track.filename),
         });
+        if (isLocalDesktopClient()) {
+          menu.push({
+            icon: "📁",
+            label: "Mostrar na Pasta (Explorer)",
+            onClick: () => openFolder("stems", stemMeta.folder, track.filename),
+          });
+        }
       }
       menu.push({
         icon: "ℹ",
         label: "Propriedades da Faixa",
         onClick: () => openPropertiesModal({
-          badge: "FAIXA DA DAW",
-          title: stem.label || stem.key,
+          badge: track.empty ? "TRACK VAZIA" : "FAIXA DA DAW",
+          title: track.label || track.key,
           rows: [
-            ["Arquivo", stem.filename],
-            ["Tamanho", stem.size_bytes ? formatBytes(stem.size_bytes) : "—"],
+            ["Arquivo", track.empty ? "Nenhum (track vazia)" : track.filename],
+            ["Tamanho", track.empty ? "—" : (stem.size_bytes ? formatBytes(stem.size_bytes) : "—")],
             ["Volume", `${Math.round(track.volume * 100)}% (${volumeToDb(track.volume)})`],
             ["Pan", Math.abs(track.pan) < 0.04 ? "Centro (C)" : (track.pan < 0 ? `L${Math.round(-track.pan * 100)}` : `R${Math.round(track.pan * 100)}`)],
             ["EQ (G / M / A)", `${track.eqGains[0]}dB / ${track.eqGains[1]}dB / ${track.eqGains[2]}dB`],
           ],
-          path: stemMeta.full_path ? `${stemMeta.full_path}\\${stem.filename}` : "",
-          reveal: isLocalDesktopClient() ? () => openFolder("stems", stemMeta.folder, stem.filename) : null,
+          path: (!track.empty && stemMeta.full_path) ? `${stemMeta.full_path}\\${track.filename}` : "",
+          reveal: (!track.empty && isLocalDesktopClient()) ? () => openFolder("stems", stemMeta.folder, track.filename) : null,
         }),
+      });
+      menu.push({ sep: true });
+      menu.push({
+        icon: "×",
+        label: "Excluir Faixa",
+        danger: true,
+        onClick: () => deleteDawTrack(track),
       });
       return menu;
     };
@@ -4385,25 +4817,43 @@ function openMixer(stemMeta) {
       openContextMenu(e.clientX, e.clientY, buildTrackCtxItems());
     });
 
-    headBottom.append(panWrap, dbEl, vuMeter, trMoreBtn);
+    headBottom.append(panWrap, dbEl, vuMeter, moveWrap, trMoreBtn);
     headCol.append(headTop, headVol, headBottom, eqDrawer);
 
     const waveCol = document.createElement("div");
     waveCol.className = "track-wave-col";
-    waveCol.appendChild(canvas);
+    if (isEmptyTrack) {
+      const emptyLane = document.createElement("div");
+      emptyLane.className = "empty-track-lane";
+      const txt = document.createElement("div");
+      txt.className = "empty-track-lane-text";
+      const strong = document.createElement("strong");
+      strong.textContent = "Track vazia — pronta para gravar ou exportar";
+      const small = document.createElement("small");
+      small.textContent = "Será mantida como faixa em branco ao exportar para o REAPER/DAWproject.";
+      txt.append(strong, small);
+      const loadAudioBtn = document.createElement("button");
+      loadAudioBtn.type = "button";
+      loadAudioBtn.className = "btn btn-secondary btn-xs";
+      loadAudioBtn.textContent = "Carregar Áudio";
+      loadAudioBtn.addEventListener("click", () => {
+        pendingTrackUploadReplaceKey = track.key || "";
+        const inp = $("daw-track-upload-input");
+        if (inp) { inp.value = ""; inp.click(); }
+      });
+      emptyLane.append(txt, loadAudioBtn);
+      waveCol.appendChild(emptyLane);
+    } else {
+      waveCol.appendChild(canvas);
+    }
 
     strip.append(headCol, waveCol);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
-    loadTrackPeaks(stemMeta.folder, track);
+    if (!isEmptyTrack) loadTrackPeaks(stemMeta.folder, track);
   }
 
-  if (state.mixer.tracks.length) {
-    state.mixer.tracks[0].audio.addEventListener("ended", () => {
-      stopMixerAudio();
-      seekMixerTo(0);
-    });
-  }
+  bindMasterEndedListener();
 
   applyMixerVolumes();
   applyEqSettings();
@@ -4451,14 +4901,19 @@ function toggleMixerPlay() {
     stopMixerAudio();
     return;
   }
-  const target = state.mixer.tracks[0].audio.currentTime || 0;
+  const playable = state.mixer.tracks.filter((t) => !t.empty && t.audio);
+  if (!playable.length) {
+    showToast("Esta sessão só tem tracks vazias. Carregue um áudio para tocar.", "info");
+    return;
+  }
+  const target = getCurrentMixerTime();
   // Gently pause ambient music when listening to the mixer so they don't clash
   if (ambient.playing) stopAmbient(false);
   ensureAudioContext();
   state.mixer.playing = true;
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PAUSE;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.remove("hidden");
-  for (const t of state.mixer.tracks) {
+  for (const t of playable) {
     try {
       t.audio.currentTime = target;
       t.audio.playbackRate = state.mixer.speed;
@@ -4501,13 +4956,19 @@ function handleKeydown(e) {
   if (e.code === "Space") {
     e.preventDefault();
     toggleMixerPlay();
+  } else if (e.code === "KeyW" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    seekMixerTo(0);
+  } else if (e.code === "KeyM" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    addDawMarkerAtPlayhead();
   } else if (e.code === "ArrowLeft") {
     e.preventDefault();
-    const cur = state.mixer.tracks[0].audio.currentTime || 0;
+    const cur = getCurrentMixerTime();
     seekMixerTo(cur - 5);
   } else if (e.code === "ArrowRight") {
     e.preventDefault();
-    const cur = state.mixer.tracks[0].audio.currentTime || 0;
+    const cur = getCurrentMixerTime();
     seekMixerTo(cur + 5);
   } else if (/^Digit[1-6]$/.test(e.code)) {
     const idx = Number(e.code.replace("Digit", "")) - 1;
@@ -4774,20 +5235,56 @@ function bindEvents() {
   // Mixer Loop A-B, Presets, and live pitch preview
   if ($("btn-loop-a")) {
     $("btn-loop-a").addEventListener("click", () => {
-      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      const cur = getCurrentMixerTime();
       state.mixer.loopA = cur;
       updateLoopButtons();
     });
   }
   if ($("btn-loop-b")) {
     $("btn-loop-b").addEventListener("click", () => {
-      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      const cur = getCurrentMixerTime();
       state.mixer.loopB = cur;
       if (state.mixer.loopA === null) state.mixer.loopA = 0;
       updateLoopButtons();
     });
   }
   if ($("btn-loop-clear")) $("btn-loop-clear").addEventListener("click", clearLoop);
+
+  // DAW v4.7.0 studio actions (import project, empty track, audio track, marker, save)
+  if ($("btn-daw-import-project")) {
+    $("btn-daw-import-project").addEventListener("click", importExternalDawProject);
+  }
+  if ($("daw-import-file-input")) {
+    $("daw-import-file-input").addEventListener("change", (e) => {
+      if (e.target.files && e.target.files.length) uploadExternalDawProjectFiles(e.target.files);
+    });
+  }
+  if ($("btn-daw-add-empty")) {
+    $("btn-daw-add-empty").addEventListener("click", addEmptyDawTrack);
+  }
+  if ($("btn-daw-add-audio")) {
+    $("btn-daw-add-audio").addEventListener("click", () => {
+      pendingTrackUploadReplaceKey = "";
+      const inp = $("daw-track-upload-input");
+      if (inp) { inp.value = ""; inp.click(); }
+    });
+  }
+  if ($("daw-track-upload-input")) {
+    $("daw-track-upload-input").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) {
+        const rk = pendingTrackUploadReplaceKey;
+        pendingTrackUploadReplaceKey = "";
+        uploadDawTrackFile(file, rk);
+      }
+    });
+  }
+  if ($("btn-daw-add-marker")) {
+    $("btn-daw-add-marker").addEventListener("click", addDawMarkerAtPlayhead);
+  }
+  if ($("btn-daw-save-state")) {
+    $("btn-daw-save-state").addEventListener("click", () => saveDawStateToServer(false));
+  }
 
   // Real 5-band parametric EQ controls
   document.querySelectorAll(".eq-slider").forEach((sl) => {
@@ -5323,11 +5820,13 @@ function bindEvents() {
     resizeTimer = setTimeout(() => {
       if (!state.mixer.tracks.length) return;
       const dur = getMasterDuration();
-      const cur = state.mixer.tracks[0]?.audio?.currentTime || 0;
+      const cur = getCurrentMixerTime();
       const ratio = dur > 0 ? cur / dur : 0;
       for (const t of state.mixer.tracks) {
-        syncWaveformCanvasSize(t);
-        drawWaveform(t, ratio, true);
+        if (!t.empty) {
+          syncWaveformCanvasSize(t);
+          drawWaveform(t, ratio, true);
+        }
       }
     }, 120);
   });

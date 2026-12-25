@@ -110,7 +110,8 @@ def build_dawproject_bytes(
     master_volume: float,
     title: str,
     audio_entries: list[tuple[str, Path]],
-    app_version: str = "4.6.0",
+    app_version: str = "4.7.0",
+    markers: list[dict] | None = None,
 ) -> bytes:
     """Generate a standard .dawproject ZIP (supported by Studio One 6/7, Bitwig Studio 5+, Cubase 14+)."""
     eff_bpm = max(20.0, min(320.0, float(bpm or 120.0)))
@@ -159,6 +160,23 @@ def build_dawproject_bytes(
     ET.SubElement(m_ch, "Volume", {"id": _new_id("vol"), "unit": "linear", "value": f"{m_vol:.4f}"})
 
     arrangement = ET.SubElement(proj, "Arrangement", {"id": _new_id("arr")})
+    if markers:
+        markers_el = ET.SubElement(arrangement, "Markers")
+        for m in markers:
+            try:
+                m_time = max(0.0, float(m.get("time", 0.0)))
+            except (TypeError, ValueError):
+                continue
+            m_name = str(m.get("name") or "Marcador").strip()[:60] or "Marcador"
+            ET.SubElement(
+                markers_el,
+                "Marker",
+                {
+                    "id": _new_id("mk"),
+                    "time": f"{m_time:.6f}",
+                    "name": m_name,
+                },
+            )
     root_lanes = ET.SubElement(arrangement, "Lanes", {"timeUnit": "seconds"})
 
     colors = [
@@ -170,7 +188,8 @@ def build_dawproject_bytes(
         tr_id = _new_id("tr")
         ch_id = _new_id("ch")
         name = str(tr.get("name") or f"Track {idx + 1}")
-        rel_file = str(tr["file"]).replace("\\", "/")
+        is_empty = bool(tr.get("empty")) or not str(tr.get("file") or "").strip()
+        rel_file = str(tr.get("file") or "").replace("\\", "/")
         vol = max(0.0, min(2.0, float(tr.get("volume", 1.0))))
         pan = max(-1.0, min(1.0, float(tr.get("pan", 0.0))))
         # DAWproject Pan uses 0..1 where 0.5 is center
@@ -204,6 +223,9 @@ def build_dawproject_bytes(
         ET.SubElement(ch_el, "Volume", {"id": _new_id("vol"), "unit": "linear", "value": f"{vol:.4f}"})
         ET.SubElement(ch_el, "Pan", {"id": _new_id("pan"), "unit": "normalized", "value": f"{pan_norm:.4f}"})
         ET.SubElement(ch_el, "Mute", {"id": _new_id("mute"), "value": muted})
+
+        if is_empty:
+            continue
 
         tr_lanes = ET.SubElement(root_lanes, "Lanes", {"track": tr_id, "timeUnit": "seconds"})
         clips = ET.SubElement(tr_lanes, "Clips")
@@ -251,6 +273,8 @@ def build_daw_guide(
     pitch_semitones: int,
     tracks_info: list[dict],
     baked: bool,
+    markers: list[dict] | None = None,
+    app_version: str = "4.7.0",
 ) -> str:
     """Generate clear PT-BR import instructions + mix reference sheet for the target DAW."""
     eff_bpm = max(20.0, min(320.0, float(bpm or 120.0) * float(speed or 1.0)))
@@ -306,8 +330,25 @@ def build_daw_guide(
         if tr.get("solo"):
             flags.append("SOLO")
         flag_str = f" [{', '.join(flags)}]" if flags else ""
-        lines.append(f"{idx:02d}. {name:<22} | Vol: {vol_pct:3d}% | Pan: {pan_txt:<4} | Arquivo: Audio/{tr['file']}{flag_str}")
+        if tr.get("empty") or not str(tr.get("file") or "").strip():
+            lines.append(f"{idx:02d}. {name:<22} | Vol: {vol_pct:3d}% | Pan: {pan_txt:<4} | (Track vazia — pronta para gravar){flag_str}")
+        else:
+            lines.append(f"{idx:02d}. {name:<22} | Vol: {vol_pct:3d}% | Pan: {pan_txt:<4} | Arquivo: Audio/{tr['file']}{flag_str}")
+
+    if markers:
+        lines.append("")
+        lines.append("MARCADORES DA TIMELINE:")
+        lines.append("-" * 54)
+        for idx, m in enumerate(markers, start=1):
+            try:
+                sec = max(0.0, float(m.get("time", 0.0)))
+            except (TypeError, ValueError):
+                sec = 0.0
+            mins = int(sec // 60)
+            rem = sec - mins * 60
+            m_name = str(m.get("name") or f"Marcador {idx}").strip()
+            lines.append(f"{idx:02d}. {mins:02d}:{rem:05.2f} — {m_name}")
 
     lines.append("")
-    lines.append("Gerado automaticamente pelo Musique v4.6.0")
+    lines.append(f"Gerado automaticamente pelo Musique v{app_version}")
     return "\n".join(lines) + "\n"
