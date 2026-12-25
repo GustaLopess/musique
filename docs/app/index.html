@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.6.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.6.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.6.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.6.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.7.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.7.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.7.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.7.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.6.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.7.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -896,6 +896,18 @@
                 </div>
 
                 <div id="dock-pane-tools" class="dock-pane hidden">
+                  <div class="daw-detach-hdr" data-drag-pane="dock-pane-tools">
+                    <strong>Ferramentas (Afinador &amp; Acordes)</strong>
+                    <button type="button" id="btn-tools-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar de volta ao painel inferior" aria-label="Acoplar Ferramentas">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    </button>
+                  </div>
+                  <div class="dock-toolbar tools-dock-toolbar">
+                    <span class="pr-status-hint">Afinador em tempo real e campo harmônico do projeto</span>
+                    <button type="button" id="btn-tools-popout" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Destacar Ferramentas em janela flutuante" aria-label="Destacar Ferramentas">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="15 3 21 3 21 9"/><line x1="14" y1="10" x2="21" y2="3"/></svg>
+                    </button>
+                  </div>
                   <div class="tools-split-grid">
                     <div class="tuner-box">
                       <div class="tuner-head"><strong>Afinador</strong><button type="button" id="btn-tuner-toggle" class="btn btn-secondary btn-xs">Ligar Mic</button></div>
@@ -1178,7 +1190,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.6.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.7.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1264,7 +1276,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.6.0</h3>
+                  <h3>Novidades da v5.7.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1511,8 +1523,22 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.6.0</span>
+            <span class="mode-badge">v5.7.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Clipes individuais dentro da mesma faixa + Corte real (<code>S</code>):</strong> agora o corte (<code>S</code> ou ✂) divide o clipe selecionado em <strong>duas partes independentes na mesma faixa</strong>, sem criar faixa nova e sem excluir nada! Clique para selecionar um clipe, arraste para mover no tempo, apare as bordas (Trim), ajuste o ganho individual, duplique (<code>Ctrl+D</code>) ou exclua (<code>Del</code>). Exportação FFmpeg atualizada para mixar múltiplos clipes por faixa.</li>
+            <li><strong>Waveforms orgânicas e arredondadas:</strong> substituímos as barras retangulares por uma onda sonora fluida e suave com gradiente e contorno luminoso que reflete o ganho de cada clipe.</li>
+            <li><strong>Cabeçalho da faixa (TCP) 100% legível:</strong> layout organizado em 3 linhas (Nome completo + <code>⋯</code> / M·S·E·FX + Pan + dB / Volume + Offset + VU) com largura padrão de <code>296px</code> e altura de <code>108px</code>.</li>
+            <li><strong>Clipes MIDI e Bateria proporcionais na timeline:</strong> visualize uma miniatura real das notas MIDI / batidas diretamente na faixa e arraste a borda direita para esticar ou encurtar a duração em compassos (<code>1–32</code>).</li>
+            <li><strong>Mixer inferior elástico e profissional:</strong> ao arrastar o dock inferior para cima, os faders, escala em dB e medidores VU esticam verticalmente acompanhando a altura, com knob rotativo de Pan em cada canal.</li>
+            <li><strong>Janelas flutuantes funcionando de verdade:</strong> Piano Roll, Bateria e Ferramentas agora ficam visíveis em janelas flutuantes arrastáveis e redimensionáveis mesmo ao trocar de aba no dock inferior!</li>
+            <li><strong>Correção definitiva da instalação do Host VST3:</strong> corrigimos o instalador para usar o Python do ambiente (<code>.venv</code>) em vez de <code>Musique.exe</code>, adicionamos barra de progresso dentro do gerenciador VST3 e corrigimos a camada (<code>z-index</code>) dos modais acima da janela FX.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.6.0</span>
           </div>
           <ul>
             <li><strong>Fim definitivo das picotadas de áudio:</strong> o transporte agora acompanha o relógio nativo do próprio áudio (zero hard-seeks!), faz micro-ajuste suave de velocidade quando necessário, carrega Reverb/Chorus <strong>sob demanda</strong> (economia de ~80% de CPU), aplica <strong>bypass real</strong> no WSOLA quando o tom está em <code>0 st</code> e para de redesenhar todos os canvas de waveform a 60fps durante o Play.</li>
@@ -2067,6 +2093,7 @@
           <button type="button" id="btn-vst-scan" class="btn btn-secondary btn-sm">↻ Escanear</button>
         </div>
       </div>
+      <div id="vst-modal-prog" class="vst-prog-track hidden" style="margin:6px 0 8px;"><div id="vst-modal-prog-fill" class="vst-prog-fill"></div></div>
       <p class="muted-sm" style="margin:6px 0 10px;">
         Dica: os <strong>FX em Tempo Real</strong> (Drive, Comp, Delay, Reverb e EQ) já funcionam no PC e no navegador. Os plugins <code>.vst3</code> nativos rodam via <code>pedalboard</code> no app para PC e permitem renderizar a faixa preservando o backup original.
       </p>
@@ -2172,7 +2199,9 @@
         <div class="shortcuts-col">
           <h4>Faixas, Edição &amp; Painéis</h4>
           <div class="sc-row"><kbd>F</kbd><span>Abrir janela FX da faixa selecionada</span></div>
-          <div class="sc-row"><kbd>S</kbd><span>Cortar / Dividir faixa na agulha</span></div>
+          <div class="sc-row"><kbd>S</kbd><span>Cortar clipe na agulha (mantém as duas partes)</span></div>
+          <div class="sc-row"><kbd>Del</kbd><span>Excluir clipe de áudio selecionado</span></div>
+          <div class="sc-row"><kbd>Ctrl+D</kbd><span>Duplicar clipe de áudio selecionado</span></div>
           <div class="sc-row"><kbd>G</kbd><span>Ligar / Desligar Snap à Grade</span></div>
           <div class="sc-row"><kbd>Alt</kbd> + Arraste<span>Mover livremente sem Snap</span></div>
           <div class="sc-row"><kbd>M</kbd><span>Criar marcador na agulha</span></div>
@@ -2207,8 +2236,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.6.0"></script>
-  <script src="./app.js?v=5.6.0"></script>
-  <script src="./studio_pro.js?v=5.6.0"></script>
+  <script src="./web_shim.js?v=5.7.0"></script>
+  <script src="./app.js?v=5.7.0"></script>
+  <script src="./studio_pro.js?v=5.7.0"></script>
 </body>
 </html>

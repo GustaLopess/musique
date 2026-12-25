@@ -160,12 +160,13 @@ const state = {
     rafId: null,
     seeking: false,
     timelineZoom: 1.0,
-    trackHeight: 84,
-    tcpWidth: 252,
+    trackHeight: 108,
+    tcpWidth: 296,
     gridOffset: 0.0,
     snapEnabled: true,
     gridDiv: 0.25,
     selectedTrackKey: "",
+    selectedClip: null,
     metronomeEnabled: false,
     metronomeTimer: null,
     metronomeBeat: 0,
@@ -184,18 +185,121 @@ function getMasterAudioTrack() {
   return state.mixer.tracks.find((t) => !t.empty && t.audio) || null;
 }
 
-function getTrackClipBounds(track) {
+function makeClipId() {
+  return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function normalizeTrackClips(rawClips, fallbackOff = 0, fallbackTs = 0, fallbackTe = null) {
+  const out = [];
+  if (Array.isArray(rawClips)) {
+    for (const c of rawClips.slice(0, 64)) {
+      if (!c || typeof c !== "object") continue;
+      const off = Math.max(0, Math.min(600, Number(c.offset ?? 0) || 0));
+      const ts = Math.max(0, Math.min(3600, Number(c.trim_start ?? c.trimStart ?? 0) || 0));
+      const rawTe = c.trim_end ?? c.trimEnd;
+      const te = (rawTe !== null && rawTe !== undefined && Number(rawTe) > ts + 0.05) ? Number(rawTe) : null;
+      const gain = Math.max(0, Math.min(2, Number(c.gain ?? 1) || (c.gain === 0 ? 0 : 1)));
+      out.push({
+        id: String(c.id || makeClipId()).slice(0, 32),
+        offset: Math.round(off * 1000) / 1000,
+        trimStart: Math.round(ts * 1000) / 1000,
+        trimEnd: te !== null ? Math.round(te * 1000) / 1000 : null,
+        gain: Math.round(gain * 1000) / 1000,
+        muted: Boolean(c.muted),
+      });
+    }
+  }
+  if (!out.length) {
+    const ts = Math.max(0, Number(fallbackTs || 0));
+    const te = (fallbackTe !== null && fallbackTe !== undefined && Number(fallbackTe) > ts + 0.05) ? Number(fallbackTe) : null;
+    out.push({
+      id: makeClipId(),
+      offset: Math.max(0, Math.round(Number(fallbackOff || 0) * 1000) / 1000),
+      trimStart: Math.round(ts * 1000) / 1000,
+      trimEnd: te !== null ? Math.round(te * 1000) / 1000 : null,
+      gain: 1,
+      muted: false,
+    });
+  }
+  return out;
+}
+
+function serializeTrackClips(track) {
+  if (!Array.isArray(track.clips) || !track.clips.length) return undefined;
+  return track.clips.slice(0, 64).map((c) => ({
+    id: c.id,
+    offset: Math.max(0, Math.round(Number(c.offset || 0) * 1000) / 1000),
+    trim_start: Math.max(0, Math.round(Number(c.trimStart || 0) * 1000) / 1000),
+    trim_end: (c.trimEnd != null && Number(c.trimEnd) > Number(c.trimStart || 0) + 0.05) ? Math.round(Number(c.trimEnd) * 1000) / 1000 : null,
+    gain: Math.max(0, Math.min(2, Math.round(Number(c.gain ?? 1) * 1000) / 1000)),
+    muted: Boolean(c.muted),
+  }));
+}
+
+function syncLegacyClipProps(track) {
+  if (!Array.isArray(track.clips) || !track.clips.length) return;
+  const first = [...track.clips].sort((a, b) => Number(a.offset || 0) - Number(b.offset || 0))[0];
+  if (first) {
+    track.offset = Number(first.offset || 0);
+    track.trimStart = Number(first.trimStart || 0);
+    track.trimEnd = first.trimEnd ?? null;
+  }
+}
+
+function getClipBounds(track, clip) {
   const rawDur = track.audio && Number.isFinite(track.audio.duration) && track.audio.duration > 0
     ? track.audio.duration
     : 0;
-  const trimStart = Math.max(0, Number(track.trimStart || 0));
-  const effEnd = (track.trimEnd != null && Number(track.trimEnd) > trimStart + 0.05)
-    ? (rawDur > 0 ? Math.min(rawDur, Number(track.trimEnd)) : Number(track.trimEnd))
+  const src = clip || track;
+  const trimStart = Math.max(0, Number(src.trimStart || 0));
+  const effEnd = (src.trimEnd != null && Number(src.trimEnd) > trimStart + 0.05)
+    ? (rawDur > 0 ? Math.min(rawDur, Number(src.trimEnd)) : Number(src.trimEnd))
     : rawDur;
   const clipDur = Math.max(0, effEnd - trimStart);
-  const startOnTimeline = Math.max(0, Number(track.offset || 0));
+  const startOnTimeline = Math.max(0, Number(src.offset || 0));
   const endOnTimeline = startOnTimeline + clipDur;
   return { rawDur, trimStart, effEnd, clipDur, startOnTimeline, endOnTimeline };
+}
+
+function getTrackClipBounds(track) {
+  if (Array.isArray(track.clips) && track.clips.length) {
+    let minStart = Infinity;
+    let maxEnd = 0;
+    const rawDur = track.audio && Number.isFinite(track.audio.duration) && track.audio.duration > 0 ? track.audio.duration : 0;
+    for (const c of track.clips) {
+      const b = getClipBounds(track, c);
+      if (b.startOnTimeline < minStart) minStart = b.startOnTimeline;
+      if (b.endOnTimeline > maxEnd) maxEnd = b.endOnTimeline;
+    }
+    const c0 = getClipBounds(track, track.clips[0]);
+    return {
+      rawDur,
+      trimStart: c0.trimStart,
+      effEnd: c0.effEnd,
+      clipDur: Math.max(0, maxEnd - (Number.isFinite(minStart) ? minStart : 0)),
+      startOnTimeline: Number.isFinite(minStart) ? minStart : 0,
+      endOnTimeline: maxEnd,
+    };
+  }
+  return getClipBounds(track, track);
+}
+
+function findActiveClipAt(track, globalTime) {
+  if (!Array.isArray(track.clips) || !track.clips.length) {
+    const b = getClipBounds(track, track);
+    if (globalTime >= b.startOnTimeline && (b.rawDur <= 0 || globalTime < b.endOnTimeline)) {
+      return { offset: b.startOnTimeline, trimStart: b.trimStart, trimEnd: track.trimEnd, gain: 1, muted: false };
+    }
+    return null;
+  }
+  for (const c of track.clips) {
+    if (c.muted) continue;
+    const b = getClipBounds(track, c);
+    if (globalTime >= b.startOnTimeline && (b.rawDur <= 0 || globalTime < b.endOnTimeline)) {
+      return c;
+    }
+  }
+  return null;
 }
 
 function getCurrentMixerTime() {
@@ -203,8 +307,9 @@ function getCurrentMixerTime() {
     // Use real audio hardware clock from an active playing track (zero stutter/drift!)
     for (const t of state.mixer.tracks) {
       if (!t.empty && t.audio && !t.audio.paused && !t.audio.seeking && t.audio.readyState >= 2) {
-        const ts = Math.max(0, Number(t.trimStart || 0));
-        const off = Math.max(0, Number(t.offset || 0));
+        const ac = t._activeClip || t;
+        const ts = Math.max(0, Number(ac.trimStart || 0));
+        const off = Math.max(0, Number(ac.offset || 0));
         const audioPos = Math.max(0, (t.audio.currentTime - ts) + off);
         state.mixer.playOriginTime = audioPos;
         state.mixer.playOriginPerf = performance.now();
@@ -1562,8 +1667,13 @@ function pollJob(jobId) {
         const pf = $("fx-win-vst-prog");
         const pfill = $("fx-win-vst-prog-fill");
         const stEl = $("fx-win-vst-status");
+        const mpf = $("vst-modal-prog");
+        const mpfill = $("vst-modal-prog-fill");
+        const pct = Math.max(4, Math.min(100, Number(job.progress || 0)));
         if (pf) pf.classList.remove("hidden");
-        if (pfill) pfill.style.width = `${Math.max(4, Math.min(100, Number(job.progress || 0)))}%`;
+        if (pfill) pfill.style.width = `${pct}%`;
+        if (mpf) mpf.classList.remove("hidden");
+        if (mpfill) mpfill.style.width = `${pct}%`;
         if (stEl) stEl.textContent = job.message || "Instalando Host VST3...";
         const mSt = $("vst-host-status");
         if (mSt) mSt.textContent = job.message || "Instalando Host VST3...";
@@ -1609,6 +1719,8 @@ function pollJob(jobId) {
           showToastCard({ title: "Motor de IA instalado!", message: job.message || "Pronto para separar faixas.", type: "success", duration: 6000 });
           maybeNotify("Musique", "Motor de IA instalado!");
         } else if (job.kind === "vst_install") {
+          $("vst-modal-prog")?.classList.add("hidden");
+          $("fx-win-vst-prog")?.classList.add("hidden");
           await loadVstStatus();
           await scanVstPlugins(false);
           updateFxWinVstHostBanner();
@@ -1624,6 +1736,7 @@ function pollJob(jobId) {
           const stEl = $("fx-win-vst-status");
           if (stEl) stEl.textContent = job.message || "Falha ao instalar Host VST3.";
           $("fx-win-vst-prog")?.classList.add("hidden");
+          $("vst-modal-prog")?.classList.add("hidden");
           showToast(job.message || "Falha ao instalar Host VST3.", "error");
         }
         clearTimeout(state.pollTimer);
@@ -2159,55 +2272,352 @@ function positionTrimHandles(track, startX, clipW, totalW) {
   track.trimRightEl.style.display = clipW > 14 ? "block" : "none";
 }
 
-function drawWaveform(track, progressRatio = 0, force = false) {
-  const canvas = track.canvas;
-  if (!canvas || !track.peaks || !track.peaks.length) return;
-  const w = track.waveW || syncWaveformCanvasSize(track);
-  const h = track.waveH || 36;
-  const { rawDur, trimStart, effEnd, clipDur, startOnTimeline } = getTrackClipBounds(track);
-  const trimKey = `${Math.round(startOnTimeline * 100)}_${Math.round(trimStart * 100)}_${Math.round(effEnd * 100)}`;
-  if (!force && track.lastTrimKey === trimKey && track.lastWaveW === w && track.lastWaveH === h) return;
-  track.lastTrimKey = trimKey;
-  track.lastWaveW = w;
-  track.lastWaveH = h;
-
+function drawOrganicWaveform(canvas, peaks, color, rawDur, trimStart, effEnd, gain = 1.0) {
+  if (!canvas || !peaks || !peaks.length) return;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(24, Math.floor(rect.width || canvas.clientWidth || 180));
+  const h = Math.max(24, Math.floor(rect.height || canvas.clientHeight || 64));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, w, h);
 
-  const totalDur = getMasterDuration();
-  const startX = totalDur > 0 ? (startOnTimeline / totalDur) * w : 0;
-  const effClipDur = clipDur > 0 ? clipDur : (rawDur || totalDur);
-  const clipW = totalDur > 0 && effClipDur > 0 ? (effClipDur / totalDur) * w : w;
-
-  ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
-  ctx.beginPath();
-  if (typeof ctx.roundRect === "function") ctx.roundRect(Math.max(0, startX), 2, Math.max(4, Math.min(w, startX + clipW) - Math.max(0, startX)), h - 4, 8);
-  else ctx.rect(Math.max(0, startX), 2, Math.max(4, Math.min(w, startX + clipW) - Math.max(0, startX)), h - 4);
-  ctx.fill();
-  ctx.strokeStyle = track.color || "rgba(232,156,79,0.5)";
-  ctx.globalAlpha = 0.45;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.globalAlpha = 1.0;
-
-  const n = track.peaks.length;
+  const n = peaks.length;
   const startFrac = rawDur > 0 ? Math.max(0, Math.min(1, trimStart / rawDur)) : 0;
   const endFrac = rawDur > 0 && effEnd > 0 ? Math.max(startFrac + 0.001, Math.min(1, effEnd / rawDur)) : 1;
   const i0 = Math.floor(startFrac * n);
-  const i1 = Math.max(i0 + 1, Math.ceil(endFrac * n));
+  const i1 = Math.max(i0 + 2, Math.ceil(endFrac * n));
   const sliceLen = i1 - i0;
-  const barW = clipW / sliceLen;
-  const mid = h / 2;
+  const gainScale = Math.max(0.12, Math.min(1.45, Number(gain ?? 1)));
 
-  ctx.fillStyle = track.color || "#e89c4f";
-  for (let k = 0; k < sliceLen; k++) {
-    const x = startX + k * barW;
-    if (x + barW < 0 || x > w) continue;
-    const amp = Math.max(0.06, track.peaks[i0 + k] || 0);
-    const barH = amp * (h - 10);
-    ctx.fillRect(x, mid - barH / 2, Math.max(1, barW - 0.8), barH);
+  // Downsample into smooth organic control points (1 point per ~4px, min 18, max 240)
+  const targetPts = Math.max(18, Math.min(240, Math.round(w / 4)));
+  const topPts = [];
+  const botPts = [];
+  const mid = h / 2 + 6; // slight downward offset to leave room for top clip bar
+  const maxAmp = Math.max(8, (h - 24) * 0.48);
+
+  for (let p = 0; p < targetPts; p++) {
+    const f0 = p / targetPts;
+    const f1 = (p + 1) / targetPts;
+    const s0 = i0 + Math.floor(f0 * sliceLen);
+    const s1 = Math.max(s0 + 1, i0 + Math.ceil(f1 * sliceLen));
+    let pk = 0;
+    let sum = 0;
+    let cnt = 0;
+    for (let j = s0; j < Math.min(n, s1); j++) {
+      const v = Number(peaks[j] || 0);
+      if (v > pk) pk = v;
+      sum += v;
+      cnt++;
+    }
+    const blended = cnt ? (pk * 0.65 + (sum / cnt) * 0.35) : 0;
+    const amp = Math.min(maxAmp, Math.max(1.8, blended * gainScale * maxAmp));
+    const x = (p / (targetPts - 1)) * w;
+    topPts.push([x, mid - amp]);
+    botPts.push([x, mid + amp]);
   }
-  positionTrimHandles(track, startX, clipW, w);
+
+  // Smooth filled envelope path using quadratic curves (organic sound wave!)
+  ctx.beginPath();
+  ctx.moveTo(topPts[0][0], mid);
+  ctx.lineTo(topPts[0][0], topPts[0][1]);
+  for (let p = 1; p < topPts.length - 1; p++) {
+    const mx = (topPts[p][0] + topPts[p + 1][0]) * 0.5;
+    const my = (topPts[p][1] + topPts[p + 1][1]) * 0.5;
+    ctx.quadraticCurveTo(topPts[p][0], topPts[p][1], mx, my);
+  }
+  const lastTop = topPts[topPts.length - 1];
+  ctx.lineTo(lastTop[0], lastTop[1]);
+  ctx.lineTo(lastTop[0], mid);
+
+  for (let p = botPts.length - 1; p > 1; p--) {
+    const mx = (botPts[p][0] + botPts[p - 1][0]) * 0.5;
+    const my = (botPts[p][1] + botPts[p - 1][1]) * 0.5;
+    ctx.quadraticCurveTo(botPts[p][0], botPts[p][1], mx, my);
+  }
+  ctx.lineTo(botPts[0][0], botPts[0][1]);
+  ctx.closePath();
+
+  const baseColor = color || "#e89c4f";
+  const grad = ctx.createLinearGradient(0, mid - maxAmp, 0, mid + maxAmp);
+  grad.addColorStop(0, baseColor);
+  grad.addColorStop(0.5, baseColor);
+  grad.addColorStop(1, baseColor);
+  ctx.globalAlpha = 0.72;
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Crisp luminous outer wave contour + gentle center spine
+  ctx.globalAlpha = 0.95;
+  ctx.strokeStyle = baseColor;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.25;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, mid);
+  ctx.lineTo(w, mid);
+  ctx.stroke();
+  ctx.globalAlpha = 1.0;
+}
+
+function selectDawClip(track, clip) {
+  if (!track) return;
+  state.mixer.selectedTrackKey = track.key;
+  state.mixer.selectedClip = clip ? { trackKey: track.key, clipId: clip.id } : null;
+  document.querySelectorAll(".stem-strip.is-selected-track").forEach((el) => el.classList.remove("is-selected-track"));
+  track.stripEl?.classList.add("is-selected-track");
+  document.querySelectorAll(".daw-audio-clip.is-selected").forEach((el) => el.classList.remove("is-selected"));
+  if (clip) {
+    const el = track.clipsLayerEl?.querySelector(`.daw-audio-clip[data-clip-id="${clip.id}"]`);
+    el?.classList.add("is-selected");
+  }
+}
+
+function renderTrackClips(track) {
+  const layer = track.clipsLayerEl;
+  if (!layer || track.empty || track.kind === "midi" || track.kind === "drums") return;
+  const dur = Math.max(1, getMasterDuration());
+  const rawDur = track.audio && Number.isFinite(track.audio.duration) && track.audio.duration > 0 ? track.audio.duration : 0;
+  layer.innerHTML = "";
+  const clips = Array.isArray(track.clips) && track.clips.length
+    ? track.clips
+    : normalizeTrackClips(null, track.offset, track.trimStart, track.trimEnd);
+  track.clips = clips;
+
+  clips.forEach((clip, ci) => {
+    const b = getClipBounds(track, clip);
+    const clipDur = b.clipDur > 0 ? b.clipDur : (rawDur || dur);
+    const leftPct = Math.max(0, Math.min(99, (b.startOnTimeline / dur) * 100));
+    const widthPct = Math.max(0.6, Math.min(100 - leftPct, (clipDur / dur) * 100));
+
+    const el = document.createElement("div");
+    el.className = "daw-audio-clip";
+    if (clip.muted) el.classList.add("is-muted");
+    if (state.mixer.selectedClip?.trackKey === track.key && state.mixer.selectedClip?.clipId === clip.id) {
+      el.classList.add("is-selected");
+    }
+    el.dataset.clipId = clip.id;
+    el.style.left = `${leftPct.toFixed(3)}%`;
+    el.style.width = `${widthPct.toFixed(3)}%`;
+    el.style.setProperty("--track-color", track.color || "#e89c4f");
+    el.title = "Clique seleciona • Arraste move no tempo • Bordas aparam (Trim) • S corta na agulha • Del exclui";
+
+    const wave = document.createElement("canvas");
+    wave.className = "daw-clip-wave";
+    el.appendChild(wave);
+
+    const top = document.createElement("div");
+    top.className = "daw-clip-top";
+    const title = document.createElement("span");
+    title.className = "daw-clip-title";
+    title.textContent = clips.length > 1 ? `${track.label} #${ci + 1}` : (track.label || track.key);
+
+    const actions = document.createElement("div");
+    actions.className = "daw-clip-actions";
+    const gainInp = document.createElement("input");
+    gainInp.type = "range";
+    gainInp.className = "daw-clip-gain";
+    gainInp.min = "0";
+    gainInp.max = "1.5";
+    gainInp.step = "0.05";
+    gainInp.value = String(clip.gain ?? 1);
+    gainInp.title = `Volume deste clipe: ${Math.round((clip.gain ?? 1) * 100)}%`;
+    gainInp.addEventListener("pointerdown", (e) => e.stopPropagation());
+    gainInp.addEventListener("input", (e) => {
+      e.stopPropagation();
+      clip.gain = Number(gainInp.value);
+      gainInp.title = `Volume deste clipe: ${Math.round(clip.gain * 100)}%`;
+      applyMixerVolumes();
+      if (track.peaks?.length) drawOrganicWaveform(wave, track.peaks, track.color, b.rawDur, b.trimStart, b.effEnd, clip.gain);
+    });
+    gainInp.addEventListener("change", () => saveDawStateToServer(true));
+
+    const cutBtn = document.createElement("button");
+    cutBtn.type = "button";
+    cutBtn.className = "daw-clip-mini-btn";
+    cutBtn.textContent = "✂";
+    cutBtn.title = "Cortar este clipe na agulha (S)";
+    cutBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    cutBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      selectDawClip(track, clip);
+      splitSelectedTrackAtPlayhead(track);
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "daw-clip-mini-btn danger";
+    delBtn.textContent = "×";
+    delBtn.title = clips.length > 1 ? "Excluir este clipe (Del)" : "Mutar este clipe";
+    delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    delBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (track.clips.length > 1) {
+        selectDawClip(track, clip);
+        deleteSelectedClip();
+      } else {
+        clip.muted = !clip.muted;
+        el.classList.toggle("is-muted", clip.muted);
+        applyMixerVolumes();
+        saveDawStateToServer(true);
+      }
+    });
+
+    actions.append(gainInp, cutBtn, delBtn);
+    top.append(title, actions);
+    el.appendChild(top);
+
+    const trimL = document.createElement("div");
+    trimL.className = "clip-trim-handle clip-trim-left";
+    trimL.title = "Aparar início deste clipe (Trim Esquerdo)";
+    const trimR = document.createElement("div");
+    trimR.className = "clip-trim-handle clip-trim-right";
+    trimR.title = "Aparar fim deste clipe (Trim Direito)";
+    el.append(trimL, trimR);
+
+    // Clip body click/drag
+    let drag = null;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest(".clip-trim-handle, .daw-clip-actions, input, button")) return;
+      e.stopPropagation();
+      selectDawClip(track, clip);
+      const layerW = layer.getBoundingClientRect().width || 1;
+      drag = {
+        id: e.pointerId,
+        startX: e.clientX,
+        startOff: Number(clip.offset || 0),
+        moved: false,
+        layerW,
+        dur,
+      };
+      el.setPointerCapture?.(e.pointerId);
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.startX;
+      if (!drag.moved && Math.abs(dx) > 4) {
+        drag.moved = true;
+        el.classList.add("is-dragging");
+      }
+      if (drag.moved) {
+        const dSec = (dx / drag.layerW) * drag.dur;
+        const rawOff = Math.max(0, Math.min(600, drag.startOff + dSec));
+        const nextOff = snapTimeToGrid(rawOff, e.altKey);
+        clip.offset = Math.round(nextOff * 1000) / 1000;
+        const lp = Math.max(0, Math.min(99, (clip.offset / drag.dur) * 100));
+        el.style.left = `${lp.toFixed(3)}%`;
+        if (track.offsetBadgeEl) {
+          track.offsetBadgeEl.textContent = `+${clip.offset.toFixed(2)}s`;
+          track.offsetBadgeEl.classList.remove("hidden");
+        }
+        syncLegacyClipProps(track);
+        if (track.offsetValEl) track.offsetValEl.textContent = `${track.offset > 0 ? "+" : ""}${track.offset.toFixed(2)}s`;
+      }
+    });
+    const endClipDrag = (e) => {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      const wasMoved = drag.moved;
+      const clientX = drag.startX;
+      drag = null;
+      el.classList.remove("is-dragging");
+      if (track.offsetBadgeEl) track.offsetBadgeEl.classList.add("hidden");
+      if (wasMoved) {
+        const nextDur = getMasterDuration();
+        if (nextDur > 0) buildDawRuler(nextDur);
+        if (state.mixer.playing) syncTracksToGlobalTime(getCurrentMixerTime(), true);
+        renderTrackClips(track);
+        saveDawStateToServer(true);
+      } else {
+        const r = layer.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (clientX - r.left) / (r.width || 1)));
+        seekMixerTo(ratio * getMasterDuration());
+      }
+    };
+    el.addEventListener("pointerup", endClipDrag);
+    el.addEventListener("pointercancel", endClipDrag);
+
+    // Trim Left / Right per clip
+    const wireClipTrim = (handle, side) => {
+      let td = null;
+      handle.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        selectDawClip(track, clip);
+        const cb = getClipBounds(track, clip);
+        if (cb.rawDur <= 0) return;
+        td = {
+          id: e.pointerId, startX: e.clientX,
+          layerW: layer.getBoundingClientRect().width || 1,
+          dur: Math.max(1, getMasterDuration()),
+          origStart: cb.trimStart, origEnd: cb.effEnd, origOff: cb.startOnTimeline, rawDur: cb.rawDur,
+        };
+        handle.classList.add("is-trimming");
+        handle.setPointerCapture?.(e.pointerId);
+      });
+      handle.addEventListener("pointermove", (e) => {
+        if (!td || e.pointerId !== td.id) return;
+        const dSec = ((e.clientX - td.startX) / td.layerW) * td.dur;
+        if (side === "left") {
+          const nextTrim = Math.max(0, Math.min(td.origEnd - 0.12, td.origStart + dSec));
+          clip.trimStart = Math.round(nextTrim * 1000) / 1000;
+          clip.offset = Math.max(0, Math.round((td.origOff + (nextTrim - td.origStart)) * 1000) / 1000);
+        } else {
+          const nextEnd = Math.max(td.origStart + 0.12, Math.min(td.rawDur, td.origEnd + dSec));
+          clip.trimEnd = Math.round(nextEnd * 1000) / 1000;
+        }
+        const nb = getClipBounds(track, clip);
+        el.style.left = `${Math.max(0, Math.min(99, (nb.startOnTimeline / td.dur) * 100)).toFixed(3)}%`;
+        el.style.width = `${Math.max(0.6, (nb.clipDur / td.dur) * 100).toFixed(3)}%`;
+        if (track.peaks?.length) drawOrganicWaveform(wave, track.peaks, track.color, nb.rawDur, nb.trimStart, nb.effEnd, clip.gain);
+        syncLegacyClipProps(track);
+      });
+      const endT = (e) => {
+        if (!td || (e && e.pointerId !== td.id)) return;
+        td = null;
+        handle.classList.remove("is-trimming");
+        saveDawStateToServer(true);
+      };
+      handle.addEventListener("pointerup", endT);
+      handle.addEventListener("pointercancel", endT);
+    };
+    wireClipTrim(trimL, "left");
+    wireClipTrim(trimR, "right");
+
+    // Right-click menu on individual clip
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      selectDawClip(track, clip);
+      openContextMenu(e.clientX, e.clientY, [
+        { icon: "✂", label: "Cortar clipe na agulha (S)", primary: true, onClick: () => splitSelectedTrackAtPlayhead(track) },
+        { icon: "⧉", label: "Duplicar clipe (Ctrl+D)", onClick: () => duplicateSelectedClip() },
+        { icon: clip.muted ? "🔊" : "🔇", label: clip.muted ? "Ativar som deste clipe" : "Silenciar este clipe", onClick: () => { clip.muted = !clip.muted; renderTrackClips(track); applyMixerVolumes(); saveDawStateToServer(true); } },
+        { icon: "↺", label: "Restaurar Trim (clipe inteiro)", onClick: () => { clip.trimStart = 0; clip.trimEnd = null; syncLegacyClipProps(track); renderTrackClips(track); saveDawStateToServer(true); } },
+        ...(track.clips.length > 1 ? [{ sep: true }, { icon: "×", label: "Excluir este clipe (Del)", danger: true, onClick: () => deleteSelectedClip() }] : []),
+      ]);
+    });
+
+    layer.appendChild(el);
+    if (track.peaks?.length) {
+      requestAnimationFrame(() => drawOrganicWaveform(wave, track.peaks, track.color, b.rawDur, b.trimStart, b.effEnd, clip.gain));
+    }
+  });
+}
+
+function drawWaveform(track, progressRatio = 0, force = false) {
+  if (track.clipsLayerEl) {
+    if (force) renderTrackClips(track);
+    return;
+  }
+  const canvas = track.canvas;
+  if (!canvas || !track.peaks || !track.peaks.length) return;
+  const { rawDur, trimStart, effEnd } = getTrackClipBounds(track);
+  drawOrganicWaveform(canvas, track.peaks, track.color, rawDur, trimStart, effEnd, 1.0);
 }
 
 async function loadTrackPeaks(folder, track) {
@@ -2216,10 +2626,14 @@ async function loadTrackPeaks(folder, track) {
     const data = await apiJson(`/api/files/stem-peaks/${encodeSegment(folder)}/${encodeSegment(track.filename)}`);
     if (data && Array.isArray(data.peaks) && data.peaks.length) {
       track.peaks = data.peaks;
-      syncWaveformCanvasSize(track);
-      const dur = getMasterDuration();
-      const cur = getCurrentMixerTime();
-      drawWaveform(track, dur > 0 ? cur / dur : 0, true);
+      if (track.clipsLayerEl) {
+        renderTrackClips(track);
+      } else {
+        syncWaveformCanvasSize(track);
+        const dur = getMasterDuration();
+        const cur = getCurrentMixerTime();
+        drawWaveform(track, dur > 0 ? cur / dur : 0, true);
+      }
     }
   } catch {
     // waveform is optional
@@ -3264,6 +3678,7 @@ function collectCurrentDawState() {
       offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
       trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
       trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
+      clips: (!t.empty && t.kind !== "midi" && t.kind !== "drums") ? serializeTrackClips(t) : undefined,
       volume: t.volume,
       pan: t.pan || 0,
       muted: Boolean(t.muted),
@@ -3273,6 +3688,7 @@ function collectCurrentDawState() {
       instrument: t.instrument,
       octave: t.octave,
       bars: t.bars,
+      loop_reps: t.loopReps,
       notes: t.kind === "midi" ? normalizeMidiNotes(t.notes) : undefined,
       pattern: t.kind === "drums" ? t.pattern : undefined,
       swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
@@ -3293,9 +3709,11 @@ async function saveDawStateToServer(silent = false) {
     offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
     trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
     trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
+    clips: (!t.empty && t.kind !== "midi" && t.kind !== "drums") ? serializeTrackClips(t) : undefined,
     instrument: t.instrument,
     octave: t.octave,
     bars: t.bars,
+    loop_reps: t.loopReps,
     notes: t.kind === "midi" ? normalizeMidiNotes(t.notes) : undefined,
     pattern: t.kind === "drums" ? t.pattern : undefined,
     swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
@@ -4120,20 +4538,24 @@ let tlDomCache = null;
 function applyMixerVolumes() {
   const anySolo = state.mixer.tracks.some((t) => t.solo);
   const master = Math.max(0, Math.min(1, state.mixer.master ?? 1.0));
+  const curTime = getCurrentMixerTime();
   for (const t of state.mixer.tracks) {
     const audible = anySolo ? t.solo && !t.muted : !t.muted;
-    const effectiveVol = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
+    const ac = (!t.empty && t.audio) ? (t._activeClip || findActiveClipAt(t, curTime)) : null;
+    const clipGain = ac ? Math.max(0, Math.min(2, Number(ac.gain ?? 1))) : 1;
+    const effectiveVol = audible ? Math.max(0, Math.min(2, t.volume * master * clipGain)) : 0;
+    const displayVol = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
     if (t.gainNode) {
       smoothParam(t.gainNode.gain, effectiveVol, 0.015);
       if (t.audio) t.audio.volume = 1.0;
     } else if (t.audio) {
-      t.audio.volume = effectiveVol;
+      t.audio.volume = Math.min(1, effectiveVol);
     }
     if (t.panNode) {
       smoothParam(t.panNode.pan, Math.max(-1, Math.min(1, t.pan || 0)), 0.015);
     }
     if (t.dbEl) {
-      t.dbEl.textContent = t.empty ? "Vazia" : (audible ? volumeToDb(effectiveVol) : "-∞ dB");
+      t.dbEl.textContent = t.empty ? "Vazia" : (audible ? volumeToDb(displayVol) : "-∞ dB");
     }
     if (t.audio) {
       t.audio.playbackRate = state.mixer.speed;
@@ -4150,7 +4572,8 @@ function getMasterDuration() {
   for (const t of state.mixer.tracks) {
     if (t.kind === "midi" || t.kind === "drums") {
       hasVirtual = true;
-      const barsDur = Math.max(1, Number(t.bars || 1)) * 4 * (60 / Math.max(40, Number(state.mixer.targetBpm || 120)));
+      const totalBars = Math.max(1, Number(t.bars || 1)) * Math.max(1, Number(t.loopReps || 1));
+      const barsDur = totalBars * 4 * (60 / Math.max(40, Number(state.mixer.targetBpm || 120)));
       const end = Math.max(0, Number(t.offset || 0)) + Math.max(32, barsDur);
       if (end > maxDur) maxDur = end;
     } else if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > 0) {
@@ -4166,13 +4589,15 @@ function syncTracksToGlobalTime(globalTime, shouldPlay) {
   const baseSpeed = state.mixer.speed || 1.0;
   for (const track of state.mixer.tracks) {
     if (!track.audio || track.empty) continue;
-    const { rawDur, trimStart, effEnd, startOnTimeline, endOnTimeline } = getTrackClipBounds(track);
-    if (globalTime < startOnTimeline || (rawDur > 0 && globalTime >= endOnTimeline)) {
+    const ac = findActiveClipAt(track, globalTime);
+    track._activeClip = ac;
+    if (!ac) {
       if (!track.audio.paused) {
         try { track.audio.pause(); } catch {}
       }
       continue;
     }
+    const { rawDur, trimStart, effEnd, startOnTimeline } = getClipBounds(track, ac);
     const fileTarget = Math.max(trimStart, Math.min(effEnd || rawDur || 99999, trimStart + (globalTime - startOnTimeline)));
     try {
       track.audio.playbackRate = baseSpeed;
@@ -4185,6 +4610,7 @@ function syncTracksToGlobalTime(globalTime, shouldPlay) {
       track.audio.play().catch(() => {});
     }
   }
+  applyMixerVolumes();
 }
 
 function seekMixerTo(seconds) {
@@ -4265,7 +4691,7 @@ function updateMixerTimeline() {
   const ratio = duration > 0 ? cur / duration : 0;
   if (dom.playhead) dom.playhead.style.left = `${(ratio * 100).toFixed(2)}%`;
   if (dom.gPlayhead && window.innerWidth > 640) {
-    const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 200 : 252);
+    const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
     dom.gPlayhead.style.display = "block";
     dom.gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
   }
@@ -4321,13 +4747,19 @@ function updateMixerTimeline() {
   if (state.mixer.playing) {
     const baseSpeed = state.mixer.speed || 1.0;
     const nowPerf = performance.now();
+    let gainChanged = false;
     for (const t of state.mixer.tracks) {
       if (!t.audio || t.empty) continue;
-      const { rawDur, trimStart, effEnd, startOnTimeline, endOnTimeline } = getTrackClipBounds(t);
-      if (cur < startOnTimeline || (rawDur > 0 && cur >= endOnTimeline)) {
+      const ac = findActiveClipAt(t, cur);
+      if (ac !== t._activeClip) {
+        t._activeClip = ac;
+        gainChanged = true;
+      }
+      if (!ac) {
         if (!t.audio.paused) { try { t.audio.pause(); } catch {} }
         continue;
       }
+      const { trimStart, effEnd, startOnTimeline } = getClipBounds(t, ac);
       const fileTarget = trimStart + (cur - startOnTimeline);
       if (t.audio.paused) {
         try { t.audio.currentTime = Math.min(fileTarget, effEnd || fileTarget); t.audio.playbackRate = baseSpeed; } catch {}
@@ -4349,6 +4781,7 @@ function updateMixerTimeline() {
         }
       }
     }
+    if (gainChanged) applyMixerVolumes();
     state.mixer.rafId = requestAnimationFrame(updateMixerTimeline);
   }
 }
@@ -4371,6 +4804,7 @@ async function exportMixerMix(format = "mp3", triggerBtn = null, sampleRate = 48
     offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
     trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
     trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
+    clips: serializeTrackClips(t),
     pan: t.pan ?? 0,
     solo: Boolean(t.solo),
     muted: anySolo ? !(t.solo && !t.muted) : t.muted,
@@ -4835,6 +5269,10 @@ function openMixer(stemMeta) {
     const initTrimEnd = (rawTrimEnd !== null && rawTrimEnd !== undefined && Number(rawTrimEnd) > initTrimStart + 0.05)
       ? Number(rawTrimEnd)
       : null;
+    const initClips = (!isEmptyTrack && !isVirtualTrack)
+      ? normalizeTrackClips(savedTr?.clips || stem.clips, initOffset, initTrimStart, initTrimEnd)
+      : [];
+    const initLoopReps = Math.max(1, Math.min(32, Number(savedTr?.loop_reps ?? stem.loop_reps ?? 1) || 1));
 
     const slider = document.createElement("input");
     slider.type = "range";
@@ -5013,9 +5451,12 @@ function openMixer(stemMeta) {
       offset: initOffset,
       trimStart: initTrimStart,
       trimEnd: initTrimEnd,
+      clips: initClips,
+      _activeClip: null,
       instrument: savedTr?.instrument || stem.instrument || "piano",
       octave: Number(savedTr?.octave || stem.octave || 4),
       bars: Number(savedTr?.bars || stem.bars || 1),
+      loopReps: initLoopReps,
       notes: isMidiTrack ? normalizeMidiNotes(savedTr?.notes || stem.notes || []) : undefined,
       pattern: isDrumTrack ? (savedTr?.pattern || stem.pattern || null) : undefined,
       swing: isDrumTrack ? Number(savedTr?.swing ?? stem.swing ?? 0) : 0,
@@ -5125,7 +5566,15 @@ function openMixer(stemMeta) {
     offIncBtn.className = "btn btn-ghost btn-xs";
     offIncBtn.textContent = "›";
     const applyTrackOffset = (nextVal, persist = true) => {
-      track.offset = Math.max(0, Math.min(600, Math.round(nextVal * 100) / 100));
+      const clamped = Math.max(0, Math.min(600, Math.round(nextVal * 100) / 100));
+      const delta = clamped - Number(track.offset || 0);
+      track.offset = clamped;
+      if (Array.isArray(track.clips) && track.clips.length) {
+        for (const cl of track.clips) {
+          cl.offset = Math.max(0, Math.min(600, Math.round((Number(cl.offset || 0) + delta) * 1000) / 1000));
+        }
+        syncLegacyClipProps(track);
+      }
       offValEl.textContent = fmtOffset(track.offset);
       offValEl.classList.toggle("is-shifted", Math.abs(track.offset) >= 0.01);
       const dur = getMasterDuration();
@@ -5143,6 +5592,8 @@ function openMixer(stemMeta) {
       if (state.mixer.playing) syncTracksToGlobalTime(cur, true);
       if (persist) saveDawStateToServer(true);
     };
+    track.offsetValEl = offValEl;
+    track.offsetBadgeEl = offsetBadge;
     offDecBtn.addEventListener("click", (e) => { e.stopPropagation(); applyTrackOffset((track.offset || 0) - 0.05); });
     offIncBtn.addEventListener("click", (e) => { e.stopPropagation(); applyTrackOffset((track.offset || 0) + 0.05); });
     offValEl.addEventListener("click", (e) => { e.stopPropagation(); applyTrackOffset(0); });
@@ -5204,19 +5655,17 @@ function openMixer(stemMeta) {
     const headCol = document.createElement("div");
     headCol.className = "track-header-col";
     const headTop = document.createElement("div");
-    headTop.className = "track-head-top";
+    headTop.className = "track-head-row-name";
     const trackNum = document.createElement("span");
     trackNum.className = "track-num";
     trackNum.textContent = String(stemIdx + 1).padStart(2, "0");
     labelWrap.prepend(trackNum);
-    headTop.append(labelWrap, msBtns);
 
     const headVol = document.createElement("div");
-    headVol.className = "track-head-vol";
-    headVol.append(slider, pctEl);
+    headVol.className = "track-head-row-vol";
 
     const headBottom = document.createElement("div");
-    headBottom.className = "track-head-bottom";
+    headBottom.className = "track-head-row-btns";
     dlLink.className = "btn btn-ghost btn-xs";
     dlLink.textContent = "↓";
     dlLink.title = `Baixar ${stem.filename}`;
@@ -5391,36 +5840,53 @@ function openMixer(stemMeta) {
       openContextMenu(e.clientX, e.clientY, buildTrackCtxItems());
     });
 
-    headBottom.append(panWrap, dbEl, offsetCtrl, vuMeter, moveWrap, trMoreBtn);
-    headCol.append(headTop, headVol, headBottom);
+    const miniHeadActions = document.createElement("div");
+    miniHeadActions.className = "track-head-actions-mini";
+    miniHeadActions.append(moveWrap, trMoreBtn);
+    headTop.append(labelWrap, miniHeadActions);
+
+    const panDbWrap = document.createElement("div");
+    panDbWrap.className = "track-pan-db";
+    panDbWrap.append(panWrap, dbEl);
+    headBottom.append(msBtns, panDbWrap);
+
+    headVol.append(slider, pctEl, offsetCtrl, vuMeter);
+    headCol.append(headTop, headBottom, headVol);
 
     const waveCol = document.createElement("div");
     waveCol.className = "track-wave-col";
     if (isMidiTrack || isDrumTrack) {
       const lane = document.createElement("div");
-      lane.className = isMidiTrack ? "midi-lane-preview" : "drum-lane-preview";
+      lane.className = `${isMidiTrack ? "midi-lane-preview" : "drum-lane-preview"} daw-midi-clip`;
       lane.dataset.trackKey = track.key;
-      lane.title = "Arraste para alinhar o início da faixa no tempo da música (≥ 0.00s) • Clique para editar";
-      const info = document.createElement("div");
+      lane.title = "Arraste o corpo para sincronizar • Arraste a borda direita para esticar/encurtar compassos • Clique para editar";
+
+      const hdr = document.createElement("div");
+      hdr.className = "daw-midi-clip-hdr";
       const strong = document.createElement("strong");
+      const repsInit = Math.max(1, Number(track.loopReps || 1));
+      const totalBarsInit = Math.max(1, Number(track.bars || 1)) * repsInit;
       strong.textContent = isMidiTrack
-        ? `MIDI • ${track.instrument || "piano"} (${Array.isArray(track.notes) ? track.notes.length : (track.notes ? track.notes.size : 0)} notas)`
-        : `Bateria • 16 steps`;
-      const small = document.createElement("small");
-      small.style.display = "block";
-      small.className = "muted-sm";
-      small.textContent = "Arraste para sincronizar • Clique para editar";
-      info.append(strong, small);
-      const editBtn = document.createElement("button");
-      editBtn.type = "button";
-      editBtn.className = "btn btn-secondary btn-xs";
-      editBtn.textContent = "Editar";
-      lane.append(info, editBtn);
+        ? `MIDI • ${track.instrument || "piano"}`
+        : `Bateria • ${Object.values(track.pattern || {})[0]?.length || 16} steps`;
+      const barsBadge = document.createElement("span");
+      barsBadge.className = "daw-midi-bars-badge";
+      barsBadge.textContent = `${totalBarsInit} comp.`;
+      hdr.append(strong, barsBadge);
+
+      const miniCanvas = document.createElement("canvas");
+      miniCanvas.className = "midi-clip-canvas";
+
+      const stretch = document.createElement("div");
+      stretch.className = "midi-clip-stretch";
+      stretch.title = "Arraste para aumentar ou diminuir a duração em compassos (1–32)";
+
+      lane.append(hdr, miniCanvas, stretch);
 
       // Drag virtual clip horizontally (>= 0.00s) directly on the timeline!
       let vDrag = null;
       lane.addEventListener("pointerdown", (e) => {
-        if (e.target.closest("button")) return;
+        if (e.target.closest(".midi-clip-stretch, button")) return;
         const dur = getMasterDuration();
         if (dur <= 0) return;
         vDrag = { id: e.pointerId, startX: e.clientX, startOffset: Number(track.offset || 0), moved: false, w: waveCol.getBoundingClientRect().width || 1, dur };
@@ -5446,10 +5912,49 @@ function openMixer(stemMeta) {
       };
       lane.addEventListener("pointerup", endVDrag);
       lane.addEventListener("pointercancel", endVDrag);
-      editBtn.addEventListener("click", (e) => { e.stopPropagation(); window.MusiqueStudioPro?.selectVirtualTrack?.(track); });
+
+      // Stretch right edge to adjust loopReps (compassos) live!
+      let sDrag = null;
+      stretch.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        const dur = Math.max(1, getMasterDuration());
+        const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
+        const oneLoopSec = Math.max(1, Number(track.bars || 1)) * 4 * (60 / bpm);
+        sDrag = {
+          id: e.pointerId, startX: e.clientX, startReps: Math.max(1, Number(track.loopReps || 1)),
+          w: waveCol.getBoundingClientRect().width || 1, dur, oneLoopSec,
+        };
+        stretch.classList.add("is-stretching");
+        stretch.setPointerCapture?.(e.pointerId);
+      });
+      stretch.addEventListener("pointermove", (e) => {
+        if (!sDrag || e.pointerId !== sDrag.id) return;
+        const dx = e.clientX - sDrag.startX;
+        const dSec = (dx / sDrag.w) * sDrag.dur;
+        const nextReps = Math.max(1, Math.min(32, Math.round(sDrag.startReps + (dSec / sDrag.oneLoopSec))));
+        if (nextReps !== track.loopReps) {
+          track.loopReps = nextReps;
+          barsBadge.textContent = `${Math.max(1, Number(track.bars || 1)) * nextReps} comp.`;
+          positionVirtualClip(track, getMasterDuration());
+        }
+      });
+      const endStretch = (e) => {
+        if (!sDrag || (e && e.pointerId !== sDrag.id)) return;
+        sDrag = null;
+        stretch.classList.remove("is-stretching");
+        const dur = getMasterDuration();
+        if (dur > 0) buildDawRuler(dur);
+        positionVirtualClip(track, dur);
+        saveDawStateToServer(true);
+      };
+      stretch.addEventListener("pointerup", endStretch);
+      stretch.addEventListener("pointercancel", endStretch);
 
       track.previewEl = lane;
       track.previewTitleEl = strong;
+      track.previewBarsBadge = barsBadge;
+      track.previewCanvas = miniCanvas;
       track.waveColEl = waveCol;
       waveCol.appendChild(lane);
       requestAnimationFrame(() => positionVirtualClip(track, getMasterDuration()));
@@ -5475,58 +5980,23 @@ function openMixer(stemMeta) {
       emptyLane.append(txt, loadAudioBtn);
       waveCol.appendChild(emptyLane);
     } else {
-      waveCol.appendChild(canvas);
+      const clipsLayer = document.createElement("div");
+      clipsLayer.className = "track-clips-layer";
+      clipsLayer.addEventListener("pointerdown", (e) => {
+        if (e.target !== clipsLayer) return;
+        selectDawClip(track, null);
+        const dur = getMasterDuration();
+        if (dur > 0) {
+          const r = clipsLayer.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1)));
+          seekMixerTo(ratio * dur);
+        }
+      });
+      track.clipsLayerEl = clipsLayer;
+      track.waveColEl = waveCol;
+      waveCol.appendChild(clipsLayer);
       waveCol.appendChild(offsetBadge);
-
-      const trimLeft = document.createElement("div");
-      trimLeft.className = "clip-trim-handle clip-trim-left";
-      trimLeft.title = "Arraste para aparar o início da faixa (Trim Esquerdo)";
-      const trimRight = document.createElement("div");
-      trimRight.className = "clip-trim-handle clip-trim-right";
-      trimRight.title = "Arraste para aparar o fim da faixa (Trim Direito)";
-      track.trimLeftEl = trimLeft;
-      track.trimRightEl = trimRight;
-
-      const wireTrimDrag = (handle, side) => {
-        let td = null;
-        handle.addEventListener("pointerdown", (e) => {
-          if (e.button !== 0) return;
-          e.preventDefault(); e.stopPropagation();
-          const b = getTrackClipBounds(track);
-          const dur = getMasterDuration();
-          if (dur <= 0 || b.rawDur <= 0) return;
-          td = {
-            id: e.pointerId, startX: e.clientX, width: canvas.getBoundingClientRect().width || 1,
-            dur, origStart: b.trimStart, origEnd: b.effEnd, origOff: b.startOnTimeline, rawDur: b.rawDur,
-          };
-          handle.classList.add("is-trimming");
-          handle.setPointerCapture?.(e.pointerId);
-        });
-        handle.addEventListener("pointermove", (e) => {
-          if (!td || e.pointerId !== td.id) return;
-          const dSec = ((e.clientX - td.startX) / td.width) * td.dur;
-          if (side === "left") {
-            const nextTrim = Math.max(0, Math.min(td.origEnd - 0.15, td.origStart + dSec));
-            track.trimStart = Math.round(nextTrim * 1000) / 1000;
-            track.offset = Math.max(0, Math.round((td.origOff + (nextTrim - td.origStart)) * 1000) / 1000);
-          } else {
-            const nextEnd = Math.max(td.origStart + 0.15, Math.min(td.rawDur, td.origEnd + dSec));
-            track.trimEnd = Math.round(nextEnd * 1000) / 1000;
-          }
-          drawWaveform(track, 0, true);
-        });
-        const endTrim = (e) => {
-          if (!td || (e && e.pointerId !== td.id)) return;
-          td = null;
-          handle.classList.remove("is-trimming");
-          saveDawStateToServer(true);
-        };
-        handle.addEventListener("pointerup", endTrim);
-        handle.addEventListener("pointercancel", endTrim);
-      };
-      wireTrimDrag(trimLeft, "left");
-      wireTrimDrag(trimRight, "right");
-      waveCol.append(trimLeft, trimRight);
+      requestAnimationFrame(() => renderTrackClips(track));
     }
 
     const panKnob = createRotaryKnob({
@@ -5685,6 +6155,7 @@ function handleKeydown(e) {
   if (e.ctrlKey || e.metaKey) {
     const kl = e.key.toLowerCase();
     if (kl === "s") { e.preventDefault(); saveDawStateToServer(false); return; }
+    if (kl === "d" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); duplicateSelectedClip(); return; }
     if (kl === "e") { e.preventDefault(); $("btn-daw-export-open")?.click(); return; }
     if (kl === "t" && !e.shiftKey) { e.preventDefault(); addEmptyDawTrack(); return; }
     if (e.shiftKey && kl === "a") { e.preventDefault(); $("btn-daw-add-audio")?.click(); return; }
@@ -5741,6 +6212,9 @@ function handleKeydown(e) {
   } else if (e.code === "KeyS" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     splitSelectedTrackAtPlayhead();
+  } else if ((e.key === "Delete" || e.key === "Backspace") && !window.MusiqueStudioPro?.isPianoRollFocused?.() && state.mixer.selectedClip) {
+    e.preventDefault();
+    deleteSelectedClip();
   } else if (e.code === "KeyM" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     addDawMarkerAtPlayhead();
@@ -7992,53 +8466,119 @@ function openTrackFxWindow(track, initialTab = "rt") {
 }
 
 async function splitSelectedTrackAtPlayhead(explicitTrack = null) {
+  const selClipTrack = state.mixer.selectedClip
+    ? state.mixer.tracks.find((t) => t.key === state.mixer.selectedClip.trackKey && !t.empty && t.audio)
+    : null;
   const tr = explicitTrack
+    || selClipTrack
     || state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey && !t.empty && t.audio)
     || state.mixer.tracks.find((t) => !t.empty && t.audio);
   if (!tr || tr.empty || !tr.audio) {
-    showToast("Selecione uma faixa de áudio para cortar.", "info");
+    showToast("Selecione um clipe de áudio para cortar.", "info");
     return;
+  }
+  if (!Array.isArray(tr.clips) || !tr.clips.length) {
+    tr.clips = normalizeTrackClips(null, tr.offset, tr.trimStart, tr.trimEnd);
   }
   const cutTimeline = getCurrentMixerTime();
-  const { trimStart, effEnd, startOnTimeline, endOnTimeline } = getTrackClipBounds(tr);
-  if (cutTimeline <= startOnTimeline + 0.08 || (endOnTimeline > 0 && cutTimeline >= endOnTimeline - 0.08)) {
-    showToast("Posicione a agulha dentro do áudio da faixa selecionada e aperte S para cortar.", "info");
+  // Pick the clip covering cutTimeline (prefer currently selected clip if on this track)
+  let targetClip = null;
+  if (state.mixer.selectedClip?.trackKey === tr.key) {
+    const sc = tr.clips.find((c) => c.id === state.mixer.selectedClip.clipId);
+    if (sc) {
+      const sb = getClipBounds(tr, sc);
+      if (cutTimeline > sb.startOnTimeline + 0.06 && (sb.endOnTimeline <= 0 || cutTimeline < sb.endOnTimeline - 0.06)) {
+        targetClip = sc;
+      }
+    }
+  }
+  if (!targetClip) {
+    targetClip = tr.clips.find((c) => {
+      const cb = getClipBounds(tr, c);
+      return cutTimeline > cb.startOnTimeline + 0.06 && (cb.endOnTimeline <= 0 || cutTimeline < cb.endOnTimeline - 0.06);
+    }) || null;
+  }
+  if (!targetClip) {
+    showToast("Posicione a agulha dentro do clipe de áudio e aperte S para cortar (nada é excluído).", "info");
     return;
   }
-  const localCut = Math.round((trimStart + (cutTimeline - startOnTimeline)) * 1000) / 1000;
-  const origTrimEnd = tr.trimEnd != null ? tr.trimEnd : (effEnd > 0 ? Math.round(effEnd * 1000) / 1000 : null);
-  const idx = state.mixer.tracks.indexOf(tr);
-  if (idx < 0) return;
+  const cb = getClipBounds(tr, targetClip);
+  const localCut = Math.round((cb.trimStart + (cutTimeline - cb.startOnTimeline)) * 1000) / 1000;
+  const origTrimEnd = targetClip.trimEnd != null ? targetClip.trimEnd : (cb.effEnd > 0 ? Math.round(cb.effEnd * 1000) / 1000 : null);
+  const ci = tr.clips.indexOf(targetClip);
+  if (ci < 0) return;
 
-  tr.trimEnd = localCut;
-  const baseLabel = String(tr.label || "Faixa").replace(/\s*\(Parte\s+\d+\)$/i, "");
+  targetClip.trimEnd = localCut;
   const part2 = {
-    key: `${tr.key}_cut_${Date.now().toString(36)}`,
-    kind: "audio",
-    label: `${baseLabel} (Parte 2)`,
-    filename: tr.filename,
-    empty: false,
+    id: makeClipId(),
     offset: Math.round(cutTimeline * 1000) / 1000,
     trimStart: localCut,
     trimEnd: origTrimEnd,
-    volume: tr.volume,
-    pan: tr.pan || 0,
-    muted: Boolean(tr.muted),
-    solo: Boolean(tr.solo),
-    eqGains: [...(tr.eqGains || [0, 0, 0])],
-    fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, tr.fx || {}),
+    gain: Number(targetClip.gain ?? 1),
+    muted: Boolean(targetClip.muted),
   };
-  state.mixer.tracks.splice(idx + 1, 0, part2);
-  const savedOk = await saveDawStateToServer(true);
-  if (savedOk && state.mixer.folder) {
-    const meta = (state.library.stems || []).find((s) => s.folder === state.mixer.folder);
-    const keepTime = cutTimeline;
-    if (meta) {
-      openMixer(meta);
-      seekMixerTo(keepTime);
-    }
-    showToast(`Faixa cortada em ${formatTimeDaw(cutTimeline)}! Mova ou exclua qualquer parte.`);
+  tr.clips.splice(ci + 1, 0, part2);
+  syncLegacyClipProps(tr);
+  renderTrackClips(tr);
+  selectDawClip(tr, part2);
+  if (state.mixer.playing) syncTracksToGlobalTime(cutTimeline, true);
+  await saveDawStateToServer(true);
+  showToast(`Clipe cortado em ${formatTimeDaw(cutTimeline)} — ambas as partes mantidas na mesma faixa!`);
+}
+
+function deleteSelectedClip() {
+  const sc = state.mixer.selectedClip;
+  if (!sc) {
+    showToast("Clique em um clipe de áudio primeiro para excluir.", "info");
+    return;
   }
+  const tr = state.mixer.tracks.find((t) => t.key === sc.trackKey);
+  if (!tr || !Array.isArray(tr.clips)) return;
+  if (tr.clips.length <= 1) {
+    showToast("Este é o único clipe da faixa. Use o menu ⋯ para excluir a faixa inteira ou silencie o clipe.", "info");
+    return;
+  }
+  const idx = tr.clips.findIndex((c) => c.id === sc.clipId);
+  if (idx < 0) return;
+  tr.clips.splice(idx, 1);
+  syncLegacyClipProps(tr);
+  const nextSel = tr.clips[Math.max(0, idx - 1)] || tr.clips[0] || null;
+  state.mixer.selectedClip = nextSel ? { trackKey: tr.key, clipId: nextSel.id } : null;
+  renderTrackClips(tr);
+  applyMixerVolumes();
+  const dur = getMasterDuration();
+  if (dur > 0) buildDawRuler(dur);
+  saveDawStateToServer(true);
+  showToast("Clipe removido da faixa!");
+}
+
+function duplicateSelectedClip() {
+  const sc = state.mixer.selectedClip;
+  if (!sc) {
+    showToast("Clique em um clipe de áudio primeiro para duplicar.", "info");
+    return;
+  }
+  const tr = state.mixer.tracks.find((t) => t.key === sc.trackKey);
+  if (!tr || !Array.isArray(tr.clips)) return;
+  const orig = tr.clips.find((c) => c.id === sc.clipId);
+  if (!orig) return;
+  const ob = getClipBounds(tr, orig);
+  const dup = {
+    id: makeClipId(),
+    offset: Math.round((ob.endOnTimeline > 0 ? ob.endOnTimeline : ob.startOnTimeline + 4) * 1000) / 1000,
+    trimStart: orig.trimStart,
+    trimEnd: orig.trimEnd,
+    gain: Number(orig.gain ?? 1),
+    muted: Boolean(orig.muted),
+  };
+  tr.clips.push(dup);
+  syncLegacyClipProps(tr);
+  renderTrackClips(tr);
+  selectDawClip(tr, dup);
+  const dur = getMasterDuration();
+  if (dur > 0) buildDawRuler(dur);
+  saveDawStateToServer(true);
+  showToast("Clipe duplicado na mesma faixa!");
 }
 
 function closeTrackFxWindow() {
@@ -8254,13 +8794,13 @@ function initFloatingFxWindow() {
     let tDrag = null;
     tcpRes.addEventListener("pointerdown", (e) => {
       e.preventDefault(); e.stopPropagation();
-      tDrag = { id: e.pointerId, startX: e.clientX, startW: state.mixer.tcpWidth || 252 };
+      tDrag = { id: e.pointerId, startX: e.clientX, startW: state.mixer.tcpWidth || 296 };
       tcpRes.classList.add("is-resizing");
       tcpRes.setPointerCapture?.(e.pointerId);
     });
     tcpRes.addEventListener("pointermove", (e) => {
       if (!tDrag || e.pointerId !== tDrag.id) return;
-      const nw = Math.max(190, Math.min(380, Math.round(tDrag.startW + (e.clientX - tDrag.startX))));
+      const nw = Math.max(220, Math.min(420, Math.round(tDrag.startW + (e.clientX - tDrag.startX))));
       state.mixer.tcpWidth = nw;
       panel.style.setProperty("--tcp-width", `${nw}px`);
     });
@@ -8608,8 +9148,15 @@ function positionVirtualClip(track, totalDur) {
   if (!track?.previewEl) return;
   const dur = Math.max(1, Number(totalDur || getMasterDuration() || 60));
   const effStart = Math.max(0, Number(state.mixer.gridOffset || 0)) + Math.max(0, Number(track.offset || 0));
-  const pct = Math.max(0, Math.min(88, (effStart / dur) * 100));
-  track.previewEl.style.marginLeft = `${pct.toFixed(2)}%`;
+  const pct = Math.max(0, Math.min(92, (effStart / dur) * 100));
+  track.previewEl.style.marginLeft = `${pct.toFixed(3)}%`;
+  const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
+  const bars = Math.max(1, Number(track.bars || 1));
+  const reps = Math.max(1, Number(track.loopReps || 1));
+  const clipSec = bars * reps * 4 * (60 / bpm);
+  const wPct = Math.max(4, Math.min(100 - pct, (clipSec / dur) * 100));
+  track.previewEl.style.width = `${wPct.toFixed(3)}%`;
+  window.MusiqueStudioPro?.renderMidiClipPreview?.(track);
 }
 
 function setGridOffset(seconds) {
@@ -8650,7 +9197,7 @@ function adjustTimelineZoom(delta) {
 }
 
 function adjustVerticalZoom(deltaPx) {
-  state.mixer.trackHeight = Math.max(62, Math.min(180, Math.round((state.mixer.trackHeight || 84) + deltaPx)));
+  state.mixer.trackHeight = Math.max(76, Math.min(200, Math.round((state.mixer.trackHeight || 108) + deltaPx)));
   const panel = $("mixer-panel");
   if (panel) panel.style.setProperty("--track-h", `${state.mixer.trackHeight}px`);
   if ($("tl-vzoom-label")) $("tl-vzoom-label").textContent = `${state.mixer.trackHeight}px`;
@@ -8685,6 +9232,9 @@ window.__MUSIQUE_APP__ = {
   getCurrentMixerTime,
   openShortcutsModal,
   openTrackComments,
+  createRotaryKnob,
+  drawOrganicWaveform,
+  refreshAllTrackWaveforms,
   getVstPlugins: () => [...(state.vstPlugins || [])],
   switchTab,
   apiJson,

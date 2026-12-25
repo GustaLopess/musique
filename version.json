@@ -1,7 +1,7 @@
 {
-  "version": "5.6.0",
-  "tag": "v5.6.0",
-  "notes": "Fim definitivo das picotadas de audio (relogio nativo do audio em vez de hard-seeks, ajuste suave de playbackRate, FX Reverb/Chorus carregados sob demanda, bypass real do WSOLA quando tom = 0 e fim do redesenho 60fps de canvas de waveform) + Cortar/Dividir faixas estilo REAPER (tecla S ou botao Tesoura), Trim arrastando as bordas esquerda/direita do clipe, persistencia em daw_state e suporte real no FFmpeg na exportacao!",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.6.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.6.0/Musique-Setup.exe"
+  "version": "5.7.0",
+  "tag": "v5.7.0",
+  "notes": "Clipes individuais na mesma faixa com corte real (tecla S mantém ambas as partes), seleção/arraste/trim/ganho/duplicar (Ctrl+D)/excluir (Del) por clipe, waveforms orgânicas arredondadas, cabeçalho de faixa (TCP) em 3 linhas 100% legível, clipes MIDI/Bateria proporcionais com stretch em compassos, Mixer inferior elástico verticalmente com knob de Pan e escala dB, janelas flutuantes (Piano Roll, Bateria e Ferramentas) corrigidas e correção definitiva do instalador do Host VST3 (usando Python .venv).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.0/Musique-Setup.exe"
 }

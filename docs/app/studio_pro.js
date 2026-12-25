@@ -384,21 +384,117 @@
     return new Blob([out], { type: "audio/wav" });
   }
 
-  function updateTrackPreviewLabel(t) {
-    if (!t?.previewTitleEl) return;
-    if (t.kind === "midi") {
-      const cnt = ensureTrackNotes(t).length;
-      t.previewTitleEl.textContent = `MIDI • ${t.instrument || "piano"} (${cnt} nota${cnt === 1 ? "" : "s"})`;
-    } else if (t.kind === "drums") {
-      let hits = 0;
-      let steps = 16;
-      if (t.pattern) {
-        Object.values(t.pattern).forEach((arr) => {
-          if (Array.isArray(arr)) { hits += arr.filter(Boolean).length; steps = Math.max(steps, arr.length); }
+  function renderMidiClipPreview(track) {
+    const canvas = track?.previewCanvas;
+    if (!canvas || (track.kind !== "midi" && track.kind !== "drums")) return;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(48, Math.floor(rect.width || canvas.clientWidth || 160));
+    const h = Math.max(24, Math.floor(rect.height || canvas.clientHeight || 48));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+
+    const reps = Math.max(1, Number(track.loopReps || 1));
+    const repW = w / reps;
+    const color = track.color || (track.kind === "drums" ? "#38bdf8" : "#e89c4f");
+
+    // Subtle vertical bar repeat separators
+    ctx.strokeStyle = "rgba(255,255,255,0.14)";
+    ctx.lineWidth = 1;
+    for (let r = 1; r < reps; r++) {
+      const rx = Math.round(r * repW) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.lineTo(rx, h);
+      ctx.stroke();
+    }
+
+    if (track.kind === "midi") {
+      const notes = ensureTrackNotes(track);
+      if (!notes.length) {
+        ctx.fillStyle = "rgba(255,255,255,0.28)";
+        ctx.font = "11px Inter, sans-serif";
+        ctx.fillText("Clique para criar notas MIDI", 8, h / 2 + 4);
+        return;
+      }
+      const totalBeats = Math.max(1, Number(track.bars || 1)) * getTimeSigBeats();
+      let minM = 127;
+      let maxM = 0;
+      for (const n of notes) {
+        if (n.midi < minM) minM = n.midi;
+        if (n.midi > maxM) maxM = n.midi;
+      }
+      const span = Math.max(10, (maxM - minM) + 4);
+      const baseM = Math.max(0, minM - 2);
+      ctx.fillStyle = color;
+      for (let r = 0; r < reps; r++) {
+        const bx = r * repW;
+        for (const n of notes) {
+          const nx = bx + (Number(n.start || 0) / totalBeats) * repW;
+          const nw = Math.max(2.5, (Math.max(0.1, Number(n.duration || 0.25)) / totalBeats) * repW - 1);
+          const ny = h - 4 - ((n.midi - baseM) / span) * (h - 8);
+          const nh = Math.max(3, Math.min(7, (h - 8) / 8));
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") ctx.roundRect(nx, Math.max(2, ny - nh / 2), nw, nh, 2);
+          else ctx.rect(nx, Math.max(2, ny - nh / 2), nw, nh);
+          ctx.fill();
+        }
+      }
+    } else {
+      const pat = track.pattern || {};
+      const rowKeys = DRUM_ROWS.map((r) => r.key);
+      const stepsCount = Math.max(16, Number(Object.values(pat)[0]?.length || 16));
+      const rowH = Math.max(3, (h - 6) / rowKeys.length);
+      const stepW = repW / stepsCount;
+      for (let r = 0; r < reps; r++) {
+        const bx = r * repW;
+        rowKeys.forEach((rk, ri) => {
+          const arr = Array.isArray(pat[rk]) ? pat[rk] : [];
+          const ry = 3 + ri * rowH;
+          for (let s = 0; s < stepsCount; s++) {
+            const v = Number(arr[s] || 0);
+            if (v > 0) {
+              ctx.globalAlpha = v >= 2 ? 1.0 : 0.72;
+              ctx.fillStyle = color;
+              const sx = bx + s * stepW + 0.5;
+              const sw = Math.max(2, stepW - 1.5);
+              ctx.beginPath();
+              if (typeof ctx.roundRect === "function") ctx.roundRect(sx, ry + 0.5, sw, Math.max(2.5, rowH - 1.5), 2);
+              else ctx.rect(sx, ry + 0.5, sw, Math.max(2.5, rowH - 1.5));
+              ctx.fill();
+            }
+          }
         });
       }
-      t.previewTitleEl.textContent = `Bateria • ${hits} batida(s) (${steps} steps)`;
+      ctx.globalAlpha = 1.0;
     }
+  }
+
+  function updateTrackPreviewLabel(t) {
+    if (!t) return;
+    if (t.previewTitleEl) {
+      if (t.kind === "midi") {
+        const cnt = ensureTrackNotes(t).length;
+        t.previewTitleEl.textContent = `MIDI • ${t.instrument || "piano"} (${cnt})`;
+      } else if (t.kind === "drums") {
+        let hits = 0;
+        let steps = 16;
+        if (t.pattern) {
+          Object.values(t.pattern).forEach((arr) => {
+            if (Array.isArray(arr)) { hits += arr.filter(Boolean).length; steps = Math.max(steps, arr.length); }
+          });
+        }
+        t.previewTitleEl.textContent = `Bateria • ${hits} hits (${steps})`;
+      }
+    }
+    if (t.previewBarsBadge) {
+      const totalBars = Math.max(1, Number(t.bars || 1)) * Math.max(1, Number(t.loopReps || 1));
+      t.previewBarsBadge.textContent = `${totalBars} comp.`;
+    }
+    renderMidiClipPreview(t);
   }
 
   function openDockTab(tabName) {
@@ -409,7 +505,14 @@
     $("daw-dock-body")?.classList.remove("hidden");
     dock.classList.remove("is-collapsed");
     document.querySelectorAll(".dock-tab").forEach((x) => x.classList.toggle("active", x.dataset.dock === tabName));
-    document.querySelectorAll(".dock-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `dock-pane-${tabName}`));
+    document.querySelectorAll(".dock-pane").forEach((p) => {
+      // NEVER hide a pane that is popped out as a floating window!
+      if (p.classList.contains("daw-detached-win")) {
+        p.classList.remove("hidden");
+        return;
+      }
+      p.classList.toggle("hidden", p.id !== `dock-pane-${tabName}`);
+    });
     if (tabName === "console") renderConsoleMixer();
     if (tabName === "pianoroll") {
       renderPianoRoll();
@@ -587,11 +690,13 @@
       }
     }
 
-    // Continuous beat triggering for MIDI tracks (supports any start/duration!)
+    // Continuous beat triggering for MIDI & Drum tracks (respects clip length in bars * loopReps!)
     for (const tr of virtuals) {
       if (!isTrackAudible(tr)) continue;
       const localSec = relSongSec - Math.max(0, Number(tr.offset || 0));
-      if (localSec < 0) { tr._lastLocalBeat = -1; continue; }
+      const oneLoopSec = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats() * beatSec;
+      const clipTotalSec = oneLoopSec * Math.max(1, Number(tr.loopReps || 1));
+      if (localSec < 0 || localSec >= clipTotalSec) { tr._lastLocalBeat = -1; tr._lastDrumStep = -1; continue; }
       const trVol = Math.max(0, Number(tr.volume ?? 0.6)) * master;
       if (trVol <= 0.005) continue;
 
@@ -1411,35 +1516,47 @@
     }
   }
 
-  /* ==================== DETACHABLE FLOATING WINDOWS (PIANO ROLL & DRUMS) ==================== */
+  /* ==================== DETACHABLE FLOATING WINDOWS (PIANO ROLL, DRUMS & TOOLS) ==================== */
+  const DETACHABLE_PANES = {
+    "dock-pane-pianoroll": { tab: "pianoroll", left: "72px", top: "78px" },
+    "dock-pane-drums": { tab: "drums", left: "110px", top: "116px" },
+    "dock-pane-tools": { tab: "tools", left: "152px", top: "148px" },
+  };
+
   function toggleDetachPane(paneId) {
     const pane = $(paneId);
-    if (!pane) return;
+    const meta = DETACHABLE_PANES[paneId];
+    if (!pane || !meta) return;
     const willDetach = !pane.classList.contains("daw-detached-win");
     if (willDetach) {
       pane.classList.remove("hidden");
       pane.classList.add("daw-detached-win");
-      openDockTab("console"); // keep Mixer visible underneath!
+      if (!pane.style.left) pane.style.left = meta.left;
+      if (!pane.style.top) pane.style.top = meta.top;
       if (paneId === "dock-pane-pianoroll") {
         renderPianoRoll();
         if (!pro.prScrolledOnce) scrollPianoRollToC4();
       } else if (paneId === "dock-pane-drums") {
         renderDrumGrid();
+      } else if (paneId === "dock-pane-tools") {
+        renderChordHelper();
       }
+      // Keep console mixer visible in the bottom dock while floating window stays open!
+      openDockTab("console");
     } else {
       pane.classList.remove("daw-detached-win");
       pane.style.left = ""; pane.style.top = "";
-      openDockTab(paneId === "dock-pane-pianoroll" ? "pianoroll" : "drums");
+      openDockTab(meta.tab);
     }
   }
 
   function dockAllDetached() {
-    ["dock-pane-pianoroll", "dock-pane-drums"].forEach((id) => {
+    Object.entries(DETACHABLE_PANES).forEach(([id, meta]) => {
       const el = $(id);
       if (el && el.classList.contains("daw-detached-win")) {
         el.classList.remove("daw-detached-win");
         el.style.left = ""; el.style.top = "";
-        if (pro.activeDockTab !== (id === "dock-pane-pianoroll" ? "pianoroll" : "drums")) {
+        if (pro.activeDockTab !== meta.tab) {
           el.classList.add("hidden");
         }
       }
@@ -1481,17 +1598,36 @@
     if ($("chord-helper-key")) $("chord-helper-key").textContent = `${NOTE_NAMES[cfg.key_root]} ${scLabel}`;
   }
 
+  function fmtMixerDb(vol) {
+    if (vol <= 0.001) return "-∞";
+    const db = 20 * Math.log10(vol);
+    return `${db >= 0 ? "+" : ""}${db.toFixed(1)}dB`;
+  }
+
+  function makeDbScaleEl() {
+    const sc = document.createElement("div");
+    sc.className = "mixer-db-scale";
+    ["0", "-6", "-12", "-24", "-∞"].forEach((lbl) => {
+      const sp = document.createElement("span");
+      sp.textContent = lbl;
+      sc.appendChild(sp);
+    });
+    return sc;
+  }
+
   function renderConsoleMixer() {
     const box = $("daw-console-strips");
     if (!box) return;
     const st = app().state;
     const tracks = st?.mixer?.tracks || [];
+    const mkKnob = app().createRotaryKnob;
     box.innerHTML = "";
 
     const mast = document.createElement("div"); mast.className = "reaper-strip master";
     const mTop = document.createElement("div"); mTop.className = "reaper-strip-top";
-    const mVal = document.createElement("small"); mVal.className = "muted-sm"; mVal.textContent = `${Math.round((st?.mixer?.master ?? 1) * 100)}%`;
-    mTop.appendChild(mVal);
+    const mBadge = document.createElement("span"); mBadge.className = "badge"; mBadge.style.padding = "1px 7px"; mBadge.style.fontSize = "0.6rem"; mBadge.textContent = "BUS";
+    const mVal = document.createElement("span"); mVal.className = "reaper-strip-db"; mVal.textContent = fmtMixerDb(st?.mixer?.master ?? 1);
+    mTop.append(mBadge, mVal);
     const mMid = document.createElement("div"); mMid.className = "reaper-strip-mid";
     const mVu = document.createElement("div"); mVu.className = "reaper-vu-track";
     const mVuFill = document.createElement("div"); mVuFill.className = "reaper-vu-fill"; mVuFill.id = "reaper-master-vu";
@@ -1500,10 +1636,13 @@
     mFader.type = "range"; mFader.className = "console-fader"; mFader.min = "0"; mFader.max = "1"; mFader.step = "0.01"; mFader.value = String(st?.mixer?.master ?? 1);
     mFader.addEventListener("input", () => {
       st.mixer.master = Number(mFader.value);
-      mVal.textContent = `${Math.round(st.mixer.master * 100)}%`;
+      mVal.textContent = fmtMixerDb(st.mixer.master);
       app().applyMixerVolumes?.();
     });
-    mMid.append(mFader, mVu);
+    mFader.addEventListener("dblclick", () => {
+      st.mixer.master = 1.0; mFader.value = "1"; mVal.textContent = fmtMixerDb(1); app().applyMixerVolumes?.();
+    });
+    mMid.append(makeDbScaleEl(), mFader, mVu);
     const mFoot = document.createElement("div"); mFoot.className = "reaper-strip-foot"; mFoot.textContent = "MASTER";
     mast.append(mTop, mMid, mFoot);
     box.appendChild(mast);
@@ -1513,7 +1652,7 @@
       ch.className = "reaper-strip";
       ch.style.setProperty("--track-color", t.color || "#e89c4f");
       const top = document.createElement("div"); top.className = "reaper-strip-top";
-      const val = document.createElement("small"); val.className = "muted-sm"; val.textContent = `${Math.round((t.volume ?? 0.5) * 100)}%`;
+      const val = document.createElement("span"); val.className = "reaper-strip-db"; val.textContent = fmtMixerDb(t.volume ?? 0.5);
       const btns = document.createElement("div"); btns.className = "reaper-strip-btns";
       const mBtn = document.createElement("button"); mBtn.type = "button"; mBtn.className = `ms-btn${t.muted ? " active-mute" : ""}`; mBtn.textContent = "M";
       mBtn.addEventListener("click", () => { t.muted = !t.muted; mBtn.classList.toggle("active-mute", t.muted); app().applyMixerVolumes?.(); });
@@ -1523,7 +1662,21 @@
       fxBtn.title = "Abrir janela FX / VST3 desta faixa";
       fxBtn.addEventListener("click", () => app().openTrackFxWindow?.(t, "rt"));
       btns.append(mBtn, sBtn, fxBtn);
-      top.append(val, btns);
+
+      if (typeof mkKnob === "function") {
+        const panRow = document.createElement("div"); panRow.className = "reaper-strip-pan-row";
+        const panTxt = document.createElement("small"); panTxt.className = "muted-sm"; panTxt.style.fontFamily = "var(--font-mono)"; panTxt.style.fontSize = "0.62rem";
+        const fmtPan = (p) => Math.abs(p) < 0.04 ? "C" : (p < 0 ? `L${Math.round(-p * 100)}` : `R${Math.round(p * 100)}`);
+        panTxt.textContent = fmtPan(Number(t.pan || 0));
+        const pk = mkKnob({
+          min: -1, max: 1, value: Number(t.pan || 0), defaultValue: 0, small: true, title: "Pan Stereo",
+          onChange: (nv) => { t.pan = nv; panTxt.textContent = fmtPan(nv); app().applyMixerVolumes?.(); },
+        });
+        panRow.append(pk.el, panTxt);
+        top.append(btns, panRow, val);
+      } else {
+        top.append(btns, val);
+      }
 
       const mid = document.createElement("div"); mid.className = "reaper-strip-mid";
       const f = document.createElement("input"); f.type = "range"; f.className = "console-fader"; f.min = "0"; f.max = "1"; f.step = "0.01"; f.value = String(t.volume ?? 0.5);
@@ -1531,17 +1684,25 @@
         t.volume = Number(f.value);
         if (t.slider) t.slider.value = String(t.volume);
         if (t.pctEl) t.pctEl.textContent = `${Math.round(t.volume * 100)}%`;
-        val.textContent = `${Math.round(t.volume * 100)}%`;
+        val.textContent = fmtMixerDb(t.volume);
+        app().applyMixerVolumes?.();
+      });
+      f.addEventListener("dblclick", () => {
+        t.volume = 0.5; f.value = "0.5";
+        if (t.slider) t.slider.value = "0.5";
+        if (t.pctEl) t.pctEl.textContent = "50%";
+        val.textContent = fmtMixerDb(0.5);
         app().applyMixerVolumes?.();
       });
       const vu = document.createElement("div"); vu.className = "reaper-vu-track";
       const vuFill = document.createElement("div"); vuFill.className = "reaper-vu-fill";
       t.consoleVuFill = vuFill;
       vu.appendChild(vuFill);
-      mid.append(f, vu);
+      mid.append(makeDbScaleEl(), f, vu);
 
       const foot = document.createElement("div"); foot.className = "reaper-strip-foot";
-      foot.innerHTML = `${String(t.label || t.key).replace(/</g, "&lt;")}<span class="reaper-strip-num">${idx + 1}</span>`;
+      foot.title = t.label || t.key;
+      foot.innerHTML = `${String(t.label || t.key).replace(/</g, "&lt;")}<span class="reaper-strip-num">${String(idx + 1).padStart(2, "0")}</span>`;
       ch.append(top, mid, foot);
       box.appendChild(ch);
     });
@@ -1730,6 +1891,8 @@
     $("btn-pr-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-pianoroll"));
     $("btn-drum-popout")?.addEventListener("click", () => toggleDetachPane("dock-pane-drums"));
     $("btn-drum-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-drums"));
+    $("btn-tools-popout")?.addEventListener("click", () => toggleDetachPane("dock-pane-tools"));
+    $("btn-tools-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-tools"));
     $("btn-pr-vsti-gui")?.addEventListener("click", () => openVstiGui("pr-vsti-select"));
     $("btn-drum-vsti-gui")?.addEventListener("click", () => openVstiGui("drum-vsti-select"));
     $("daw-cloud-search")?.addEventListener("input", (e) => renderCloudDrawerItems(e.target.value));
@@ -1919,6 +2082,7 @@
     selectVirtualTrack,
     openDockTab,
     dockAllDetached,
+    renderMidiClipPreview,
     populateVstiSelects,
     addMidiTrack: () => addVirtualTrack("midi"),
     addDrumTrack: () => addVirtualTrack("drums"),

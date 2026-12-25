@@ -1222,7 +1222,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  z-index: 1200;
+  z-index: 2600;
   max-width: 340px;
   width: calc(100vw - 36px);
   pointer-events: none;
@@ -2514,7 +2514,7 @@ input[type="range"]:hover::-moz-range-thumb {
   display: grid;
   place-items: center;
   padding: 20px;
-  z-index: 1000;
+  z-index: 2000;
 }
 
 .modal-card {
@@ -8607,7 +8607,7 @@ kbd {
 
 /* ==================== V5.5 CIRCULAR ERGONOMIC TRACKS, V-ZOOM, RESIZERS, ROTARY KNOBS & DETACHED WINDOWS ==================== */
 #mixer-panel.daw-horizontal .daw-timeline-head {
-  grid-template-columns: var(--tcp-width, 252px) 1fr;
+  grid-template-columns: var(--tcp-width, 296px) 1fr;
 }
 
 #mixer-panel.daw-horizontal .daw-track-head-label {
@@ -8675,9 +8675,9 @@ kbd {
 
 #mixer-panel.daw-horizontal .stem-strip {
   position: relative;
-  grid-template-columns: var(--tcp-width, 252px) 1fr;
-  min-height: var(--track-h, 84px);
-  height: var(--track-h, 84px);
+  grid-template-columns: var(--tcp-width, 296px) 1fr;
+  min-height: var(--track-h, 108px);
+  height: var(--track-h, 108px);
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--track-color, var(--accent)) 26%, var(--border));
   background: color-mix(in srgb, var(--surface) 92%, #000);
@@ -9007,4 +9007,541 @@ kbd {
 .clip-trim-handle:hover::after,
 .clip-trim-handle.is-trimming::after {
   background: #ffffff;
+}
+
+/* ==================== V5.7 READABLE TCP, MULTI-CLIP AUDIO/MIDI, ORGANIC WAVES, STRETCHING MIXER & FLOATING TOOLS ==================== */
+.modal-backdrop {
+  z-index: 2000 !important;
+}
+#toast-stack, .toast-stack {
+  z-index: 2600 !important;
+}
+
+/* 3-row readable Track Control Panel (TCP) */
+#mixer-panel.daw-horizontal .track-header-col {
+  gap: 5px;
+  padding: 8px 10px 8px 12px;
+  justify-content: space-between;
+}
+
+.track-head-row-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  width: 100%;
+}
+
+.track-head-row-name .stem-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.track-head-row-name .stem-name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 auto;
+  letter-spacing: -0.01em;
+}
+
+.track-head-row-name .track-head-actions-mini {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.track-head-row-btns {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.track-head-row-btns .ms-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.track-head-row-btns .ms-btn {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.track-head-row-btns .track-pan-db {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.track-head-row-btns .pan-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.track-head-row-btns .db-readout {
+  font-size: 0.68rem;
+  min-width: 44px;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.track-head-row-vol {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  width: 100%;
+}
+
+.track-head-row-vol input[type="range"] {
+  flex: 1 1 82px;
+  min-width: 48px;
+}
+
+.track-head-row-vol .vol-pct {
+  font-size: 0.68rem;
+  min-width: 30px;
+  text-align: right;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.track-head-row-vol .vu-meter {
+  flex: 0 1 56px;
+  min-width: 28px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.track-head-row-vol .track-offset-ctrl {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  font-size: 0.64rem;
+}
+
+/* Multi-clip audio layer inside track timeline */
+.track-clips-layer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.daw-audio-clip {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--track-color, var(--accent)) 60%, rgba(255, 255, 255, 0.14));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--track-color, var(--accent)) 20%, rgba(16, 18, 24, 0.9)),
+    color-mix(in srgb, var(--track-color, var(--accent)) 8%, rgba(10, 12, 16, 0.94))
+  );
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+.daw-audio-clip:active {
+  cursor: grabbing;
+}
+
+.daw-audio-clip.is-dragging {
+  cursor: grabbing;
+  opacity: 0.94;
+  z-index: 6;
+}
+
+.daw-audio-clip.is-selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px var(--track-color, var(--accent)), 0 6px 18px rgba(0, 0, 0, 0.45);
+  z-index: 4;
+}
+
+.daw-audio-clip.is-muted {
+  opacity: 0.42;
+  filter: saturate(0.35);
+}
+
+.daw-audio-clip .daw-clip-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.daw-clip-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 20px;
+  padding: 0 6px 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.56), rgba(0, 0, 0, 0.14));
+  z-index: 3;
+  font-size: 0.64rem;
+  color: rgba(255, 255, 255, 0.92);
+  pointer-events: auto;
+}
+
+.daw-clip-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  pointer-events: none;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.daw-clip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  flex-shrink: 0;
+}
+
+.daw-audio-clip:hover .daw-clip-actions,
+.daw-audio-clip.is-selected .daw-clip-actions {
+  opacity: 1;
+}
+
+.daw-clip-gain {
+  width: 44px;
+  height: 10px;
+  margin: 0 2px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.daw-clip-mini-btn {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 0.64rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.daw-clip-mini-btn:hover {
+  background: var(--accent);
+  color: #0b0d11;
+}
+
+.daw-clip-mini-btn.danger:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+.daw-audio-clip .clip-trim-handle {
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  border-radius: 0;
+  z-index: 5;
+}
+
+.daw-audio-clip .clip-trim-left {
+  left: 0;
+}
+
+.daw-audio-clip .clip-trim-right {
+  right: 0;
+  left: auto;
+}
+
+/* Proportional MIDI / Drum clip with miniature piano-roll/drum-hit canvas & bar stretch handle */
+#mixer-panel.daw-horizontal .daw-midi-clip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: calc(100% - 4px);
+  min-height: 52px;
+  min-width: 72px;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--track-color, var(--accent)) 65%, rgba(255, 255, 255, 0.14));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--track-color, var(--accent)) 22%, rgba(16, 18, 24, 0.92)),
+    color-mix(in srgb, var(--track-color, var(--accent)) 9%, rgba(10, 12, 16, 0.95))
+  );
+  overflow: hidden;
+  padding: 0;
+  cursor: grab;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+
+#mixer-panel.daw-horizontal .daw-midi-clip.is-selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px var(--track-color, var(--accent)), 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.daw-midi-clip-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  height: 20px;
+  background: rgba(0, 0, 0, 0.42);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.daw-midi-clip-hdr strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.daw-midi-clip-hdr .daw-midi-bars-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  flex-shrink: 0;
+}
+
+.midi-clip-canvas {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 28px;
+  display: block;
+  pointer-events: none;
+}
+
+.midi-clip-stretch {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+  z-index: 5;
+  background: transparent;
+  transition: background 0.14s ease;
+  touch-action: none;
+}
+
+.midi-clip-stretch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  width: 3px;
+  height: 22px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.midi-clip-stretch:hover,
+.midi-clip-stretch.is-stretching {
+  background: color-mix(in srgb, var(--track-color, var(--accent)) 55%, transparent);
+}
+
+/* Vertically stretching REAPER-style bottom Mixer Console */
+#mixer-panel.daw-horizontal .daw-studio-dock {
+  display: flex;
+  flex-direction: column;
+  min-height: 180px;
+}
+
+#mixer-panel.daw-horizontal .daw-dock-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 8px 10px;
+}
+
+#dock-pane-console {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+#dock-pane-console.hidden {
+  display: none !important;
+}
+
+.reaper-mixer-row {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  height: 100%;
+  min-height: 168px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+.reaper-strip {
+  flex: 0 0 102px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-radius: 12px !important;
+  border: 1px solid color-mix(in srgb, var(--track-color, var(--accent)) 28%, rgba(255, 255, 255, 0.1));
+  background: linear-gradient(180deg, #21252f 0%, #16181f 100%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.reaper-strip.master {
+  flex: 0 0 112px;
+  border-color: var(--accent);
+  background: linear-gradient(180deg, #1b1e27 0%, #111319 100%);
+}
+
+.reaper-strip-top {
+  padding: 7px 6px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.reaper-strip-pan-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.reaper-strip-db {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.reaper-strip-mid {
+  flex: 1 1 auto;
+  min-height: 78px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 6px;
+}
+
+.mixer-db-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  color: rgba(255, 255, 255, 0.34);
+  line-height: 1;
+  user-select: none;
+  padding: 2px 0;
+  text-align: right;
+}
+
+.reaper-strip-mid .console-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: 100% !important;
+  min-height: 68px;
+  width: 24px;
+  accent-color: var(--track-color, var(--accent));
+  cursor: ns-resize;
+}
+
+.reaper-vu-track {
+  width: 9px;
+  height: 100% !important;
+  min-height: 68px;
+  border-radius: 999px;
+  background: #0b0c10;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.reaper-strip-foot {
+  padding: 6px 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+}
+
+/* Detached floating panes: Piano Roll, Drums, Tools */
+.dock-pane.daw-detached-win .tools-dock-toolbar {
+  display: none;
+}
+
+.dock-pane.daw-detached-win .tools-split-grid {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 12px;
+}
+
+.tools-dock-toolbar {
+  justify-content: space-between;
 }

@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.6.0")
+app = FastAPI(title="Musique", version="5.7.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -214,6 +214,7 @@ class MixerTrackSetting(BaseModel):
     offset: float = 0.0
     trim_start: float = 0.0
     trim_end: float | None = None
+    clips: list[dict] | None = None
 
 
 class MixerExportRequest(BaseModel):
@@ -3500,31 +3501,70 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not track_path.is_file():
             continue
-        cmd.extend(["-i", str(track_path)])
-        vol = max(0.0, min(2.0, float(tr.volume)))
-        t_chain = [f"volume={vol:.4f}"]
-        t_start = max(0.0, min(3600.0, float(tr.trim_start or 0.0)))
-        t_end = float(tr.trim_end) if tr.trim_end is not None else None
-        if t_end is not None and t_end > t_start + 0.05:
-            t_chain.insert(0, f"atrim=start={t_start:.4f}:end={t_end:.4f},asetpts=PTS-STARTPTS")
-        elif t_start > 0.005:
-            t_chain.insert(0, f"atrim=start={t_start:.4f},asetpts=PTS-STARTPTS")
-        offset_sec = max(-300.0, min(300.0, float(tr.offset or 0.0)))
-        if offset_sec < -0.005:
-            t_chain.append(f"atrim=start={abs(offset_sec):.4f},asetpts=PTS-STARTPTS")
+        base_vol = max(0.0, min(2.0, float(tr.volume)))
+        clip_list: list[dict] = []
+        if tr.clips and isinstance(tr.clips, list):
+            for c in tr.clips[:64]:
+                if not isinstance(c, dict) or c.get("muted"):
+                    continue
+                try:
+                    c_gain = max(0.0, min(2.0, float(c.get("gain", 1.0))))
+                except (TypeError, ValueError):
+                    c_gain = 1.0
+                if c_gain <= 0.001:
+                    continue
+                try:
+                    c_off = max(-300.0, min(600.0, float(c.get("offset", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_off = 0.0
+                try:
+                    c_ts = max(0.0, min(3600.0, float(c.get("trim_start", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_ts = 0.0
+                raw_te = c.get("trim_end")
+                try:
+                    c_te = float(raw_te) if raw_te is not None else None
+                except (TypeError, ValueError):
+                    c_te = None
+                clip_list.append({"offset": c_off, "trim_start": c_ts, "trim_end": c_te, "gain": c_gain})
+        if not clip_list:
+            clip_list.append({
+                "offset": max(-300.0, min(600.0, float(tr.offset or 0.0))),
+                "trim_start": max(0.0, min(3600.0, float(tr.trim_start or 0.0))),
+                "trim_end": float(tr.trim_end) if tr.trim_end is not None else None,
+                "gain": 1.0,
+            })
+
+        eq_filters: list[str] = []
         if tr.eq and len(tr.eq) == 3:
             eq_l, eq_m, eq_h = (max(-12.0, min(12.0, float(v))) for v in tr.eq)
             if abs(eq_l) >= 0.1:
-                t_chain.append(f"bass=g={eq_l:.2f}:f=100:w=0.7")
+                eq_filters.append(f"bass=g={eq_l:.2f}:f=100:w=0.7")
             if abs(eq_m) >= 0.1:
-                t_chain.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
+                eq_filters.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
             if abs(eq_h) >= 0.1:
-                t_chain.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
-        if offset_sec > 0.005:
-            delay_ms = int(round(offset_sec * 1000))
-            t_chain.append(f"adelay={delay_ms}|{delay_ms}")
-        filter_parts.append(f"[{len(input_labels)}:a]{','.join(t_chain)}[a{len(input_labels)}]")
-        input_labels.append(f"[a{len(input_labels)}]")
+                eq_filters.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
+
+        for clip in clip_list:
+            cmd.extend(["-i", str(track_path)])
+            vol = max(0.0, min(2.0, base_vol * clip["gain"]))
+            t_chain = [f"volume={vol:.4f}"]
+            t_start = clip["trim_start"]
+            t_end = clip["trim_end"]
+            if t_end is not None and t_end > t_start + 0.05:
+                t_chain.insert(0, f"atrim=start={t_start:.4f}:end={t_end:.4f},asetpts=PTS-STARTPTS")
+            elif t_start > 0.005:
+                t_chain.insert(0, f"atrim=start={t_start:.4f},asetpts=PTS-STARTPTS")
+            offset_sec = clip["offset"]
+            if offset_sec < -0.005:
+                t_chain.append(f"atrim=start={abs(offset_sec):.4f},asetpts=PTS-STARTPTS")
+            if eq_filters:
+                t_chain.extend(eq_filters)
+            if offset_sec > 0.005:
+                delay_ms = int(round(offset_sec * 1000))
+                t_chain.append(f"adelay={delay_ms}|{delay_ms}")
+            filter_parts.append(f"[{len(input_labels)}:a]{','.join(t_chain)}[a{len(input_labels)}]")
+            input_labels.append(f"[a{len(input_labels)}]")
 
     if not input_labels:
         raise HTTPException(status_code=404, detail="Nenhuma faixa vÃ¡lida encontrada.")
@@ -4195,7 +4235,8 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                     "empty": False,
                     "kind": raw_kind,
                     "offset": offset_val,
-                    "bars": max(1, min(16, int(s.get("bars") or 1))),
+                    "bars": max(1, min(32, int(s.get("bars") or 1))),
+                    "loop_reps": max(1, min(32, int(s.get("loop_reps") or 1))),
                 }
                 if raw_kind == "midi":
                     entry["instrument"] = str(s.get("instrument") or "piano")[:32]
@@ -4270,7 +4311,43 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                                 te_val = min(3600.0, cand_te)
                         except (TypeError, ValueError):
                             te_val = None
-                    cleaned_stems.append({
+                    raw_clips = s.get("clips")
+                    cleaned_clips: list[dict] = []
+                    if isinstance(raw_clips, list):
+                        for ci, cl in enumerate(raw_clips[:64]):
+                            if not isinstance(cl, dict):
+                                continue
+                            try:
+                                c_off = max(0.0, min(600.0, round(float(cl.get("offset") or 0.0), 3)))
+                            except (TypeError, ValueError):
+                                c_off = 0.0
+                            try:
+                                c_ts = max(0.0, min(3600.0, round(float(cl.get("trim_start") or 0.0), 3)))
+                            except (TypeError, ValueError):
+                                c_ts = 0.0
+                            c_raw_te = cl.get("trim_end")
+                            c_te: float | None = None
+                            if c_raw_te is not None:
+                                try:
+                                    cand = round(float(c_raw_te), 3)
+                                    if cand > c_ts + 0.05:
+                                        c_te = min(3600.0, cand)
+                                except (TypeError, ValueError):
+                                    c_te = None
+                            try:
+                                c_gain = max(0.0, min(2.0, round(float(cl.get("gain", 1.0)), 3)))
+                            except (TypeError, ValueError):
+                                c_gain = 1.0
+                            c_id = str(cl.get("id") or f"c{ci}_{uuid.uuid4().hex[:6]}")[:32]
+                            cleaned_clips.append({
+                                "id": c_id,
+                                "offset": c_off,
+                                "trim_start": c_ts,
+                                "trim_end": c_te,
+                                "gain": c_gain,
+                                "muted": bool(cl.get("muted", False)),
+                            })
+                    entry_audio = {
                         "key": key,
                         "label": label,
                         "filename": sf.name,
@@ -4280,7 +4357,10 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                         "offset": offset_val,
                         "trim_start": ts_val,
                         "trim_end": te_val,
-                    })
+                    }
+                    if cleaned_clips:
+                        entry_audio["clips"] = cleaned_clips
+                    cleaned_stems.append(entry_audio)
         meta["stems"] = cleaned_stems
         meta["total_size_bytes"] = total_sz
 
@@ -4515,13 +4595,38 @@ def _is_allowed_vst3_path(p: Path) -> bool:
         return False
 
 
+def _ensure_pedalboard_site_packages() -> None:
+    try:
+        py_exe = Path(get_python_executable())
+        candidates = [
+            py_exe.parent.parent / "Lib" / "site-packages",
+            BASE_DIR / ".venv" / "Lib" / "site-packages",
+        ]
+        for sp in candidates:
+            if sp.is_dir():
+                sp_str = str(sp.resolve())
+                if sp_str not in sys.path:
+                    sys.path.append(sp_str)
+    except Exception:
+        pass
+
+
 def _pedalboard_status() -> tuple[bool, str | None]:
+    import importlib
+
     try:
         import pedalboard  # type: ignore
 
         return True, str(getattr(pedalboard, "__version__", "ok"))
     except Exception:
-        return False, None
+        try:
+            importlib.invalidate_caches()
+            _ensure_pedalboard_site_packages()
+            import pedalboard  # type: ignore
+
+            return True, str(getattr(pedalboard, "__version__", "ok"))
+        except Exception:
+            return False, None
 
 
 def _scan_vst3_plugins() -> list[dict]:
@@ -4710,8 +4815,9 @@ def api_daw_vst_install_host() -> dict:
             }
             if sys.platform == "win32":
                 run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            py_exe = get_python_executable()
             proc = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "--upgrade", "--no-input", "pedalboard"],
+                [py_exe, "-m", "pip", "install", "--upgrade", "--prefer-binary", "--no-input", "pedalboard"],
                 **run_kwargs,
             )
             if proc.returncode != 0:
@@ -4719,11 +4825,26 @@ def api_daw_vst_install_host() -> dict:
                 job_manager.update(job.id, status="error", progress=0.0, message=f"Falha ao instalar pedalboard: {tail}")
                 return
             importlib.invalidate_caches()
-            try:
-                import pedalboard  # type: ignore  # noqa: F401
-                ver = str(getattr(pedalboard, "__version__", "ok"))
-            except Exception as imp_exc:
-                job_manager.update(job.id, status="error", progress=0.0, message=f"Instalado mas falha ao importar pedalboard: {imp_exc}")
+            _ensure_pedalboard_site_packages()
+            ok, ver = _pedalboard_status()
+            if not ok:
+                # Double-check inside the target venv python itself
+                chk = subprocess.run(
+                    [py_exe, "-c", "import pedalboard; print(getattr(pedalboard, '__version__', 'ok'))"],
+                    **run_kwargs,
+                )
+                if chk.returncode == 0 and (chk.stdout or "").strip():
+                    ver = (chk.stdout or "").strip().splitlines()[-1]
+                    job_manager.update(
+                        job.id,
+                        status="done",
+                        progress=100.0,
+                        message=f"Host VST3 instalado (pedalboard {ver}). Reinicie o Musique se não ativar imediatamente.",
+                        result={"vst_host_installed": True, "host_version": ver},
+                    )
+                    return
+                tail_chk = (chk.stderr or chk.stdout or "").strip()[-240:]
+                job_manager.update(job.id, status="error", progress=0.0, message=f"Instalado mas falha ao importar pedalboard: {tail_chk}")
                 return
             job_manager.update(
                 job.id,
