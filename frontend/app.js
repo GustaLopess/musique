@@ -4847,6 +4847,39 @@ function syncTracksToGlobalTime(globalTime, shouldPlay) {
   applyMixerVolumes();
 }
 
+function getTimelineLaneRect() {
+  const wrap = document.querySelector(".daw-tracks-wrap");
+  if (!wrap) return { left: 296, width: 600, absLeft: 296 };
+  const wr = wrap.getBoundingClientRect();
+  const sampleLane = wrap.querySelector(".track-clips-layer, .track-virtual-layer, .track-wave-col");
+  if (sampleLane) {
+    const lr = sampleLane.getBoundingClientRect();
+    if (lr.width > 40) {
+      const isCol = sampleLane.classList.contains("track-wave-col");
+      const padL = isCol ? 8 : 0;
+      const padR = isCol ? 8 : 0;
+      return {
+        left: (lr.left - wr.left) + padL,
+        width: Math.max(40, lr.width - padL - padR),
+        absLeft: lr.left + padL,
+      };
+    }
+  }
+  const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
+  return { left: headW + 18, width: Math.max(40, wr.width - headW - 36), absLeft: wr.left + headW + 18 };
+}
+
+function positionGlobalPlayhead(ratio) {
+  const dom = getTlDomCache();
+  const r = Math.max(0, Math.min(1, Number(ratio) || 0));
+  if (dom.playhead) dom.playhead.style.left = `${(r * 100).toFixed(3)}%`;
+  if (dom.gPlayhead && window.innerWidth > 640) {
+    const lane = getTimelineLaneRect();
+    dom.gPlayhead.style.display = "block";
+    dom.gPlayhead.style.left = `${(lane.left + lane.width * r).toFixed(2)}px`;
+  }
+}
+
 function seekMixerTo(seconds) {
   const dur = getMasterDuration();
   const viewDur = getTimelineViewDuration();
@@ -4869,12 +4902,7 @@ function seekMixerTo(seconds) {
   if (dom.seekBar) { dom.seekBar.value = String(target); syncRangeFill(dom.seekBar); }
   if (dom.timeCurrent) dom.timeCurrent.textContent = formatTimeDaw(target);
   const ratio = viewDur > 0 ? target / viewDur : 0;
-  if (dom.playhead) dom.playhead.style.left = `${(ratio * 100).toFixed(3)}%`;
-  if (dom.gPlayhead && window.innerWidth > 640) {
-    const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
-    dom.gPlayhead.style.display = "block";
-    dom.gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
-  }
+  positionGlobalPlayhead(ratio);
   if (dom.barBeat) {
     const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
     const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
@@ -4940,12 +4968,7 @@ function updateMixerTimeline() {
 
   const viewDur = getTimelineViewDuration();
   const ratio = viewDur > 0 ? cur / viewDur : 0;
-  if (dom.playhead) dom.playhead.style.left = `${(ratio * 100).toFixed(3)}%`;
-  if (dom.gPlayhead && window.innerWidth > 640) {
-    const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
-    dom.gPlayhead.style.display = "block";
-    dom.gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
-  }
+  positionGlobalPlayhead(ratio);
   if (dom.barBeat) {
     const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
     const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
@@ -6285,7 +6308,11 @@ function openMixer(stemMeta) {
       track.previewBarsBadge = barsBadge;
       track.previewCanvas = miniCanvas;
       track.waveColEl = waveCol;
-      waveCol.appendChild(lane);
+      const vLayer = document.createElement("div");
+      vLayer.className = "track-virtual-layer";
+      vLayer.appendChild(lane);
+      track.virtualLayerEl = vLayer;
+      waveCol.appendChild(vLayer);
       requestAnimationFrame(() => positionVirtualClip(track, getMasterDuration()));
     } else if (isEmptyTrack) {
       const emptyLane = document.createElement("div");
@@ -7200,8 +7227,8 @@ function bindEvents() {
     const seekFromRulerX = (clientX) => {
       const viewDur = getTimelineViewDuration();
       if (viewDur <= 0) return;
-      const rect = ruler.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const lane = getTimelineLaneRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - lane.absLeft) / Math.max(1, lane.width)));
       seekMixerTo(ratio * viewDur);
     };
     ruler.addEventListener("pointerdown", (e) => {
@@ -7223,14 +7250,10 @@ function bindEvents() {
   if (phHandle) {
     let pDrag = null;
     const seekFromHandleX = (clientX) => {
-      const wrap = document.querySelector(".daw-tracks-wrap");
-      if (!wrap) return;
       const viewDur = getTimelineViewDuration();
       if (viewDur <= 0) return;
-      const rect = wrap.getBoundingClientRect();
-      const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 220 : 296);
-      const trackW = Math.max(1, rect.width - headW);
-      const ratio = Math.max(0, Math.min(1, (clientX - (rect.left + headW)) / trackW));
+      const lane = getTimelineLaneRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - lane.absLeft) / Math.max(1, lane.width)));
       seekMixerTo(ratio * viewDur);
     };
     phHandle.addEventListener("pointerdown", (e) => {
@@ -9649,7 +9672,8 @@ function positionVirtualClip(track, totalDur) {
   // Allow dragging Drum & MIDI clips freely BEFORE or AFTER Tempo 1!
   const effStart = Math.max(0, Number(track.offset || 0));
   const pct = Math.max(0, Math.min(92, (effStart / dur) * 100));
-  track.previewEl.style.marginLeft = `${pct.toFixed(3)}%`;
+  track.previewEl.style.left = `${pct.toFixed(3)}%`;
+  track.previewEl.style.marginLeft = "0px";
   const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
   const bars = Math.max(1, Number(track.bars || 1));
   const reps = Math.max(1, Number(track.loopReps || 1));

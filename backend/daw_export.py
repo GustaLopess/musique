@@ -365,13 +365,20 @@ def _flp_event_var(ev_id: int, payload: bytes) -> bytes:
 
 
 def build_flp_bytes(tracks_info: list[dict], bpm: float, title: str = "Musique") -> bytes:
-    """Generate a valid native FL Studio binary .flp project (FLhd + FLdt chunks).
+    """Generate a native FL Studio binary .flp project (FLhd + FLdt chunks).
 
-    Creates one AudioClip channel per exported stem referencing the plain WAV filename
-    so FL Studio resolves audio automatically when placed in the same folder or Zipped Loop Package.
+    Creates one AudioClip channel per exported stem with:
+      - Enabled / Mute state (Event 0)
+      - Target Mixer / FX track (Event 22, 1-indexed)
+      - Channel Volume & Pan (Event 219 LevelsEvent)
+      - Color (Event 128), Name (Event 203), Sample Filename (Event 196)
+      - Playlist Arrangement Item (Event 233, FL Studio 12/20 32-byte record)
+        so stems open ALREADY placed on Playlist tracks at the right offset!
     """
+    ppq = 96
     eff_bpm = max(20.0, min(522.0, float(bpm or 120.0)))
     fine_tempo = int(round(eff_bpm * 1000.0))
+    ticks_per_sec = (eff_bpm / 60.0) * ppq
 
     events = bytearray()
     # Event 199: FL Studio version ASCII string (null-terminated)
@@ -391,26 +398,71 @@ def build_flp_bytes(tracks_info: list[dict], bpm: float, title: str = "Musique")
     palette = [0x004F9CE8, 0x005E3FF4, 0x0081B910, 0x000B9EF5, 0x00D4B606, 0x00F755A8, 0x009948EC, 0x0016CC84]
 
     audio_idx = 0
+    playlist_items = bytearray()
+    pattern_base = 20480
+
     for tr in tracks_info:
         if tr.get("empty") or not str(tr.get("file") or "").strip():
             continue
         name = str(tr.get("name") or f"Track {audio_idx + 1}")[:64]
         fname = Path(str(tr.get("file"))).name
         color = palette[audio_idx % len(palette)]
+        vol_lin = max(0.0, min(1.25, float(tr.get("volume", 1.0))))
+        pan_lin = max(-1.0, min(1.0, float(tr.get("pan", 0.0))))
+        is_muted = bool(tr.get("muted", False))
+        dur_sec = max(1.0, float(tr.get("duration", 180.0)))
+        offset_sec = max(0.0, float(tr.get("offset") or 0.0))
+
         # Event 64: New channel (WORD = channel index)
         events.extend(bytes([64]) + struct.pack("<H", audio_idx))
         # Event 21: Channel type = AudioClip (4)
         events.extend(bytes([21, 4]))
+        # Event 0: Enabled (1 = active, 0 = muted)
+        events.extend(bytes([0, 0 if is_muted else 1]))
+        # Event 22: Target Mixer / FX Track (1-indexed)
+        events.extend(bytes([22, min(125, audio_idx + 1)]))
         # Event 128: Channel color (DWORD BGR)
         events.extend(bytes([128]) + struct.pack("<I", color))
         # Event 203: Channel name (UTF-16LE null-terminated)
         events.extend(_flp_event_var(203, (name + "\x00").encode("utf-16le")))
         # Event 196: Sample file path/name (UTF-16LE null-terminated, relative to .flp folder)
         events.extend(_flp_event_var(196, (fname + "\x00").encode("utf-16le")))
+        # Event 219: LevelsEvent (pan Int32sl [-6400..6400], volume Int32ul [0..12800], pitch Int32sl)
+        fl_pan = int(round(pan_lin * 6400.0))
+        fl_vol = int(round(vol_lin * 10000.0))  # 1.0 -> 10000 (~0dB unity in FL Channel Rack)
+        levels_payload = struct.pack("<iIi", fl_pan, max(0, min(12800, fl_vol)), 0)
+        events.extend(_flp_event_var(219, levels_payload))
+
+        # Event 233: PlaylistItem (32-byte record placing AudioClip directly on Playlist track)
+        pos_ticks = int(round(offset_sec * ticks_per_sec))
+        len_ticks = max(ppq, int(round(dur_sec * ticks_per_sec)))
+        track_rvidx = max(1, 500 - audio_idx)
+        item_index = audio_idx  # < pattern_base => AudioClip/Channel index
+        # FL Studio 12/20 32-byte PlaylistItem layout:
+        # position(I), pattern_base(H), item_index(H), length(I), track_rvidx(I),
+        # group(H), unk(H), flags(H), unk2(H), start_offset(f), end_offset(f)
+        playlist_items.extend(struct.pack(
+            "<IHHIIHHHHff",
+            pos_ticks,
+            pattern_base,
+            item_index,
+            len_ticks,
+            track_rvidx,
+            0,      # group
+            120,    # reserved
+            64,     # flags (normal clip)
+            0,      # reserved
+            -1.0,   # start_offset (-1 = whole clip)
+            -1.0,   # end_offset (-1 = whole clip)
+        ))
         audio_idx += 1
 
+    if playlist_items:
+        # Event 233: Arrangement Playlist items
+        events.extend(_flp_event_var(233, bytes(playlist_items)))
+
     # FLhd: length=6, format=0 (full song), num_channels, ppq=96
-    flhd = b"FLhd" + struct.pack("<IHHH", 6, 0, max(1, audio_idx), 96)
+    flhd = b"FLhd" + struct.pack("<IHHH", 6, 0, max(1, audio_idx), ppq)
     fldt = b"FLdt" + struct.pack("<I", len(events)) + bytes(events)
     return flhd + fldt
 

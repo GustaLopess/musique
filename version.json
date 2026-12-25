@@ -1,7 +1,7 @@
 {
-  "version": "5.9.0",
-  "tag": "v5.9.0",
-  "notes": "Nova logo M em todo o projeto (app, splash, favicon, PWA, Windows ICO e Portal Admin), zoom horizontal abaixo de 100% (25%-800%), agulha arrastavel com scrubbing preciso na regua mesmo pausado, Bateria e MIDI arrastaveis antes do Tempo 1 com Loop infinito e botao Ouvir independente, Piano Roll e Bateria abrindo direto em janelas flutuantes (Mixer sempre visivel embaixo) e exportacao nativa .FLP (FL Studio) e .ALS (Ableton Live) alem de .RPP e .dawproject.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.0/Musique-Setup.exe"
+  "version": "5.9.1",
+  "tag": "v5.9.1",
+  "notes": "Alinhamento pixel-exato da agulha, regua e clipes de Bateria/MIDI (som nunca mais toca antes da agulha e alca nao cobre a Track 1), fechamento e resize corrigidos nas janelas flutuantes (Bateria/Piano Roll/Ferramentas), exportacao FL Studio (.flp) agora com volume, pan, mute, mixer e clipes posicionados na Playlist (Event 233), e Musique.exe recompilado com o novo icone M do Windows.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.1/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.1/Musique-Setup.exe"
 }

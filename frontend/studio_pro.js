@@ -1706,6 +1706,32 @@
       const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
       hdr.addEventListener("pointerup", end);
       hdr.addEventListener("pointercancel", end);
+
+      // Explicit bottom-right resize handle (reliable in WebView2 and all browsers)
+      if (!pane.querySelector(".daw-win-resizer")) {
+        const res = document.createElement("div");
+        res.className = "daw-win-resizer";
+        res.title = "Arraste para redimensionar janela";
+        let rDrag = null;
+        res.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0 || !pane.classList.contains("daw-detached-win")) return;
+          e.preventDefault(); e.stopPropagation();
+          const r = pane.getBoundingClientRect();
+          rDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, startW: r.width, startH: r.height };
+          res.setPointerCapture?.(e.pointerId);
+        });
+        res.addEventListener("pointermove", (e) => {
+          if (!rDrag || e.pointerId !== rDrag.id) return;
+          const nw = Math.max(420, Math.min(window.innerWidth - 24, rDrag.startW + (e.clientX - rDrag.startX)));
+          const nh = Math.max(240, Math.min(window.innerHeight - 40, rDrag.startH + (e.clientY - rDrag.startY)));
+          pane.style.width = `${Math.round(nw)}px`;
+          pane.style.height = `${Math.round(nh)}px`;
+        });
+        const endR = (e) => { if (rDrag && e.pointerId === rDrag.id) rDrag = null; };
+        res.addEventListener("pointerup", endR);
+        res.addEventListener("pointercancel", endR);
+        pane.appendChild(res);
+      }
     });
   }
 
