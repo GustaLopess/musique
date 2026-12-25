@@ -10,7 +10,7 @@ DST = os.path.join(ROOT, "docs", "app")
 os.makedirs(DST, exist_ok=True)
 
 # 1. Copy static binary/css assets verbatim
-for name in ["styles.css", "icon-192.png", "icon-512.png", "favicon.png", "web_shim.js"]:
+for name in ["styles.css", "icon-192.png", "icon-512.png", "favicon.png", "web_shim.js", "studio_pro.js"]:
     shutil.copy2(os.path.join(SRC, name), os.path.join(DST, name))
 
 # 2. Read version from version.json
@@ -86,6 +86,7 @@ const SHELL = [
   "./styles.css",
   "./web_shim.js",
   "./app.js",
+  "./studio_pro.js",
   "./manifest.json",
   "./favicon.png",
   "./icon-192.png",

@@ -466,7 +466,22 @@
       return jsonResp({ ok: true, folder, stems: meta });
     }
 
-    // VST3 endpoints (native PC only)
+    // VST3 endpoints (native PC only — free legal catalog works everywhere)
+    if (path === "/api/daw/vst/free-catalog" && method === "GET") {
+      return jsonResp({
+        ok: true,
+        plugins: [
+          { name: "Vital", category: "Sintetizador Wavetable", license: "Free Tier / GPLv3", description: "Sintetizador wavetable poderoso para pop, eletrônico e trap.", url: "https://vital.audio/" },
+          { name: "Surge XT", category: "Sintetizador Híbrido", license: "GPLv3 Open Source", description: "Sintetizador profissional gratuito com +2.000 presets.", url: "https://surge-synthesizer.github.io/" },
+          { name: "Valhalla Supermassive", category: "Reverb & Delay", license: "Freeware Oficial", description: "Reverbs e delays gigantes para vocais, guitarras e pads.", url: "https://valhalladsp.com/shop/reverb/valhalla-supermassive/" },
+          { name: "TDR Nova", category: "EQ Dinâmico", license: "Freeware Oficial", description: "Equalizador paramétrico dinâmico de estúdio.", url: "https://www.tokyodawn.net/tdr-nova/" },
+          { name: "Xfer OTT", category: "Compressor Multibanda", license: "Freeware Oficial", description: "Compressor multibanda famoso para presença e peso.", url: "https://xferrecords.com/freeware" },
+          { name: "Dragonfly Reverb", category: "Hall / Room / Plate", license: "GPLv3 Open Source", description: "Pacote leve de reverbs acústicos realistas.", url: "https://michaelwillis.github.io/dragonfly-reverb/" },
+          { name: "Spitfire LABS", category: "Instrumentos Acústicos", license: "Freeware Oficial", description: "Pianos, cordas e texturas gravadas por músicos reais.", url: "https://labs.spitfireaudio.com/" },
+          { name: "ChowTapeModel", category: "Saturação de Fita", license: "GPLv3 Open Source", description: "Emulação física de fita analógica.", url: "https://chowdsp.com/products.html" },
+        ],
+      });
+    }
     if ((path === "/api/daw/vst/status" || path === "/api/daw/vst/scan") && method === "GET") {
       return jsonResp({ ok: true, mode: "web", host_installed: false, host_version: null, vst3_dirs: [], plugins: [], plugins_count: 0 });
     }

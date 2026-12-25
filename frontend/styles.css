@@ -6420,21 +6420,23 @@ body.has-daw-floating-bar {
 
 .hub-modules-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-  margin-bottom: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
 .hub-module-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  padding: 22px;
+  min-height: 170px;
   transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
 .hub-module-card:hover {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .hub-mod-top {
@@ -6445,17 +6447,19 @@ body.has-daw-floating-bar {
 }
 
 .hub-mod-icon {
-  font-size: 1.3rem;
+  font-size: 1.65rem;
 }
 
 .hub-module-card h3 {
-  font-size: 1rem;
+  font-size: 1.15rem;
   margin: 0;
 }
 
 .hub-module-card p {
   flex: 1;
   margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
 }
 
 .hub-mod-actions {
@@ -6669,4 +6673,503 @@ body.has-daw-floating-bar {
 @keyframes rec-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
+}
+
+/* ==================== STUDIO DAW PRO (TRANSPORT, LCD, DOCK, MIDI, DRUMS, CONSOLE) ==================== */
+.daw-pro-transport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 92%, #000), var(--surface));
+}
+
+.daw-pro-trans-left,
+.daw-pro-trans-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pro-tbtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.pro-tbtn:hover { border-color: var(--accent); }
+.pro-tbtn-play { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 800; }
+.pro-tbtn-rec { color: #ef4444; }
+
+.daw-lcd {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: #090b0f;
+  color: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.daw-lcd-time {
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.daw-lcd-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+}
+
+.daw-midi-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.daw-midi-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #334155;
+  display: inline-block;
+  transition: background 0.08s ease, box-shadow 0.08s ease;
+}
+
+.daw-midi-led.active {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+
+.daw-project-config-panel {
+  margin-bottom: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proj-cfg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.proj-cfg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.proj-cfg-midi-row {
+  display: flex;
+  gap: 6px;
+}
+
+.proj-cfg-midi-row select { flex: 1; min-width: 0; }
+
+.proj-cfg-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.daw-studio-dock {
+  margin-top: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.dock-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.dock-tab {
+  white-space: nowrap;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dock-tab.active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
+.daw-dock-body { padding: 12px; }
+
+.dock-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.dock-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.piano-roll-wrap,
+.drum-grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #0d0e13;
+}
+
+.pr-grid {
+  display: flex;
+  flex-direction: column;
+  min-width: 620px;
+}
+
+.pr-row {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.pr-key {
+  padding: 2px 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-align: right;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: #1a1c24;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.pr-key.is-black { background: #101218; color: #94a3b8; }
+.pr-key.in-scale { color: var(--accent); }
+
+.pr-steps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(28px, 1fr);
+}
+
+.pr-cell {
+  height: 20px;
+  border: none;
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.015);
+  cursor: pointer;
+}
+
+.pr-cell.bar-start { border-left: 1px solid rgba(255, 255, 255, 0.16); }
+.pr-cell.in-scale { background: rgba(232, 156, 79, 0.06); }
+.pr-cell.active { background: var(--accent); border-radius: 3px; }
+.pr-cell.playhead { box-shadow: inset 0 0 0 2px #38bdf8; }
+
+.virtual-piano-wrap {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.virtual-piano {
+  display: flex;
+  gap: 2px;
+  height: 76px;
+  overflow-x: auto;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.vp-key {
+  flex: 1 0 32px;
+  border-radius: 0 0 6px 6px;
+  border: 1px solid #334155;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-size: 0.64rem;
+  font-weight: 700;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 5px;
+  cursor: pointer;
+}
+
+.vp-key.black {
+  flex: 0 0 24px;
+  height: 48px;
+  background: #111827;
+  color: #cbd5e1;
+  border-color: #475569;
+  z-index: 2;
+  margin: 0 -12px;
+}
+
+.vp-key.pressed { background: var(--accent); color: #111; }
+.vp-key.in-scale:not(.black):not(.pressed) { box-shadow: inset 0 -4px 0 var(--accent); }
+
+.drum-grid {
+  display: flex;
+  flex-direction: column;
+  min-width: 600px;
+  padding: 6px;
+  gap: 5px;
+}
+
+.drum-row {
+  display: grid;
+  grid-template-columns: 78px repeat(16, 1fr);
+  gap: 4px;
+  align-items: center;
+}
+
+.drum-lbl {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text);
+  padding-right: 4px;
+}
+
+.drum-step {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.drum-step.beat-start { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.drum-step.active { background: var(--accent); border-color: var(--accent); }
+.drum-step.playhead { box-shadow: 0 0 0 2px #38bdf8; }
+
+.console-strips {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.console-strip {
+  flex: 0 0 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.console-strip.master {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+}
+
+.console-name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: 110px;
+  width: 24px;
+  accent-color: var(--accent);
+}
+
+.console-ms {
+  display: flex;
+  gap: 4px;
+}
+
+.tools-split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.tuner-box,
+.chord-helper-box {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tuner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tuner-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+}
+
+.tuner-note {
+  font-size: 2.3rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.tuner-meter {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: #0d0e13;
+  border: 1px solid var(--border);
+}
+
+.tuner-center-line {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #22c55e;
+  transform: translateX(-50%);
+}
+
+.tuner-needle {
+  position: absolute;
+  top: -2px;
+  width: 10px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--accent);
+  transform: translateX(-50%);
+  transition: left 0.08s linear;
+}
+
+.chord-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 8px;
+}
+
+.chord-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: center;
+}
+
+.chord-card strong { font-size: 0.92rem; color: var(--accent); }
+.chord-card small { font-size: 0.7rem; color: var(--muted); }
+
+.vst-catalog-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.vst-catalog-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.vst-catalog-head h3 { margin: 0; font-size: 0.95rem; }
+
+.vst-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.vst-cat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.78rem;
+}
+
+.vst-cat-card p { margin: 0; color: var(--muted); font-size: 0.72rem; flex: 1; }
+
+@media (max-width: 768px) {
+  .hub-modules-grid { grid-template-columns: 1fr; }
+  .daw-lcd { width: 100%; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .daw-pro-transport { flex-direction: column; align-items: stretch; }
+  .daw-pro-trans-left, .daw-pro-trans-right { justify-content: center; }
 }

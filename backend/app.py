@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.0.0")
+app = FastAPI(title="Musique", version="5.1.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -217,7 +217,8 @@ class MixerTrackSetting(BaseModel):
 class MixerExportRequest(BaseModel):
     folder: str
     tracks: list[MixerTrackSetting]
-    output_format: Literal["mp3", "wav"] = "mp3"
+    output_format: Literal["mp3", "wav", "wav24", "flac"] = "mp3"
+    sample_rate: int = 48000
     speed: float = 1.0
     pitch_semitones: int = 0
     eq_gains: list[float] | None = None
@@ -261,6 +262,10 @@ class DawCreateProjectRequest(BaseModel):
     name: str = "Novo Projeto"
     bpm: int = 120
     tracks: int = 4
+    time_sig: str = "4/4"
+    sample_rate: int = 48000
+    key_root: int = 0
+    scale: str = "major"
 
 
 class VstInspectRequest(BaseModel):
@@ -3514,14 +3519,30 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
     else:
         out_label = "[mixed]"
 
-    ext = "wav" if payload.output_format == "wav" else "mp3"
+    out_fmt = str(payload.output_format or "mp3").lower()
+    sr = int(payload.sample_rate or 48000)
+    if sr not in (44100, 48000, 96000):
+        sr = 48000
+    if out_fmt == "flac":
+        ext = "flac"
+        media_type = "audio/flac"
+    elif out_fmt in ("wav", "wav24"):
+        ext = "wav"
+        media_type = "audio/wav"
+    else:
+        ext = "mp3"
+        media_type = "audio/mpeg"
     tmp_out = tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}", dir=str(TEMP_DIR))
     tmp_out_path = Path(tmp_out.name)
     tmp_out.close()
 
-    cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", out_label])
-    if ext == "mp3":
+    cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", out_label, "-ar", str(sr)])
+    if out_fmt == "mp3":
         cmd.extend(["-codec:a", "libmp3lame", "-b:a", "320k"])
+    elif out_fmt == "wav24":
+        cmd.extend(["-codec:a", "pcm_s24le"])
+    elif out_fmt == "flac":
+        cmd.extend(["-codec:a", "flac", "-compression_level", "5"])
     else:
         cmd.extend(["-codec:a", "pcm_s16le"])
     cmd.append(str(tmp_out_path))
@@ -3531,7 +3552,6 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
         _remove_file_quiet(tmp_out_path)
         raise HTTPException(status_code=500, detail=f"Erro ao exportar mix: {proc.stderr[-300:]}")
 
-    media_type = "audio/wav" if ext == "wav" else "audio/mpeg"
     display_name = _get_stem_display_name(folder_path, payload.folder)
     download_name = f"{sanitize_filename(display_name, max_length=75)}_mix.{ext}"
     _track_event_async("export_mix", {"format": ext})
@@ -4160,6 +4180,20 @@ def api_daw_create_project(payload: DawCreateProjectRequest) -> dict:
     raw_name = (payload.name or "Novo Projeto").strip()[:80] or "Novo Projeto"
     bpm = max(40, min(240, int(payload.bpm or 120)))
     track_count = max(1, min(12, int(payload.tracks or 4)))
+    time_sig = payload.time_sig if payload.time_sig in ("4/4", "3/4", "6/8", "5/4") else "4/4"
+    sample_rate = int(payload.sample_rate or 48000)
+    if sample_rate not in (44100, 48000, 96000):
+        sample_rate = 48000
+    key_root = max(0, min(11, int(payload.key_root or 0)))
+    scale = payload.scale if payload.scale in ("major", "minor", "pentatonic_minor", "pentatonic_major", "dorian", "blues", "harmonic_minor") else "major"
+    project_config = {
+        "time_sig": time_sig,
+        "sample_rate": sample_rate,
+        "master_format": "wav24",
+        "key_root": key_root,
+        "scale": scale,
+        "count_in_bars": 0,
+    }
 
     base_slug = sanitize_filename(raw_name, max_length=64) or "Novo_Projeto"
     folder_name = base_slug
@@ -4192,6 +4226,7 @@ def api_daw_create_project(payload: DawCreateProjectRequest) -> dict:
         "stems": stems_list,
         "total_size_bytes": 0,
         "markers": [],
+        "project_config": project_config,
         "daw_state": {
             "master": 1.0,
             "speed": 1.0,
@@ -4200,6 +4235,7 @@ def api_daw_create_project(payload: DawCreateProjectRequest) -> dict:
             "eq_gains": [0, 0, 0, 0, 0],
             "markers": [],
             "tracks": [],
+            "project_config": project_config,
         },
     }
     _write_stem_meta_and_state(folder_path, meta)
@@ -4365,13 +4401,80 @@ def api_daw_vst_pick_folder() -> dict:
         raise HTTPException(status_code=500, detail=f"Não foi possível abrir o seletor: {exc}") from exc
 
 
+@app.get("/api/daw/vst/free-catalog")
+def api_daw_vst_free_catalog() -> dict:
+    """Curated list of 100% legal, free/open-source VST3 plugins from official sources."""
+    return {
+        "ok": True,
+        "plugins": [
+            {
+                "name": "Vital",
+                "category": "Sintetizador Wavetable",
+                "license": "Free Tier / GPLv3",
+                "description": "Sintetizador wavetable poderoso com modulação visual e ótimo som para pop, eletrônico e trap.",
+                "url": "https://vital.audio/",
+            },
+            {
+                "name": "Surge XT",
+                "category": "Sintetizador Híbrido",
+                "license": "GPLv3 Open Source",
+                "description": "Sintetizador profissional gratuito com mais de 2.000 presets e efeitos integrados.",
+                "url": "https://surge-synthesizer.github.io/",
+            },
+            {
+                "name": "Valhalla Supermassive",
+                "category": "Reverb & Delay",
+                "license": "Freeware Oficial",
+                "description": "Reverbs e delays gigantes para vocais, guitarras ambiente e pads.",
+                "url": "https://valhalladsp.com/shop/reverb/valhalla-supermassive/",
+            },
+            {
+                "name": "TDR Nova",
+                "category": "EQ Dinâmico",
+                "license": "Freeware Oficial",
+                "description": "Equalizador paramétrico dinâmico de nível de estúdio para mix e master.",
+                "url": "https://www.tokyodawn.net/tdr-nova/",
+            },
+            {
+                "name": "Xfer OTT",
+                "category": "Compressor Multibanda",
+                "license": "Freeware Oficial",
+                "description": "O famoso compressor up/down multibanda para dar presença e peso imediato.",
+                "url": "https://xferrecords.com/freeware",
+            },
+            {
+                "name": "Dragonfly Reverb",
+                "category": "Hall / Room / Plate Reverb",
+                "license": "GPLv3 Open Source",
+                "description": "Pacote completo de reverbs acústicos leves e realistas para voz e bateria.",
+                "url": "https://michaelwillis.github.io/dragonfly-reverb/",
+            },
+            {
+                "name": "Spitfire LABS",
+                "category": "Instrumentos Acústicos",
+                "license": "Freeware Oficial",
+                "description": "Pianos, cordas, guitarras e texturas gravadas por músicos reais.",
+                "url": "https://labs.spitfireaudio.com/",
+            },
+            {
+                "name": "ChowTapeModel",
+                "category": "Saturação de Fita",
+                "license": "GPLv3 Open Source",
+                "description": "Emulação física de gravador de fita analógico para calor e textura.",
+                "url": "https://chowdsp.com/products.html",
+            },
+        ],
+    }
+
+
 @app.post("/api/daw/vst/install-host")
 def api_daw_vst_install_host() -> dict:
-    job = job_manager.create(kind="vst_install", title="Instalando Host VST3 (pedalboard)")
+    job = job_manager.create_job("vst_install")
+    job_manager.update(job.id, status="downloading", progress=5.0, message="Preparando instalação do Host VST3 (pedalboard)...")
 
     def _worker() -> None:
         try:
-            job_manager.update(job.id, status="downloading", progress=15.0, message="Baixando e instalando pedalboard...")
+            job_manager.update(job.id, status="downloading", progress=20.0, message="Baixando e instalando pedalboard...")
             proc = subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--upgrade", "--no-input", "pedalboard"],
                 capture_output=True,
@@ -4383,7 +4486,13 @@ def api_daw_vst_install_host() -> dict:
                 tail = (proc.stderr or proc.stdout or "").strip()[-320:]
                 job_manager.update(job.id, status="error", progress=0.0, message=f"Falha ao instalar pedalboard: {tail}")
                 return
-            job_manager.update(job.id, status="done", progress=100.0, message="Host VST3 instalado! Você já pode carregar plugins .vst3.")
+            job_manager.update(
+                job.id,
+                status="done",
+                progress=100.0,
+                message="Host VST3 instalado! Você já pode carregar plugins .vst3.",
+                result={"vst_host_installed": True},
+            )
         except Exception as exc:
             job_manager.update(job.id, status="error", progress=0.0, message=f"Erro ao instalar Host VST3: {exc}")
 

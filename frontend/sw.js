@@ -1,9 +1,10 @@
-const CACHE_NAME = "musique-shell-v5.0.0";
+const CACHE_NAME = "musique-shell-v5.1.0";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
   "/static/styles.css",
   "/static/app.js",
+  "/static/studio_pro.js",
   "/static/favicon.png",
   "/static/icon-192.png",
   "/static/icon-512.png",

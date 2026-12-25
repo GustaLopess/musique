@@ -215,6 +215,11 @@ ALLOWED_AUDIO_EXTENSIONS: set[str] = {
     ".aac",
     ".webm",
     ".wma",
+    ".aiff",
+    ".aif",
+    ".alac",
+    ".caf",
+    ".m4r",
 }
 
 _INVALID_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')

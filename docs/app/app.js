@@ -3089,6 +3089,7 @@ function collectCurrentDawState() {
     loopA: state.mixer.loopA,
     loopB: state.mixer.loopB,
     key_info: state.mixer.keyInfo || null,
+    project_config: window.MusiqueStudioPro ? window.MusiqueStudioPro.getProjectConfig() : null,
     markers: [...(state.mixer.markers || [])],
     tracks: state.mixer.tracks.map((t) => ({
       key: t.key,
@@ -3101,7 +3102,7 @@ function collectCurrentDawState() {
       muted: Boolean(t.muted),
       solo: Boolean(t.solo),
       eq: [...(t.eqGains || [0, 0, 0])],
-      fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0 }, t.fx || {}),
+      fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
     })),
   };
 }
@@ -3258,6 +3259,7 @@ async function moveDawTrack(track, delta) {
   const [moved] = state.mixer.tracks.splice(idx, 1);
   state.mixer.tracks.splice(nextIdx, 0, moved);
   updateTrackNumbersUI();
+  window.MusiqueStudioPro?.renderConsoleMixer?.();
   bindMasterEndedListener();
   await saveDawStateToServer(true);
 }
@@ -3994,6 +3996,7 @@ function updateMixerTimeline() {
     return;
   }
   state.mixer.currentTime = cur;
+  window.MusiqueStudioPro?.onTick?.(cur);
   if (
     state.mixer.playing &&
     state.mixer.loopA !== null &&
@@ -4074,10 +4077,11 @@ function updateMixerTimeline() {
   }
 }
 
-async function exportMixerMix(format = "mp3", triggerBtn = null) {
+async function exportMixerMix(format = "mp3", triggerBtn = null, sampleRate = 48000) {
   if (!state.mixer.folder || !state.mixer.tracks.length) return;
-  const ext = format === "wav" ? "wav" : "mp3";
-  const btn = triggerBtn || $(ext === "wav" ? "btn-exp-wav" : "btn-exp-mp3");
+  const fmtNorm = ["mp3", "wav", "wav24", "flac"].includes(format) ? format : "mp3";
+  const ext = fmtNorm === "flac" ? "flac" : fmtNorm === "mp3" ? "mp3" : "wav";
+  const btn = triggerBtn || $(fmtNorm === "mp3" ? "btn-exp-mp3" : "btn-exp-wav");
   const prev = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
@@ -4103,7 +4107,8 @@ async function exportMixerMix(format = "mp3", triggerBtn = null) {
       body: JSON.stringify({
         folder: state.mixer.folder,
         tracks,
-        output_format: ext,
+        output_format: fmtNorm,
+        sample_rate: Number(sampleRate || 48000),
         speed: state.mixer.speed,
         pitch_semitones: state.mixer.pitch,
         eq_gains: state.mixer.eqGains,
@@ -4571,7 +4576,7 @@ function openMixer(stemMeta) {
       ? savedTr.eq.map((v) => Math.max(-12, Math.min(12, Number(v) || 0)))
       : [0, 0, 0];
     const initFx = Object.assign(
-      { drive: 0, comp: 0, delay: 0, reverb: 0 },
+      { drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 },
       (savedTr && savedTr.fx && typeof savedTr.fx === "object") ? savedTr.fx : {}
     );
 
@@ -4645,8 +4650,30 @@ function openMixer(stemMeta) {
           convolver.connect(reverbWet);
           reverbWet.connect(fxSum);
 
-          fxNodes = { driveNode, compNode, delayNode, delayWet, reverbWet };
-          lastNode = fxSum;
+          const lpFilter = ctx.createBiquadFilter();
+          lpFilter.type = "lowpass";
+          const fNorm = Math.max(0.05, Math.min(1, Number(initFx.filter ?? 1)));
+          lpFilter.frequency.value = 300 * Math.pow(20000 / 300, fNorm);
+
+          const chorusDelay = ctx.createDelay(0.06);
+          chorusDelay.delayTime.value = 0.018;
+          const chorusLfo = ctx.createOscillator();
+          chorusLfo.type = "sine"; chorusLfo.frequency.value = 1.6;
+          const chorusDepth = ctx.createGain();
+          chorusDepth.gain.value = 0.004 * Math.max(0, Math.min(1, Number(initFx.chorus || 0)));
+          const chorusWet = ctx.createGain();
+          chorusWet.gain.value = Math.max(0, Math.min(0.6, Number(initFx.chorus || 0)));
+          chorusLfo.connect(chorusDepth);
+          chorusDepth.connect(chorusDelay.delayTime);
+          chorusLfo.start();
+
+          fxSum.connect(chorusDelay);
+          chorusDelay.connect(chorusWet);
+          chorusWet.connect(lpFilter);
+          fxSum.connect(lpFilter);
+
+          fxNodes = { driveNode, compNode, delayNode, delayWet, reverbWet, lpFilter, chorusDepth, chorusWet };
+          lastNode = lpFilter;
         } catch {
           fxNodes = null;
           lastNode = eqHigh;
@@ -5133,6 +5160,7 @@ function openMixer(stemMeta) {
     if (!isEmptyTrack) loadTrackPeaks(stemMeta.folder, track);
   }
 
+  window.MusiqueStudioPro?.onMixerOpened?.(stemMeta);
   bindMasterEndedListener();
 
   applyMixerVolumes();
@@ -5914,7 +5942,13 @@ function bindEvents() {
   }
   if ($("btn-exp-reaper")) $("btn-exp-reaper").addEventListener("click", () => exportDawProject());
   if ($("btn-exp-mp3")) $("btn-exp-mp3").addEventListener("click", (e) => exportMixerMix("mp3", e.currentTarget));
-  if ($("btn-exp-wav")) $("btn-exp-wav").addEventListener("click", (e) => exportMixerMix("wav", e.currentTarget));
+  if ($("btn-exp-wav")) {
+    $("btn-exp-wav").addEventListener("click", (e) => {
+      const fmt = $("exp-lossless-fmt")?.value || "wav24";
+      const sr = Number($("exp-lossless-sr")?.value || 48000);
+      exportMixerMix(fmt, e.currentTarget, sr);
+    });
+  }
   if ($("btn-mixer-export")) $("btn-mixer-export").addEventListener("click", () => exportMixerMix("mp3"));
   if ($("btn-mixer-share-cloud")) $("btn-mixer-share-cloud").addEventListener("click", shareCurrentDawToCommunity);
   if ($("btn-mixer-folder")) {
@@ -7118,20 +7152,31 @@ function applyTrackFx(track) {
       track.fxNodes.compNode.ratio.value = 1 + compAmt * 11;
       track.fxNodes.delayWet.gain.value = Math.max(0, Math.min(0.65, Number(fx.delay || 0)));
       track.fxNodes.reverbWet.gain.value = Math.max(0, Math.min(0.65, Number(fx.reverb || 0)));
+      if (track.fxNodes.lpFilter) {
+        const fNorm = Math.max(0.05, Math.min(1, Number(fx.filter ?? 1)));
+        track.fxNodes.lpFilter.frequency.value = 300 * Math.pow(20000 / 300, fNorm);
+      }
+      if (track.fxNodes.chorusWet && track.fxNodes.chorusDepth) {
+        const ch = Math.max(0, Math.min(0.6, Number(fx.chorus || 0)));
+        track.fxNodes.chorusWet.gain.value = ch;
+        track.fxNodes.chorusDepth.gain.value = 0.004 * ch;
+      }
     } catch {}
   }
   if (track.fxBtn) {
-    const active = Object.values(fx).some((v) => Number(v || 0) > 0.01);
+    const active = (Number(fx.drive || 0) > 0.01) || (Number(fx.comp || 0) > 0.01)
+      || (Number(fx.delay || 0) > 0.01) || (Number(fx.reverb || 0) > 0.01)
+      || (Number(fx.chorus || 0) > 0.01) || (Number(fx.filter ?? 1) < 0.98);
     track.fxBtn.classList.toggle("active-eq", active);
   }
 }
 
 const FX_PRESETS = {
-  Limpo: { drive: 0, comp: 0, delay: 0, reverb: 0 },
-  Voz: { drive: 0.05, comp: 0.45, delay: 0.14, reverb: 0.22 },
-  Guitarra: { drive: 0.55, comp: 0.35, delay: 0.2, reverb: 0.18 },
-  Baixo: { drive: 0.22, comp: 0.6, delay: 0, reverb: 0.05 },
-  Sala: { drive: 0, comp: 0.2, delay: 0.18, reverb: 0.45 },
+  Limpo: { drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 },
+  Voz: { drive: 0.05, comp: 0.45, delay: 0.14, reverb: 0.22, filter: 0.95, chorus: 0.08 },
+  Guitarra: { drive: 0.55, comp: 0.35, delay: 0.2, reverb: 0.18, filter: 0.85, chorus: 0.22 },
+  Baixo: { drive: 0.22, comp: 0.6, delay: 0, reverb: 0.05, filter: 0.62, chorus: 0 },
+  Sala: { drive: 0, comp: 0.2, delay: 0.18, reverb: 0.45, filter: 0.9, chorus: 0.15 },
 };
 
 function populateTrackVstSelect(drawerEl) {
@@ -7176,6 +7221,8 @@ function buildTrackFxDrawer(track, folder, fxBtn) {
     { key: "comp", label: "Comp", max: 1, scale: 100, unit: "%" },
     { key: "delay", label: "Delay", max: 0.6, scale: 100, unit: "%" },
     { key: "reverb", label: "Reverb", max: 0.6, scale: 100, unit: "%" },
+    { key: "chorus", label: "Chorus", max: 0.6, scale: 100, unit: "%" },
+    { key: "filter", label: "Filtro LP", max: 1, scale: 100, unit: "%" },
   ];
   const fxSliders = {};
   for (const def of fxDefs) {
@@ -7633,6 +7680,7 @@ function openVstManagerModal() {
   if (!m) return;
   m.classList.remove("hidden");
   scanVstPlugins(false);
+  window.MusiqueStudioPro?.loadFreeVstCatalog?.();
 }
 
 async function pickVstFolder() {
@@ -7696,6 +7744,22 @@ async function loadDiskUsage(manual = false) {
     if (manual && btn) { btn.disabled = false; btn.textContent = "↻ Atualizar"; }
   }
 }
+
+window.__MUSIQUE_APP__ = {
+  state,
+  ensureAudioContext,
+  openMixer,
+  loadLibrary,
+  applyMixerVolumes,
+  toggleMixerPlay,
+  stopAndResetMixer,
+  seekMixerTo,
+  toggleMetronome,
+  toggleDawRecording,
+  saveDawStateToServer,
+  apiJson,
+  showToast,
+};
 
 document.addEventListener("DOMContentLoaded", () => {
   initSplash();

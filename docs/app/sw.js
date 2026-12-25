@@ -1,10 +1,11 @@
-const CACHE_NAME = "musique-web-v5.0.0";
+const CACHE_NAME = "musique-web-v5.1.0";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./web_shim.js",
   "./app.js",
+  "./studio_pro.js",
   "./manifest.json",
   "./favicon.png",
   "./icon-192.png",
