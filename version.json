@@ -1,7 +1,7 @@
 {
-  "version": "4.9.0",
-  "tag": "v4.9.0",
-  "notes": "Nuvem minimalista (sem barra de storage/online para usuários), perfil em bolinha com inicial, DAW com botões em ícones, fix do Criar Track Vazia, rolagem horizontal de tracks (offset) com exportação, segurança reforçada, Painel ADM completo e auto-atualização automática no celular (PWA).",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.0/Musique-Setup.exe"
+  "version": "4.9.1",
+  "tag": "v4.9.1",
+  "notes": "App Web/Celular (PWA) hospedado diretamente no GitHub Pages em /musique/app/ com Comunidade, Chat, DAW multitrack no navegador e auto-atualização automática (sem Render hibernar). Link direto para o App Web adicionado no Painel ADM.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.1/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.1/Musique-Setup.exe"
 }
