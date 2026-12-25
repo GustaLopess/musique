@@ -439,6 +439,41 @@
       }
     }
 
+    // DAW project creation (web virtual memory)
+    if (path === "/api/daw/project/create" && method === "POST") {
+      const body = await parseBody(init);
+      const rawName = String(body.name || "Novo Projeto").trim().slice(0, 80) || "Novo Projeto";
+      const bpm = Math.max(40, Math.min(240, Number(body.bpm || 120)));
+      const trackCount = Math.max(1, Math.min(12, Number(body.tracks || 4)));
+      const folder = `${rawName.replace(/[\\/:*?"<>|]/g, "_").slice(0, 56)}_${Date.now().toString(36)}`;
+      const stems = [];
+      for (let i = 1; i <= trackCount; i++) {
+        stems.push({ key: `track_${i}`, label: `Track ${i}`, filename: "", size_bytes: 0, empty: true, offset: 0, url: null, blob: null });
+      }
+      const meta = {
+        folder,
+        source_name: rawName,
+        mode: "daw_project",
+        format: "wav",
+        bpm,
+        created_at: Date.now() / 1000,
+        stems: stems.map(({ key, label, filename, size_bytes, empty, offset }) => ({ key, label, filename, size_bytes, empty, offset })),
+        total_size_bytes: 0,
+        markers: [],
+        daw_state: { master: 1.0, speed: 1.0, pitch: 0, eq_enabled: true, eq_gains: [0, 0, 0, 0, 0], markers: [], tracks: [] },
+      };
+      virtualStems.set(folder, { folder, title: rawName, stems, markers: [], track_offsets: {}, bpm, created_at: meta.created_at, meta });
+      return jsonResp({ ok: true, folder, stems: meta });
+    }
+
+    // VST3 endpoints (native PC only)
+    if ((path === "/api/daw/vst/status" || path === "/api/daw/vst/scan") && method === "GET") {
+      return jsonResp({ ok: true, mode: "web", host_installed: false, host_version: null, vst3_dirs: [], plugins: [], plugins_count: 0 });
+    }
+    if (path.startsWith("/api/daw/vst/")) {
+      return jsonResp({ detail: "Plugins VST3 nativos estão disponíveis apenas no app para PC. Use a aba FX Tempo Real no navegador!" }, 400);
+    }
+
     // DAW state operations in memory
     if (path === "/api/daw/state" && method === "POST") {
       const body = await parseBody(init);

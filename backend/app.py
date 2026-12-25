@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.9.3")
+app = FastAPI(title="Musique", version="5.0.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -255,6 +255,29 @@ class DawTrackDeleteRequest(BaseModel):
 class DawAddEmptyTrackRequest(BaseModel):
     folder: str
     label: str = "Nova Track"
+
+
+class DawCreateProjectRequest(BaseModel):
+    name: str = "Novo Projeto"
+    bpm: int = 120
+    tracks: int = 4
+
+
+class VstInspectRequest(BaseModel):
+    path: str
+
+
+class VstRenderTrackRequest(BaseModel):
+    folder: str
+    filename: str
+    plugin_path: str
+    params: dict = {}
+    dry_wet: float = 1.0
+
+
+class VstRevertTrackRequest(BaseModel):
+    folder: str
+    filename: str
 
 
 class MixerDawExportRequest(MixerReaperExportRequest):
@@ -4127,6 +4150,425 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
     meta["daw_state"] = daw_state
     _write_stem_meta_and_state(folder_path, meta)
     return {"ok": True, "stems": meta}
+
+
+@app.post("/api/daw/project/create")
+def api_daw_create_project(payload: DawCreateProjectRequest) -> dict:
+    """Create a fresh empty DAW project folder with empty tracks ready for recording/FX/VST3."""
+    import time
+
+    raw_name = (payload.name or "Novo Projeto").strip()[:80] or "Novo Projeto"
+    bpm = max(40, min(240, int(payload.bpm or 120)))
+    track_count = max(1, min(12, int(payload.tracks or 4)))
+
+    base_slug = sanitize_filename(raw_name, max_length=64) or "Novo_Projeto"
+    folder_name = base_slug
+    folder_path = STEMS_DIR / folder_name
+    suffix = 2
+    while folder_path.exists():
+        folder_name = f"{base_slug}_{suffix}"
+        folder_path = STEMS_DIR / folder_name
+        suffix += 1
+    folder_path.mkdir(parents=True, exist_ok=True)
+
+    stems_list = [
+        {
+            "key": f"track_{i}",
+            "label": f"Track {i}",
+            "filename": "",
+            "size_bytes": 0,
+            "empty": True,
+            "offset": 0.0,
+        }
+        for i in range(1, track_count + 1)
+    ]
+    meta = {
+        "folder": folder_name,
+        "source_name": raw_name,
+        "mode": "daw_project",
+        "format": "wav",
+        "bpm": bpm,
+        "created_at": time.time(),
+        "stems": stems_list,
+        "total_size_bytes": 0,
+        "markers": [],
+        "daw_state": {
+            "master": 1.0,
+            "speed": 1.0,
+            "pitch": 0,
+            "eq_enabled": True,
+            "eq_gains": [0, 0, 0, 0, 0],
+            "markers": [],
+            "tracks": [],
+        },
+    }
+    _write_stem_meta_and_state(folder_path, meta)
+    return {"ok": True, "folder": folder_name, "stems": meta}
+
+
+def _default_vst3_dirs() -> list[Path]:
+    """Return existing Windows standard VST3 directories plus user-configured paths."""
+    candidates: list[Path] = []
+    if sys.platform == "win32":
+        for env_var in ("CommonProgramFiles", "CommonProgramFiles(x86)"):
+            val = os.environ.get(env_var)
+            if val:
+                candidates.append(Path(val) / "VST3")
+        local_app = os.environ.get("LOCALAPPDATA")
+        if local_app:
+            candidates.append(Path(local_app) / "Programs" / "Common" / "VST3")
+    for raw in (get_settings().get("vst3_dirs") or []):
+        s = str(raw or "").strip()
+        if s:
+            candidates.append(Path(s))
+
+    result: list[Path] = []
+    seen: set[str] = set()
+    for p in candidates:
+        try:
+            if not p.exists() or not p.is_dir():
+                continue
+            rp = p.resolve()
+            key = str(rp).lower()
+            if key not in seen:
+                seen.add(key)
+                result.append(rp)
+        except Exception:
+            pass
+    return result
+
+
+def _is_allowed_vst3_path(p: Path) -> bool:
+    try:
+        if not p.exists() or p.suffix.lower() != ".vst3":
+            return False
+        rp = p.resolve()
+        for base in _default_vst3_dirs():
+            try:
+                rp.relative_to(base)
+                return True
+            except ValueError:
+                continue
+        return False
+    except Exception:
+        return False
+
+
+def _pedalboard_status() -> tuple[bool, str | None]:
+    try:
+        import pedalboard  # type: ignore
+
+        return True, str(getattr(pedalboard, "__version__", "ok"))
+    except Exception:
+        return False, None
+
+
+def _scan_vst3_plugins() -> list[dict]:
+    plugins: list[dict] = []
+    seen: set[str] = set()
+    for base in _default_vst3_dirs():
+        stack = [base]
+        while stack:
+            cur = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        try:
+                            ep = Path(entry.path)
+                            if ep.suffix.lower() == ".vst3":
+                                rp = ep.resolve()
+                                key = str(rp).lower()
+                                if key not in seen:
+                                    seen.add(key)
+                                    plugins.append({
+                                        "name": ep.stem,
+                                        "path": str(rp),
+                                        "folder": str(base),
+                                    })
+                                # Do not recurse inside .vst3 bundle directories
+                                continue
+                            if entry.is_dir(follow_symlinks=False):
+                                stack.append(ep)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+    plugins.sort(key=lambda x: x["name"].lower())
+    return plugins
+
+
+def _invalidate_stem_peak_cache(track_path: Path) -> None:
+    cache_file = track_path.parent / f".peaks_{track_path.stem}.json"
+    if cache_file.exists():
+        try:
+            cache_file.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
+@app.get("/api/daw/vst/status")
+def api_daw_vst_status() -> dict:
+    host_ok, host_ver = _pedalboard_status()
+    dirs = _default_vst3_dirs()
+    plugins = _scan_vst3_plugins()
+    return {
+        "ok": True,
+        "host_installed": host_ok,
+        "host_version": host_ver,
+        "vst3_dirs": [str(d) for d in dirs],
+        "plugins_count": len(plugins),
+    }
+
+
+@app.get("/api/daw/vst/scan")
+def api_daw_vst_scan() -> dict:
+    host_ok, host_ver = _pedalboard_status()
+    dirs = _default_vst3_dirs()
+    plugins = _scan_vst3_plugins()
+    return {
+        "ok": True,
+        "host_installed": host_ok,
+        "host_version": host_ver,
+        "vst3_dirs": [str(d) for d in dirs],
+        "plugins": plugins,
+    }
+
+
+@app.post("/api/daw/vst/pick-folder")
+def api_daw_vst_pick_folder() -> dict:
+    ps_script = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+        "$d.Description = 'Escolha uma pasta contendo plugins VST3'; "
+        "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        chosen = (proc.stdout or "").strip()
+        if chosen:
+            cur_dirs = list(get_settings().get("vst3_dirs") or [])
+            cur_dirs.append(chosen)
+            save_settings({"vst3_dirs": cur_dirs})
+        return {
+            "ok": True,
+            "cancelled": not bool(chosen),
+            "vst3_dirs": [str(d) for d in _default_vst3_dirs()],
+            "plugins": _scan_vst3_plugins(),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Não foi possível abrir o seletor: {exc}") from exc
+
+
+@app.post("/api/daw/vst/install-host")
+def api_daw_vst_install_host() -> dict:
+    job = job_manager.create(kind="vst_install", title="Instalando Host VST3 (pedalboard)")
+
+    def _worker() -> None:
+        try:
+            job_manager.update(job.id, status="downloading", progress=15.0, message="Baixando e instalando pedalboard...")
+            proc = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "--upgrade", "--no-input", "pedalboard"],
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            if proc.returncode != 0:
+                tail = (proc.stderr or proc.stdout or "").strip()[-320:]
+                job_manager.update(job.id, status="error", progress=0.0, message=f"Falha ao instalar pedalboard: {tail}")
+                return
+            job_manager.update(job.id, status="done", progress=100.0, message="Host VST3 instalado! Você já pode carregar plugins .vst3.")
+        except Exception as exc:
+            job_manager.update(job.id, status="error", progress=0.0, message=f"Erro ao instalar Host VST3: {exc}")
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {"job_id": job.id}
+
+
+@app.post("/api/daw/vst/inspect")
+def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
+    host_ok, _ = _pedalboard_status()
+    if not host_ok:
+        raise HTTPException(
+            status_code=400,
+            detail="Host VST3 não instalado. Clique em 'Instalar Host VST3' no gerenciador de plugins.",
+        )
+    p = Path((payload.path or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
+
+    try:
+        import pedalboard  # type: ignore
+
+        plugin = pedalboard.load_plugin(str(p.resolve()))
+        params: list[dict] = []
+        for idx, (param_key, param_obj) in enumerate(plugin.parameters.items()):
+            if idx >= 48:
+                break
+            try:
+                raw_v = float(param_obj.raw_value)
+            except Exception:
+                raw_v = 0.0
+            try:
+                min_v = float(param_obj.min_value) if param_obj.min_value is not None else 0.0
+            except Exception:
+                min_v = 0.0
+            try:
+                max_v = float(param_obj.max_value) if param_obj.max_value is not None else 1.0
+            except Exception:
+                max_v = 1.0
+            valid_vals = None
+            try:
+                vv = getattr(param_obj, "valid_values", None)
+                if vv:
+                    valid_vals = [str(v) for v in list(vv)[:40]]
+            except Exception:
+                valid_vals = None
+            is_bool = False
+            try:
+                is_bool = getattr(param_obj, "type", None) is bool
+            except Exception:
+                pass
+            try:
+                val_str = str(param_obj.string_value)
+            except Exception:
+                val_str = str(raw_v)
+            params.append({
+                "name": str(param_key),
+                "label": str(getattr(param_obj, "name", None) or param_key),
+                "raw_value": raw_v,
+                "value": val_str,
+                "min_value": min_v,
+                "max_value": max_v,
+                "valid_values": valid_vals,
+                "is_boolean": is_bool,
+            })
+        return {"ok": True, "name": p.stem, "path": str(p.resolve()), "parameters": params}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao carregar plugin VST3: {exc}") from exc
+
+
+@app.post("/api/daw/vst/render-track")
+def api_daw_vst_render_track(payload: VstRenderTrackRequest) -> dict:
+    host_ok, _ = _pedalboard_status()
+    if not host_ok:
+        raise HTTPException(status_code=400, detail="Host VST3 não instalado.")
+    p = Path((payload.plugin_path or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+        track_path = safe_resolve(folder_path, payload.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not track_path.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo de áudio da faixa não encontrado.")
+
+    orig_dir = folder_path / "originals"
+    orig_dir.mkdir(parents=True, exist_ok=True)
+    orig_path = orig_dir / track_path.name
+    if not orig_path.is_file():
+        shutil.copy2(track_path, orig_path)
+
+    src_audio_path = orig_path if orig_path.is_file() else track_path
+    tmp_in_wav: Path | None = None
+    tmp_out_wav: Path | None = None
+    try:
+        import numpy as np  # type: ignore
+        import pedalboard  # type: ignore
+        from pedalboard.io import AudioFile  # type: ignore
+
+        try:
+            with AudioFile(str(src_audio_path)) as f:
+                sr = int(f.samplerate)
+                dry = f.read(f.frames)
+        except Exception:
+            ffmpeg = find_ffmpeg()
+            if not ffmpeg:
+                raise RuntimeError("FFmpeg não encontrado para decodificar este formato de áudio.")
+            tmp_in_wav = TEMP_DIR / f"vst_in_{uuid.uuid4().hex[:8]}.wav"
+            subprocess.run(
+                [ffmpeg, "-y", "-i", str(src_audio_path), "-ar", "44100", "-ac", "2", str(tmp_in_wav)],
+                check=True,
+                capture_output=True,
+            )
+            with AudioFile(str(tmp_in_wav)) as f:
+                sr = int(f.samplerate)
+                dry = f.read(f.frames)
+
+        plugin = pedalboard.load_plugin(str(p.resolve()))
+        for k, v in (payload.params or {}).items():
+            try:
+                if k in plugin.parameters:
+                    param_obj = plugin.parameters[k]
+                    if getattr(param_obj, "type", None) is bool:
+                        setattr(plugin, k, bool(v))
+                    else:
+                        param_obj.raw_value = float(v)
+            except Exception:
+                pass
+
+        wet = plugin(dry.astype(np.float32, copy=False), sr)
+        dw = max(0.0, min(1.0, float(payload.dry_wet if payload.dry_wet is not None else 1.0)))
+        if wet.shape == dry.shape:
+            out = np.clip(dry * (1.0 - dw) + wet * dw, -1.0, 1.0).astype(np.float32)
+        else:
+            out = np.clip(wet, -1.0, 1.0).astype(np.float32)
+
+        tmp_out_wav = TEMP_DIR / f"vst_out_{uuid.uuid4().hex[:8]}.wav"
+        with AudioFile(str(tmp_out_wav), "w", sr, out.shape[0]) as f:
+            f.write(out)
+
+        ext = track_path.suffix.lower()
+        if ext == ".wav":
+            shutil.move(str(tmp_out_wav), str(track_path))
+            tmp_out_wav = None
+        else:
+            ffmpeg = find_ffmpeg()
+            if not ffmpeg:
+                raise RuntimeError("FFmpeg não encontrado para re-encodar o áudio.")
+            tmp_enc = track_path.with_name(f".vst_tmp_{track_path.name}")
+            cmd = [ffmpeg, "-y", "-i", str(tmp_out_wav)]
+            if ext == ".mp3":
+                cmd += ["-b:a", "320k"]
+            cmd.append(str(tmp_enc))
+            subprocess.run(cmd, check=True, capture_output=True)
+            os.replace(str(tmp_enc), str(track_path))
+
+        _invalidate_stem_peak_cache(track_path)
+        _invalidate_library_cache()
+        return {"ok": True, "filename": track_path.name, "has_original": True, "plugin": p.stem}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao renderizar VST3: {exc}") from exc
+    finally:
+        for t in (tmp_in_wav, tmp_out_wav):
+            if t and t.exists():
+                try:
+                    t.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+
+@app.post("/api/daw/vst/revert-track")
+def api_daw_vst_revert_track(payload: VstRevertTrackRequest) -> dict:
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+        track_path = safe_resolve(folder_path, payload.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    orig_path = folder_path / "originals" / track_path.name
+    if not orig_path.is_file():
+        raise HTTPException(status_code=404, detail="Nenhum backup original encontrado para esta faixa.")
+    shutil.copy2(orig_path, track_path)
+    _invalidate_stem_peak_cache(track_path)
+    _invalidate_library_cache()
+    return {"ok": True, "filename": track_path.name, "has_original": True}
 
 
 @app.post("/api/daw/track/add-empty")

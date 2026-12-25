@@ -159,7 +159,18 @@ const state = {
     tracks: [],
     rafId: null,
     seeking: false,
+    metronomeEnabled: false,
+    metronomeTimer: null,
+    metronomeBeat: 0,
+    recording: false,
+    mediaRecorder: null,
+    recChunks: [],
+    recStream: null,
   },
+  vstHostInstalled: false,
+  vstHostVersion: null,
+  vstDirs: [],
+  vstPlugins: [],
 };
 
 function getMasterAudioTrack() {
@@ -834,7 +845,7 @@ async function loadSettings() {
 let pendingUpdateUrl = "";
 let pendingUpdateVersion = "";
 let lastAlertedUpdateVersion = "";
-let currentTab = "home";
+let currentTab = "hub";
 
 function showUpdateAlertModal(version, notes) {
   const modal = $("update-alert-modal");
@@ -1120,6 +1131,7 @@ async function loadHealth() {
     }
     if ($("ai-status-title")) {
       state.aiStatus = data.ai || null;
+      renderHub();
       const ai = state.aiStatus || {};
       if (ai.installed && ai.engine_type === "cuda") {
         $("ai-status-title").textContent = `✓ GPU NVIDIA (CUDA${ai.cuda_build ? ` ${ai.cuda_build}` : ""}) pronto`;
@@ -1280,6 +1292,9 @@ function switchTab(target) {
   const bar = $("floating-job-bar");
   if (bar) {
     bar.classList.toggle("hidden", !state.activeJobId || currentTab === "home");
+  }
+  if (currentTab === "hub") {
+    renderHub();
   }
   if (currentTab === "community") {
     loadCommunity();
@@ -1548,6 +1563,9 @@ function pollJob(jobId) {
           await loadHealth();
           showToastCard({ title: "Motor de IA instalado!", message: job.message || "Pronto para separar faixas.", type: "success", duration: 6000 });
           maybeNotify("Musique", "Motor de IA instalado!");
+        } else if (job.kind === "vst_install") {
+          await loadVstStatus();
+          showToastCard({ title: "Host VST3 instalado!", message: job.message || "Plugins .vst3 liberados!", type: "success", duration: 6000 });
         } else {
           const dlTitle = job.result?.download?.title || job.message || "Arquivo pronto!";
           showToastCard({ title: "Download concluído!", message: dlTitle, type: "success", duration: 5000 });
@@ -1596,6 +1614,7 @@ async function loadLibrary() {
     state.library = data;
     renderDownloads(data.downloads || []);
     renderStemsLibrary(data.stems || []);
+    renderHub();
   } catch (err) {
     showToast(`Erro ao carregar biblioteca: ${err.message}`);
   }
@@ -2127,6 +2146,7 @@ function stopMixerAudio() {
   for (const t of state.mixer.tracks) {
     if (t.audio) t.audio.pause();
   }
+  stopMetronome();
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PLAY;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.add("hidden");
   if ($("master-vu-l")) $("master-vu-l").style.width = "0%";
@@ -3081,6 +3101,7 @@ function collectCurrentDawState() {
       muted: Boolean(t.muted),
       solo: Boolean(t.solo),
       eq: [...(t.eqGains || [0, 0, 0])],
+      fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0 }, t.fx || {}),
     })),
   };
 }
@@ -4545,10 +4566,14 @@ function openMixer(stemMeta) {
     vuFill.className = "vu-fill";
     vuMeter.appendChild(vuFill);
 
-    // Wire Web Audio graph (optional, graceful fallback)
+    // Wire Web Audio graph (EQ + Real-Time FX Rack: Drive, Comp, Delay, Reverb + Pan + Analyser)
     const initEq = (savedTr && Array.isArray(savedTr.eq) && savedTr.eq.length === 3)
       ? savedTr.eq.map((v) => Math.max(-12, Math.min(12, Number(v) || 0)))
       : [0, 0, 0];
+    const initFx = Object.assign(
+      { drive: 0, comp: 0, delay: 0, reverb: 0 },
+      (savedTr && savedTr.fx && typeof savedTr.fx === "object") ? savedTr.fx : {}
+    );
 
     let gainNode = null;
     let panNode = null;
@@ -4556,6 +4581,7 @@ function openMixer(stemMeta) {
     let eqLow = null;
     let eqMid = null;
     let eqHigh = null;
+    let fxNodes = null;
     const ctx = ensureAudioContext();
     if (!isEmptyTrack && audio && ctx && typeof ctx.createMediaElementSource === "function") {
       try {
@@ -4570,15 +4596,67 @@ function openMixer(stemMeta) {
         panNode = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
         analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
+
         src.connect(gainNode);
         gainNode.connect(eqLow);
         eqLow.connect(eqMid);
         eqMid.connect(eqHigh);
+
+        let lastNode = eqHigh;
+        try {
+          const driveNode = ctx.createWaveShaper();
+          driveNode.curve = makeDriveCurve(initFx.drive || 0);
+          driveNode.oversample = "2x";
+          const compNode = ctx.createDynamicsCompressor();
+          const compAmt = Math.max(0, Math.min(1, Number(initFx.comp || 0)));
+          compNode.threshold.value = -compAmt * 30;
+          compNode.ratio.value = 1 + compAmt * 11;
+          compNode.attack.value = 0.01;
+          compNode.release.value = 0.18;
+
+          const fxSum = ctx.createGain();
+          const dryGain = ctx.createGain();
+          dryGain.gain.value = 1.0;
+
+          const delayNode = ctx.createDelay(1.0);
+          delayNode.delayTime.value = 0.28;
+          const delayFeedback = ctx.createGain();
+          delayFeedback.gain.value = 0.34;
+          const delayWet = ctx.createGain();
+          delayWet.gain.value = Math.max(0, Math.min(0.65, Number(initFx.delay || 0)));
+
+          const convolver = ctx.createConvolver();
+          convolver.buffer = getSharedReverbImpulse(ctx);
+          const reverbWet = ctx.createGain();
+          reverbWet.gain.value = Math.max(0, Math.min(0.65, Number(initFx.reverb || 0)));
+
+          eqHigh.connect(driveNode);
+          driveNode.connect(compNode);
+          compNode.connect(dryGain);
+          dryGain.connect(fxSum);
+
+          compNode.connect(delayNode);
+          delayNode.connect(delayFeedback);
+          delayFeedback.connect(delayNode);
+          delayNode.connect(delayWet);
+          delayWet.connect(fxSum);
+
+          compNode.connect(convolver);
+          convolver.connect(reverbWet);
+          reverbWet.connect(fxSum);
+
+          fxNodes = { driveNode, compNode, delayNode, delayWet, reverbWet };
+          lastNode = fxSum;
+        } catch {
+          fxNodes = null;
+          lastNode = eqHigh;
+        }
+
         if (panNode) {
-          eqHigh.connect(panNode);
+          lastNode.connect(panNode);
           panNode.connect(analyser);
         } else {
-          eqHigh.connect(analyser);
+          lastNode.connect(analyser);
         }
         analyser.connect(ensureMasterBus() || ctx.destination);
       } catch {
@@ -4586,6 +4664,7 @@ function openMixer(stemMeta) {
         panNode = null;
         analyser = null;
         eqLow = null; eqMid = null; eqHigh = null;
+        fxNodes = null;
       }
     }
 
@@ -4596,6 +4675,14 @@ function openMixer(stemMeta) {
     eqBtn.title = "Equalizador individual desta faixa (3 bandas)";
     if (initEq.some((g) => Math.abs(g) >= 0.1)) eqBtn.classList.add("active-eq");
     msBtns.appendChild(eqBtn);
+
+    const fxBtn = document.createElement("button");
+    fxBtn.type = "button";
+    fxBtn.className = "ms-btn";
+    fxBtn.textContent = "FX";
+    fxBtn.title = "Rack de Efeitos em Tempo Real e Plugins VST3";
+    if (Object.values(initFx).some((v) => Number(v || 0) > 0.01)) fxBtn.classList.add("active-eq");
+    msBtns.appendChild(fxBtn);
 
     const dlLink = document.createElement("a");
     dlLink.className = "btn btn-secondary btn-sm";
@@ -4620,6 +4707,9 @@ function openMixer(stemMeta) {
       solo: initSolo,
       eqGains: initEq,
       eqNodes: [eqLow, eqMid, eqHigh],
+      fx: initFx,
+      fxNodes,
+      fxBtn,
       gainNode,
       panNode,
       analyser,
@@ -4689,6 +4779,15 @@ function openMixer(stemMeta) {
     eqBtn.addEventListener("click", () => {
       eqDrawer.classList.toggle("hidden");
       requestAnimationFrame(() => eqInputs.forEach(({ sl }) => syncRangeFill(sl)));
+    });
+
+    const fxDrawer = buildTrackFxDrawer(track, stemMeta.folder, fxBtn);
+    fxBtn.addEventListener("click", () => {
+      fxDrawer.classList.toggle("hidden");
+      if (!fxDrawer.classList.contains("hidden")) {
+        populateTrackVstSelect(fxDrawer);
+        requestAnimationFrame(() => syncAllRangeFills(fxDrawer));
+      }
     });
 
     muteBtn.addEventListener("click", () => {
@@ -4998,7 +5097,7 @@ function openMixer(stemMeta) {
     });
 
     headBottom.append(panWrap, dbEl, offsetCtrl, vuMeter, moveWrap, trMoreBtn);
-    headCol.append(headTop, headVol, headBottom, eqDrawer);
+    headCol.append(headTop, headVol, headBottom, eqDrawer, fxDrawer);
 
     const waveCol = document.createElement("div");
     waveCol.className = "track-wave-col";
@@ -5097,6 +5196,7 @@ function toggleMixerPlay() {
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PAUSE;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.remove("hidden");
   syncTracksToGlobalTime(target, true);
+  if (state.mixer.metronomeEnabled) startMetronome();
   updateMixerTimeline();
 }
 
@@ -5338,6 +5438,31 @@ function bindEvents() {
   }
   if ($("btn-upd-check")) $("btn-upd-check").addEventListener("click", () => checkForUpdates(false));
   if ($("btn-disk-refresh")) $("btn-disk-refresh").addEventListener("click", () => loadDiskUsage(true));
+  if ($("btn-hub-new-project")) $("btn-hub-new-project").addEventListener("click", createNewDawProject);
+  if ($("btn-daw-new-project")) $("btn-daw-new-project").addEventListener("click", createNewDawProject);
+  if ($("btn-hub-open-studio")) $("btn-hub-open-studio").addEventListener("click", () => switchTab("daw"));
+  if ($("btn-hub-mod-studio")) $("btn-hub-mod-studio").addEventListener("click", () => switchTab("daw"));
+  if ($("btn-hub-mod-stems")) {
+    $("btn-hub-mod-stems").addEventListener("click", () => {
+      switchTab("home");
+      requestAnimationFrame(() => document.querySelector(".home-split-grid .home-card:nth-child(2)")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    });
+  }
+  if ($("btn-hub-mod-media")) {
+    $("btn-hub-mod-media").addEventListener("click", () => {
+      switchTab("home");
+      requestAnimationFrame(() => document.querySelector(".home-split-grid .home-card:first-child")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    });
+  }
+  if ($("btn-hub-mod-cloud")) $("btn-hub-mod-cloud").addEventListener("click", () => switchTab("community"));
+  if ($("btn-hub-vst-manager")) $("btn-hub-vst-manager").addEventListener("click", openVstManagerModal);
+  if ($("btn-daw-vst-manager")) $("btn-daw-vst-manager").addEventListener("click", openVstManagerModal);
+  if ($("btn-vst-modal-close")) $("btn-vst-modal-close").addEventListener("click", () => $("modal-vst-manager")?.classList.add("hidden"));
+  if ($("btn-vst-scan")) $("btn-vst-scan").addEventListener("click", () => scanVstPlugins(true));
+  if ($("btn-vst-pick-dir")) $("btn-vst-pick-dir").addEventListener("click", pickVstFolder);
+  if ($("btn-vst-install-host")) $("btn-vst-install-host").addEventListener("click", installVstHost);
+  if ($("btn-daw-metronome")) $("btn-daw-metronome").addEventListener("click", toggleMetronome);
+  if ($("btn-daw-record")) $("btn-daw-record").addEventListener("click", toggleDawRecording);
   if ($("btn-upd-install")) $("btn-upd-install").addEventListener("click", installCloudUpdate);
   if ($("btn-pick-folder")) $("btn-pick-folder").addEventListener("click", pickDownloadsFolder);
   if ($("btn-pick-ai-folder")) $("btn-pick-ai-folder").addEventListener("click", pickAiFolder);
@@ -6686,7 +6811,10 @@ async function submitAuthForm() {
         duration: 4500,
       });
       sendHeartbeat();
-      if (currentTab === "community") {
+      if (currentTab === "hub") {
+    renderHub();
+  }
+  if (currentTab === "community") {
         loadCommunity();
         loadCommunityChat();
       }
@@ -6945,17 +7073,597 @@ async function loadAppConfig() {
   } catch {}
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  initSplash();
-  initPwa();
-  initAppearance();
-  initAmbient();
-  initZoom();
-  initTabs();
-  initContextMenuAndProps();
-  bindEvents();
-  syncAllRangeFills();
-  syncDownloadButtonLabel();
+/* ==================== MUSIQUE HUB, FX RACK, VST3, METRÔNOMO & GRAVAÇÃO ==================== */
+let _sharedReverbBuffer = null;
+
+function getSharedReverbImpulse(ctx, seconds = 1.5, decay = 2.4) {
+  if (_sharedReverbBuffer && _sharedReverbBuffer.sampleRate === ctx.sampleRate) return _sharedReverbBuffer;
+  const rate = ctx.sampleRate || 44100;
+  const len = Math.floor(rate * seconds);
+  const buf = ctx.createBuffer(2, len, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    }
+  }
+  _sharedReverbBuffer = buf;
+  return buf;
+}
+
+function makeDriveCurve(amount) {
+  const k = Math.max(0, Number(amount || 0)) * 90;
+  const samples = 256;
+  const curve = new Float32Array(samples);
+  if (k < 0.01) {
+    for (let i = 0; i < samples; i++) curve[i] = (i * 2) / samples - 1;
+    return curve;
+  }
+  const deg = Math.PI / 180;
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x));
+  }
+  return curve;
+}
+
+function applyTrackFx(track) {
+  if (!track || !track.fx) return;
+  const fx = track.fx;
+  if (track.fxNodes) {
+    try {
+      track.fxNodes.driveNode.curve = makeDriveCurve(fx.drive || 0);
+      const compAmt = Math.max(0, Math.min(1, Number(fx.comp || 0)));
+      track.fxNodes.compNode.threshold.value = -compAmt * 30;
+      track.fxNodes.compNode.ratio.value = 1 + compAmt * 11;
+      track.fxNodes.delayWet.gain.value = Math.max(0, Math.min(0.65, Number(fx.delay || 0)));
+      track.fxNodes.reverbWet.gain.value = Math.max(0, Math.min(0.65, Number(fx.reverb || 0)));
+    } catch {}
+  }
+  if (track.fxBtn) {
+    const active = Object.values(fx).some((v) => Number(v || 0) > 0.01);
+    track.fxBtn.classList.toggle("active-eq", active);
+  }
+}
+
+const FX_PRESETS = {
+  Limpo: { drive: 0, comp: 0, delay: 0, reverb: 0 },
+  Voz: { drive: 0.05, comp: 0.45, delay: 0.14, reverb: 0.22 },
+  Guitarra: { drive: 0.55, comp: 0.35, delay: 0.2, reverb: 0.18 },
+  Baixo: { drive: 0.22, comp: 0.6, delay: 0, reverb: 0.05 },
+  Sala: { drive: 0, comp: 0.2, delay: 0.18, reverb: 0.45 },
+};
+
+function populateTrackVstSelect(drawerEl) {
+  const sel = drawerEl?.querySelector(".vst-plugin-select");
+  if (!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">Selecionar plugin .vst3...</option>';
+  for (const p of state.vstPlugins || []) {
+    const opt = document.createElement("option");
+    opt.value = p.path;
+    opt.textContent = p.name;
+    sel.appendChild(opt);
+  }
+  if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
+}
+
+function buildTrackFxDrawer(track, folder, fxBtn) {
+  const drawer = document.createElement("div");
+  drawer.className = "track-fx-drawer hidden";
+
+  const tabs = document.createElement("div");
+  tabs.className = "fx-tabs";
+  const tabRt = document.createElement("button");
+  tabRt.type = "button";
+  tabRt.className = "fx-tab-btn active";
+  tabRt.textContent = "FX Tempo Real";
+  const tabVst = document.createElement("button");
+  tabVst.type = "button";
+  tabVst.className = "fx-tab-btn";
+  tabVst.textContent = "VST3 (PC)";
+  tabs.append(tabRt, tabVst);
+
+  // Pane 1: Real-time FX
+  const paneRt = document.createElement("div");
+  const presetsRow = document.createElement("div");
+  presetsRow.className = "fx-presets";
+  const grid = document.createElement("div");
+  grid.className = "fx-grid";
+
+  const fxDefs = [
+    { key: "drive", label: "Drive", max: 1, scale: 100, unit: "%" },
+    { key: "comp", label: "Comp", max: 1, scale: 100, unit: "%" },
+    { key: "delay", label: "Delay", max: 0.6, scale: 100, unit: "%" },
+    { key: "reverb", label: "Reverb", max: 0.6, scale: 100, unit: "%" },
+  ];
+  const fxSliders = {};
+  for (const def of fxDefs) {
+    const item = document.createElement("div");
+    item.className = "fx-knob-item";
+    const sm = document.createElement("small");
+    const initVal = Number(track.fx?.[def.key] || 0);
+    sm.textContent = `${def.label}: ${Math.round(initVal * def.scale)}${def.unit}`;
+    const sl = document.createElement("input");
+    sl.type = "range";
+    sl.min = "0";
+    sl.max = String(def.max);
+    sl.step = "0.01";
+    sl.value = String(initVal);
+    sl.addEventListener("input", () => {
+      track.fx[def.key] = Number(sl.value);
+      sm.textContent = `${def.label}: ${Math.round(Number(sl.value) * def.scale)}${def.unit}`;
+      applyTrackFx(track);
+      syncRangeFill(sl);
+    });
+    fxSliders[def.key] = { sl, sm, def };
+    item.append(sm, sl);
+    grid.appendChild(item);
+  }
+
+  Object.entries(FX_PRESETS).forEach(([pName, vals]) => {
+    const pb = document.createElement("button");
+    pb.type = "button";
+    pb.className = "fx-preset-btn";
+    pb.textContent = pName;
+    pb.addEventListener("click", () => {
+      track.fx = Object.assign({}, vals);
+      Object.entries(fxSliders).forEach(([k, { sl, sm, def }]) => {
+        const v = Number(track.fx[k] || 0);
+        sl.value = String(v);
+        sm.textContent = `${def.label}: ${Math.round(v * def.scale)}${def.unit}`;
+        syncRangeFill(sl);
+      });
+      applyTrackFx(track);
+    });
+    presetsRow.appendChild(pb);
+  });
+  paneRt.append(presetsRow, grid);
+
+  // Pane 2: Native VST3 (Windows PC via pedalboard)
+  const paneVst = document.createElement("div");
+  paneVst.className = "hidden";
+  const vstRow = document.createElement("div");
+  vstRow.className = "vst-controls-row";
+  const vstSel = document.createElement("select");
+  vstSel.className = "compact-select vst-plugin-select";
+  vstSel.style.flex = "1";
+  const btnLoadVst = document.createElement("button");
+  btnLoadVst.type = "button";
+  btnLoadVst.className = "btn btn-secondary btn-xs";
+  btnLoadVst.textContent = "Carregar";
+  vstRow.append(vstSel, btnLoadVst);
+
+  const paramsGrid = document.createElement("div");
+  paramsGrid.className = "vst-params-grid hidden";
+  const vstActions = document.createElement("div");
+  vstActions.className = "vst-controls-row";
+  vstActions.style.marginTop = "6px";
+  const btnApplyVst = document.createElement("button");
+  btnApplyVst.type = "button";
+  btnApplyVst.className = "btn btn-primary btn-xs";
+  btnApplyVst.textContent = "Aplicar na Faixa";
+  const btnRevertVst = document.createElement("button");
+  btnRevertVst.type = "button";
+  btnRevertVst.className = "btn btn-ghost btn-xs";
+  btnRevertVst.textContent = "Reverter";
+  const btnMgr = document.createElement("button");
+  btnMgr.type = "button";
+  btnMgr.className = "btn btn-ghost btn-xs";
+  btnMgr.textContent = "Gerenciar";
+  btnMgr.addEventListener("click", openVstManagerModal);
+  vstActions.append(btnApplyVst, btnRevertVst, btnMgr);
+
+  let loadedVstParams = {};
+  let loadedVstPath = "";
+
+  btnLoadVst.addEventListener("click", async () => {
+    const p = vstSel.value;
+    if (!p) { showToast("Escolha um plugin .vst3 primeiro.", "info"); return; }
+    btnLoadVst.disabled = true;
+    btnLoadVst.textContent = "...";
+    try {
+      const data = await apiJson("/api/daw/vst/inspect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: p }),
+      });
+      loadedVstPath = data.path;
+      loadedVstParams = {};
+      paramsGrid.innerHTML = "";
+      paramsGrid.classList.remove("hidden");
+      const list = data.parameters || [];
+      if (!list.length) {
+        paramsGrid.innerHTML = '<small class="muted">Sem parâmetros ajustáveis expostos.</small>';
+      } else {
+        for (const prm of list) {
+          loadedVstParams[prm.name] = prm.is_boolean ? Boolean(prm.raw_value) : Number(prm.raw_value || 0);
+          const row = document.createElement("div");
+          row.className = "vst-param-item";
+          const lbl = document.createElement("span");
+          lbl.textContent = `${prm.label}: ${prm.value}`;
+          if (prm.is_boolean) {
+            const chk = document.createElement("input");
+            chk.type = "checkbox";
+            chk.checked = Boolean(prm.raw_value);
+            chk.addEventListener("change", () => {
+              loadedVstParams[prm.name] = chk.checked;
+              lbl.textContent = `${prm.label}: ${chk.checked ? "On" : "Off"}`;
+            });
+            row.append(lbl, chk);
+          } else {
+            const inp = document.createElement("input");
+            inp.type = "range";
+            inp.min = String(prm.min_value ?? 0);
+            inp.max = String(prm.max_value ?? 1);
+            inp.step = "0.01";
+            inp.value = String(prm.raw_value ?? 0);
+            inp.addEventListener("input", () => {
+              loadedVstParams[prm.name] = Number(inp.value);
+              lbl.textContent = `${prm.label}: ${Number(inp.value).toFixed(2)}`;
+            });
+            row.append(lbl, inp);
+          }
+          paramsGrid.appendChild(row);
+        }
+      }
+      showToast(`Plugin ${data.name} carregado!`);
+    } catch (err) {
+      showToast(err.message || "Falha ao inspecionar VST3.", "error");
+    } finally {
+      btnLoadVst.disabled = false;
+      btnLoadVst.textContent = "Carregar";
+    }
+  });
+
+  btnApplyVst.addEventListener("click", async () => {
+    if (track.empty || !track.filename) {
+      showToast("Carregue um áudio nesta faixa antes de aplicar VST3.", "info");
+      return;
+    }
+    const p = loadedVstPath || vstSel.value;
+    if (!p) { showToast("Selecione e carregue um plugin VST3.", "info"); return; }
+    btnApplyVst.disabled = true;
+    btnApplyVst.textContent = "Renderizando...";
+    try {
+      await apiJson("/api/daw/vst/render-track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder, filename: track.filename, plugin_path: p, params: loadedVstParams, dry_wet: 1.0 }),
+      });
+      if (track.audio) {
+        const base = `/api/files/stem/${encodeSegment(folder)}/${encodeSegment(track.filename)}`;
+        track.audio.src = `${base}?t=${Date.now()}`;
+        track.audio.load();
+      }
+      loadTrackPeaks(folder, track);
+      showToast("VST3 aplicado na faixa! Backup original preservado.");
+    } catch (err) {
+      showToast(err.message || "Erro ao aplicar VST3.", "error");
+    } finally {
+      btnApplyVst.disabled = false;
+      btnApplyVst.textContent = "Aplicar na Faixa";
+    }
+  });
+
+  btnRevertVst.addEventListener("click", async () => {
+    if (track.empty || !track.filename) return;
+    try {
+      await apiJson("/api/daw/vst/revert-track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder, filename: track.filename }),
+      });
+      if (track.audio) {
+        const base = `/api/files/stem/${encodeSegment(folder)}/${encodeSegment(track.filename)}`;
+        track.audio.src = `${base}?t=${Date.now()}`;
+        track.audio.load();
+      }
+      loadTrackPeaks(folder, track);
+      showToast("Faixa revertida para o áudio original!");
+    } catch (err) {
+      showToast(err.message || "Nenhum original encontrado.", "info");
+    }
+  });
+
+  paneVst.append(vstRow, paramsGrid, vstActions);
+
+  tabRt.addEventListener("click", () => {
+    tabRt.classList.add("active"); tabVst.classList.remove("active");
+    paneRt.classList.remove("hidden"); paneVst.classList.add("hidden");
+  });
+  tabVst.addEventListener("click", () => {
+    tabVst.classList.add("active"); tabRt.classList.remove("active");
+    paneVst.classList.remove("hidden"); paneRt.classList.add("hidden");
+    populateTrackVstSelect(drawer);
+  });
+
+  drawer.append(tabs, paneRt, paneVst);
+  return drawer;
+}
+
+function renderHub() {
+  const aiBadge = $("hub-ai-badge");
+  if (aiBadge) {
+    const ai = state.aiStatus || {};
+    aiBadge.textContent = ai.installed
+      ? (ai.engine_type === "cuda" ? "IA: CUDA OK" : "IA: CPU OK")
+      : (window.__MUSIQUE_WEB_MODE__ ? "IA: Só no PC" : "IA: Não instalada");
+  }
+  const vstBadge = $("hub-vst-badge");
+  if (vstBadge) {
+    if (window.__MUSIQUE_WEB_MODE__) vstBadge.textContent = "FX Tempo Real";
+    else vstBadge.textContent = state.vstHostInstalled ? `VST3: ${state.vstPlugins.length}` : "FX OK • VST3 off";
+  }
+  const grid = $("hub-recent-projects");
+  if (!grid) return;
+  const stems = (state.library && Array.isArray(state.library.stems)) ? state.library.stems : [];
+  if (!stems.length) {
+    grid.innerHTML = '<p class="empty-state">Nenhum projeto ainda. Crie um novo projeto ou separe uma música.</p>';
+    return;
+  }
+  grid.innerHTML = "";
+  for (const s of stems.slice(0, 8)) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "hub-recent-card";
+    const title = document.createElement("strong");
+    title.textContent = s.source_name || s.folder;
+    const sub = document.createElement("small");
+    const trCount = Array.isArray(s.stems) ? s.stems.length : 0;
+    sub.textContent = `${trCount} faixa(s)${s.bpm ? ` • ${Math.round(s.bpm)} BPM` : ""}`;
+    card.append(title, sub);
+    card.addEventListener("click", () => {
+      switchTab("daw");
+      openMixer(s);
+    });
+    grid.appendChild(card);
+  }
+}
+
+async function createNewDawProject() {
+  const rawName = prompt("Nome do novo projeto:", "Novo Projeto");
+  if (!rawName || !rawName.trim()) return;
+  try {
+    const res = await apiJson("/api/daw/project/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: rawName.trim(), bpm: 120, tracks: 4 }),
+    });
+    await loadLibrary();
+    switchTab("daw");
+    if (res && res.stems) openMixer(res.stems);
+    showToast(`Projeto "${rawName.trim()}" criado!`);
+  } catch (err) {
+    showToast(err.message || "Erro ao criar projeto.", "error");
+  }
+}
+
+function playMetronomeClick(accent) {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = "triangle";
+  osc.frequency.value = accent ? 1000 : 720;
+  g.gain.setValueAtTime(accent ? 0.16 : 0.09, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+  osc.connect(g);
+  g.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + 0.06);
+}
+
+function startMetronome() {
+  stopMetronome();
+  state.mixer.metronomeBeat = 0;
+  const bpm = Math.max(40, Math.min(240, Number(state.mixer.targetBpm || 120)));
+  const intervalMs = Math.max(200, Math.round(60000 / bpm));
+  playMetronomeClick(true);
+  state.mixer.metronomeBeat = 1;
+  state.mixer.metronomeTimer = setInterval(() => {
+    if (!state.mixer.metronomeEnabled || (!state.mixer.playing && !state.mixer.recording)) {
+      stopMetronome();
+      return;
+    }
+    playMetronomeClick(state.mixer.metronomeBeat % 4 === 0);
+    state.mixer.metronomeBeat = (state.mixer.metronomeBeat + 1) % 4;
+  }, intervalMs);
+}
+
+function stopMetronome() {
+  if (state.mixer.metronomeTimer) {
+    clearInterval(state.mixer.metronomeTimer);
+    state.mixer.metronomeTimer = null;
+  }
+}
+
+function toggleMetronome() {
+  state.mixer.metronomeEnabled = !state.mixer.metronomeEnabled;
+  const btn = $("btn-daw-metronome");
+  if (btn) {
+    btn.classList.toggle("is-metronome-on", state.mixer.metronomeEnabled);
+    btn.setAttribute("aria-pressed", String(state.mixer.metronomeEnabled));
+  }
+  if (state.mixer.metronomeEnabled && (state.mixer.playing || state.mixer.recording)) startMetronome();
+  else stopMetronome();
+  showToast(state.mixer.metronomeEnabled ? "Metrônomo ativado" : "Metrônomo desativado", "info");
+}
+
+async function toggleDawRecording() {
+  const btn = $("btn-daw-record");
+  if (state.mixer.recording) {
+    state.mixer.recording = false;
+    if (btn) { btn.classList.remove("is-recording"); btn.setAttribute("aria-pressed", "false"); }
+    stopMixerAudio();
+    if (state.mixer.mediaRecorder && state.mixer.mediaRecorder.state !== "inactive") {
+      state.mixer.mediaRecorder.stop();
+    }
+    return;
+  }
+  if (!state.mixer.folder) {
+    showToast("Abra ou crie um projeto antes de gravar.", "info");
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast("Microfone não disponível neste navegador.", "error");
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    const rec = new MediaRecorder(stream);
+    state.mixer.recStream = stream;
+    state.mixer.mediaRecorder = rec;
+    state.mixer.recChunks = [];
+    rec.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) state.mixer.recChunks.push(ev.data);
+    };
+    rec.onstop = async () => {
+      const mime = rec.mimeType || "audio/webm";
+      const ext = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "m4a" : "webm";
+      const blob = new Blob(state.mixer.recChunks, { type: mime });
+      stream.getTracks().forEach((tr) => tr.stop());
+      if (blob.size < 100) return;
+      const now = new Date();
+      const stamp = `${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+      const fd = new FormData();
+      fd.append("folder", state.mixer.folder);
+      fd.append("file", blob, `Gravacao_${stamp}.${ext}`);
+      try {
+        const res = await fetch("/api/daw/track/upload", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Falha ao salvar gravação.");
+        await loadLibrary();
+        if (data.stems) openMixer(data.stems);
+        showToast("Gravação adicionada ao projeto!");
+      } catch (err) {
+        showToast(err.message || "Erro ao salvar gravação.", "error");
+      }
+    };
+    state.mixer.recording = true;
+    if (btn) { btn.classList.add("is-recording"); btn.setAttribute("aria-pressed", "true"); }
+    rec.start();
+    if (state.mixer.metronomeEnabled) startMetronome();
+    if (state.mixer.tracks.some((t) => !t.empty && t.audio) && !state.mixer.playing) {
+      toggleMixerPlay();
+    }
+    showToast("Gravando áudio... clique novamente para parar.", "info");
+  } catch (err) {
+    showToast(`Permissão de microfone negada: ${err.message}`, "error");
+  }
+}
+
+async function loadVstStatus() {
+  try {
+    const d = await apiJson("/api/daw/vst/status");
+    state.vstHostInstalled = Boolean(d.host_installed);
+    state.vstHostVersion = d.host_version || null;
+    state.vstDirs = Array.isArray(d.vst3_dirs) ? d.vst3_dirs : [];
+    renderVstModalMeta();
+    renderHub();
+  } catch {}
+}
+
+function renderVstModalMeta() {
+  const statusEl = $("vst-host-status");
+  const dirsEl = $("vst-dirs-summary");
+  const instBtn = $("btn-vst-install-host");
+  if (statusEl) {
+    if (window.__MUSIQUE_WEB_MODE__) {
+      statusEl.textContent = "Disponível apenas no app para PC";
+    } else if (state.vstHostInstalled) {
+      statusEl.textContent = `✓ Host VST3 pronto (pedalboard ${state.vstHostVersion || ""})`;
+    } else {
+      statusEl.textContent = "Host VST3 não instalado (clique em Instalar)";
+    }
+  }
+  if (dirsEl) {
+    dirsEl.textContent = state.vstDirs.length
+      ? `${state.vstDirs.length} pasta(s): ${state.vstDirs.join(" • ")}`
+      : "Pastas padrão do Windows (Common Files\\VST3)";
+  }
+  if (instBtn) {
+    instBtn.classList.toggle("hidden", state.vstHostInstalled || window.__MUSIQUE_WEB_MODE__ === true);
+  }
+}
+
+function renderVstPluginsList() {
+  const list = $("vst-plugins-list");
+  if (!list) return;
+  if (!state.vstPlugins.length) {
+    list.innerHTML = '<p class="empty-state">Nenhum plugin .vst3 encontrado nas pastas monitoradas.</p>';
+    return;
+  }
+  list.innerHTML = "";
+  for (const p of state.vstPlugins) {
+    const row = document.createElement("div");
+    row.className = "vst-plugin-row";
+    const info = document.createElement("div");
+    const st = document.createElement("strong");
+    st.textContent = p.name;
+    const sm = document.createElement("small");
+    sm.textContent = p.path;
+    info.append(st, sm);
+    row.appendChild(info);
+    list.appendChild(row);
+  }
+}
+
+async function scanVstPlugins(notify = false) {
+  try {
+    const d = await apiJson("/api/daw/vst/scan");
+    state.vstHostInstalled = Boolean(d.host_installed);
+    state.vstHostVersion = d.host_version || null;
+    state.vstDirs = Array.isArray(d.vst3_dirs) ? d.vst3_dirs : [];
+    state.vstPlugins = Array.isArray(d.plugins) ? d.plugins : [];
+    renderVstModalMeta();
+    renderVstPluginsList();
+    renderHub();
+    document.querySelectorAll(".track-fx-drawer").forEach(populateTrackVstSelect);
+    if (notify) showToast(`${state.vstPlugins.length} plugin(s) VST3 encontrado(s)!`);
+  } catch (err) {
+    if (notify) showToast(err.message || "Falha ao escanear VST3.", "error");
+  }
+}
+
+function openVstManagerModal() {
+  const m = $("modal-vst-manager");
+  if (!m) return;
+  m.classList.remove("hidden");
+  scanVstPlugins(false);
+}
+
+async function pickVstFolder() {
+  try {
+    const d = await apiJson("/api/daw/vst/pick-folder", { method: "POST" });
+    state.vstDirs = Array.isArray(d.vst3_dirs) ? d.vst3_dirs : [];
+    state.vstPlugins = Array.isArray(d.plugins) ? d.plugins : [];
+    renderVstModalMeta();
+    renderVstPluginsList();
+    renderHub();
+    if (!d.cancelled) showToast("Pasta VST3 adicionada!");
+  } catch (err) {
+    showToast(err.message || "Erro ao adicionar pasta VST3.", "error");
+  }
+}
+
+async function installVstHost() {
+  try {
+    const { job_id } = await apiJson("/api/daw/vst/install-host", { method: "POST" });
+    if (job_id) {
+      $("modal-vst-manager")?.classList.add("hidden");
+      state.activeJobId = job_id;
+      setBusy(true);
+      pollJob(job_id);
+      showToast("Instalando Host VST3 (pedalboard)...", "info");
+    }
+  } catch (err) {
+    showToast(err.message || "Erro ao iniciar instalação.", "error");
+  }
+}
+
 async function loadDiskUsage(manual = false) {
   const totalEl = $("disk-total");
   if (!totalEl) return;
@@ -6964,6 +7672,9 @@ async function loadDiskUsage(manual = false) {
   try {
     const d = await apiJson("/api/system/storage-usage");
     totalEl.textContent = d.mode === "web" ? "App Web (nuvem)" : formatBytes(d.total_bytes || 0);
+    if ($("hub-disk-badge")) {
+      $("hub-disk-badge").textContent = d.mode === "web" ? "Disco: Nuvem" : `Disco: ${formatBytes(d.total_bytes || 0)}`;
+    }
     if ($("disk-app")) $("disk-app").textContent = d.mode === "web" ? "—" : formatBytes(d.app_bytes || 0);
     if ($("disk-ai")) $("disk-ai").textContent = d.mode === "web" ? "—" : formatBytes(d.ai_total_bytes || 0);
     if ($("disk-ai-sub")) {
@@ -6986,8 +7697,21 @@ async function loadDiskUsage(manual = false) {
   }
 }
 
+document.addEventListener("DOMContentLoaded", () => {
+  initSplash();
+  initPwa();
+  initAppearance();
+  initAmbient();
+  initZoom();
+  initTabs();
+  initContextMenuAndProps();
+  bindEvents();
+  syncAllRangeFills();
+  syncDownloadButtonLabel();
+
   loadHealth();
   loadDiskUsage(false);
+  loadVstStatus();
   loadAppConfig();
   loadMobileInfo();
   loadSettings();

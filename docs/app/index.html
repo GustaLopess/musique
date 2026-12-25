@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=4.9.3" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=4.9.3" />
-  <link rel="stylesheet" href="./styles.css?v=4.9.3" />
-  <script>window.__MUSIQUE_VERSION__ = "4.9.3";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.0.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.0.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.0.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.0.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=4.9.3" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.0.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -73,14 +73,16 @@
 
     <main class="app-workspace">
       <nav class="tabs sidebar-nav" role="tablist" aria-label="Navegação principal">
-        <button type="button" class="tab active" data-tab="home" role="tab" aria-selected="true" title="Baixar, Separar e Downloads">
+        <button type="button" class="tab active" data-tab="hub" role="tab" aria-selected="true" title="Musique Hub — Launcher e Projetos">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 10.5 12 3l9 7.5" />
-            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
           </svg>
-          <span class="tab-label">Início</span>
+          <span class="tab-label">Hub</span>
         </button>
-        <button type="button" class="tab" data-tab="daw" role="tab" aria-selected="false" title="DAW — Faixas Separadas, Mixer e Equalizador">
+        <button type="button" class="tab" data-tab="daw" role="tab" aria-selected="false" title="Studio DAW — Multitrack, Efeitos e VST3">
           <span id="daw-playing-dot" class="nav-live-dot hidden" aria-hidden="true"></span>
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="4" y1="21" x2="4" y2="14" />
@@ -93,7 +95,13 @@
             <line x1="10" y1="8" x2="14" y2="8" />
             <line x1="18" y1="16" x2="22" y2="16" />
           </svg>
-          <span class="tab-label">DAW</span>
+          <span class="tab-label">Studio</span>
+        </button>
+        <button type="button" class="tab" data-tab="home" role="tab" aria-selected="false" title="Ferramentas — Separador IA e Mídia">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+          </svg>
+          <span class="tab-label">Ferramentas</span>
         </button>
         <button type="button" class="tab" data-tab="community" role="tab" aria-selected="false" title="Servidor Compartilhado — Músicas e Sessões DAW">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -118,8 +126,87 @@
       </nav>
 
       <div class="workspace-content">
-        <!-- ==================== ABA 1: INÍCIO ==================== -->
-        <section id="tab-home" class="tab-content active" role="tabpanel">
+        <!-- ==================== ABA 0: HUB (LAUNCHER) ==================== -->
+        <section id="tab-hub" class="tab-content active" role="tabpanel">
+          <div class="hub-hero panel">
+            <div class="hub-hero-text">
+              <span class="eyebrow">ECOSSISTEMA DE PRODUÇÃO MUSICAL</span>
+              <h2>Musique Hub</h2>
+              <p class="muted-sm">Seu launcher central: crie projetos do zero no Studio DAW, use efeitos e plugins VST3, separe faixas com IA e colabore na nuvem.</p>
+            </div>
+            <div class="hub-hero-actions">
+              <button type="button" id="btn-hub-new-project" class="btn btn-primary">+ Novo Projeto</button>
+              <button type="button" id="btn-hub-open-studio" class="btn btn-secondary">Abrir Studio</button>
+            </div>
+          </div>
+
+          <div class="hub-modules-grid">
+            <article class="hub-module-card panel">
+              <div class="hub-mod-top">
+                <span class="hub-mod-icon" aria-hidden="true">🎚</span>
+                <span id="hub-vst-badge" class="badge">VST3: —</span>
+              </div>
+              <h3>Studio DAW</h3>
+              <p class="muted-sm">Multitrack, rack de efeitos em tempo real (Drive, Comp, Delay, Reverb), plugins VST3, gravação e metrônomo.</p>
+              <div class="hub-mod-actions">
+                <button type="button" id="btn-hub-mod-studio" class="btn btn-secondary btn-sm">Abrir Studio</button>
+                <button type="button" id="btn-hub-vst-manager" class="btn btn-ghost btn-sm">Plugins VST3</button>
+              </div>
+            </article>
+
+            <article class="hub-module-card panel">
+              <div class="hub-mod-top">
+                <span class="hub-mod-icon" aria-hidden="true">🎛</span>
+                <span id="hub-ai-badge" class="badge">IA: —</span>
+              </div>
+              <h3>Separador de Faixas (IA)</h3>
+              <p class="muted-sm">Ferramenta modular com Demucs e BS-RoFormer para isolar vocal, bateria, baixo, guitarra e mais.</p>
+              <div class="hub-mod-actions">
+                <button type="button" id="btn-hub-mod-stems" class="btn btn-secondary btn-sm">Abrir Separador</button>
+              </div>
+            </article>
+
+            <article class="hub-module-card panel">
+              <div class="hub-mod-top">
+                <span class="hub-mod-icon" aria-hidden="true">🎧</span>
+                <span class="badge">Local</span>
+              </div>
+              <h3>Mídia &amp; Referências</h3>
+              <p class="muted-sm">Gerencie referências de áudio, biblioteca de downloads e envie direto para o Studio ou separador.</p>
+              <div class="hub-mod-actions">
+                <button type="button" id="btn-hub-mod-media" class="btn btn-secondary btn-sm">Abrir Mídia</button>
+              </div>
+            </article>
+
+            <article class="hub-module-card panel">
+              <div class="hub-mod-top">
+                <span class="hub-mod-icon" aria-hidden="true">☁</span>
+                <span class="badge">Nuvem</span>
+              </div>
+              <h3>Comunidade &amp; Nuvem</h3>
+              <p class="muted-sm">Baixe e compartilhe sessões DAW com amigos, comente projetos e converse no chat da comunidade.</p>
+              <div class="hub-mod-actions">
+                <button type="button" id="btn-hub-mod-cloud" class="btn btn-secondary btn-sm">Abrir Nuvem</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="panel hub-recent-panel">
+            <div class="hub-recent-head">
+              <div>
+                <h3>Projetos Recentes</h3>
+                <p class="muted-sm">Clique em qualquer sessão para abrir direto no Studio DAW</p>
+              </div>
+              <span id="hub-disk-badge" class="badge">Disco: —</span>
+            </div>
+            <div id="hub-recent-projects" class="hub-recent-grid">
+              <p class="empty-state">Nenhum projeto ainda. Crie um novo projeto ou separe uma música.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 1: FERRAMENTAS (MÍDIA & SEPARADOR IA) ==================== -->
+        <section id="tab-home" class="tab-content" role="tabpanel">
           <div class="home-split-grid">
             <!-- Card Esquerdo: Baixar -->
             <div class="panel home-card">
@@ -414,6 +501,9 @@
               <h2 class="daw-page-title">Faixas Separadas <span id="stems-count" class="count-pill">0</span></h2>
             </div>
             <div class="daw-picker-controls">
+              <button type="button" id="btn-daw-new-project" class="btn btn-secondary btn-icon-sq" title="Novo projeto DAW vazio" aria-label="Novo projeto DAW vazio">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>
+              </button>
               <button type="button" id="btn-daw-import-project" class="btn btn-primary btn-icon-sq" title="Importar projeto REAPER (.RPP), ZIP ou pasta de áudios" aria-label="Importar projeto">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></svg>
               </button>
@@ -590,9 +680,18 @@
                 <button type="button" id="btn-daw-add-marker" class="btn btn-secondary btn-icon-sq" title="Adicionar marcador na posição atual (atalho: M)" aria-label="Adicionar marcador">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4"/><path d="M4 5h12l-2.5 4L16 13H4"/></svg>
                 </button>
+                <button type="button" id="btn-daw-metronome" class="btn btn-secondary btn-icon-sq" title="Metrônomo (BPM da sessão)" aria-label="Metrônomo" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 21h12L14 3h-4L6 21Z"/><path d="M12 17l5-9"/></svg>
+                </button>
+                <button type="button" id="btn-daw-record" class="btn btn-secondary btn-icon-sq" title="Gravar áudio (microfone/interface) em nova faixa" aria-label="Gravar áudio" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>
+                </button>
               </div>
               <div class="daw-studio-toolbar-right">
-                <button type="button" id="btn-daw-save-state" class="btn btn-ghost btn-icon-sq" title="Salvar sessão (ordem, nomes, offset, mix e marcadores)" aria-label="Salvar sessão">
+                <button type="button" id="btn-daw-vst-manager" class="btn btn-secondary btn-icon-sq" title="Plugins VST3 do Windows (Escanear / Instalar Host)" aria-label="Gerenciar Plugins VST3">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h2v6H8z"/><path d="M14 9h2v6h-2z"/></svg>
+                </button>
+                <button type="button" id="btn-daw-save-state" class="btn btn-ghost btn-icon-sq" title="Salvar sessão (ordem, nomes, offset, mix, FX e marcadores)" aria-label="Salvar sessão">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
                 </button>
               </div>
@@ -819,7 +918,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.9.3</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.0.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -905,7 +1004,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.9.3</h3>
+                  <h3>Novidades da v5.0.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1140,8 +1239,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.9.3</span>
+            <span class="mode-badge">v5.0.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Musique Hub (Launcher):</strong> nova tela inicial modular reunindo Studio DAW, Separador de Faixas (IA), Mídia &amp; Referências, Comunidade &amp; Nuvem e Projetos Recentes — com botão <strong>+ Novo Projeto</strong>.</li>
+            <li><strong>Studio DAW com FX Tempo Real + VST3:</strong> botão <strong>FX</strong> em cada faixa com Rack em tempo real (Drive, Compressor, Delay, Reverb + presets) funcionando no PC e no navegador, e aba <strong>VST3 (PC)</strong> com scanner automático, inspetor de parâmetros, renderização com backup original e reversão (via <code>pedalboard</code>).</li>
+            <li><strong>Metrônomo &amp; Gravação:</strong> grave direto pelo microfone/interface em nova faixa acompanhando o metrônomo sincronizado ao BPM da sessão.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.9.3</span>
           </div>
           <ul>
             <li><strong>Armazenamento no PC (aba Versão):</strong> mostra o espaço total ocupado pelo app, motores de IA + modelos baixados, músicas baixadas, stems/projetos DAW e cache temporário, com botão <strong>↻ Atualizar</strong>.</li>
@@ -1588,11 +1697,41 @@
     </div>
   </div>
 
+  <!-- Modal: Gerenciador de Plugins VST3 (Windows) -->
+  <div id="modal-vst-manager" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="vst-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">STUDIO DAW • PLUGINS NATIVOS</span>
+          <h2 id="vst-modal-title">Gerenciador VST3</h2>
+        </div>
+        <button type="button" id="btn-vst-modal-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="vst-host-bar">
+        <div>
+          <strong id="vst-host-status">Verificando host VST3...</strong>
+          <p id="vst-dirs-summary" class="muted-sm">Pastas padrão do Windows</p>
+        </div>
+        <div class="btn-row-wrap">
+          <button type="button" id="btn-vst-install-host" class="btn btn-primary btn-sm hidden">Instalar Host VST3</button>
+          <button type="button" id="btn-vst-pick-dir" class="btn btn-secondary btn-sm">+ Pasta VST3</button>
+          <button type="button" id="btn-vst-scan" class="btn btn-secondary btn-sm">↻ Escanear</button>
+        </div>
+      </div>
+      <p class="muted-sm" style="margin:6px 0 10px;">
+        Dica: os <strong>FX em Tempo Real</strong> (Drive, Comp, Delay, Reverb e EQ) já funcionam no PC e no navegador. Os plugins <code>.vst3</code> nativos rodam via <code>pedalboard</code> no app para PC e permitem renderizar a faixa preservando o backup original.
+      </p>
+      <div id="vst-plugins-list" class="vst-plugins-list">
+        <p class="empty-state">Clique em Escanear para listar seus plugins .vst3 instalados.</p>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=4.9.3"></script>
-  <script src="./app.js?v=4.9.3"></script>
+  <script src="./web_shim.js?v=5.0.0"></script>
+  <script src="./app.js?v=5.0.0"></script>
 </body>
 </html>

@@ -46,6 +46,7 @@ def get_settings() -> dict:
         "christmas": False,
         "ui_zoom": 1.0,
         "client_id": "",
+        "vst3_dirs": [],
     }
     needs_save = False
     if SETTINGS_FILE.is_file():
@@ -75,6 +76,8 @@ def get_settings() -> dict:
                 cid = str(data.get("client_id") or "").strip()
                 if len(cid) >= 8:
                     defaults["client_id"] = cid[:64]
+                if isinstance(data.get("vst3_dirs"), list):
+                    defaults["vst3_dirs"] = [str(p).strip() for p in data["vst3_dirs"] if str(p).strip()][:30]
         except Exception:
             pass
     if not defaults["client_id"]:
@@ -131,6 +134,18 @@ def save_settings(updates: dict) -> dict:
             current["ui_zoom"] = max(0.7, min(1.5, round(z, 2)))
         except (TypeError, ValueError):
             pass
+    if "vst3_dirs" in updates and isinstance(updates["vst3_dirs"], list):
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for raw_d in updates["vst3_dirs"]:
+            s = str(raw_d or "").strip()
+            if not s:
+                continue
+            low = s.lower()
+            if low not in seen:
+                seen.add(low)
+                cleaned.append(s)
+        current["vst3_dirs"] = cleaned[:30]
     current["update_source"] = DEFAULT_UPDATE_SOURCE
     SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     return current

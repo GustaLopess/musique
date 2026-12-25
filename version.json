@@ -1,7 +1,7 @@
 {
-  "version": "4.9.3",
-  "tag": "v4.9.3",
-  "notes": "Novo painel Armazenamento no PC na aba Versão: mostra o espaço ocupado pelo app, motores de IA + modelos baixados, músicas baixadas, stems/projetos DAW e cache temporário, com botão Atualizar.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.3/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.3/Musique-Setup.exe"
+  "version": "5.0.0",
+  "tag": "v5.0.0",
+  "notes": "Musique Hub (Launcher modular) + Studio DAW v5.0: criação de projeto vazio, metrônomo, gravação de áudio, Rack de FX em Tempo Real por faixa (Drive, Comp, Delay, Reverb + presets) e suporte a plugins VST3 nativos no Windows via pedalboard (scanner, inspetor de parâmetros, renderização com backup original e reversão).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.0.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.0.0/Musique-Setup.exe"
 }
