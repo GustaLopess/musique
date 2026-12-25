@@ -908,14 +908,6 @@ input[type="text"]:focus {
   flex-wrap: wrap;
 }
 
-@media (max-width: 780px) {
-  .options-grid-3 {
-    grid-template-columns: 1fr;
-  }
-  .shortcut-hint {
-    margin-left: 0;
-  }
-}
 
 /* Version Tab */
 .version-hero {
@@ -1000,11 +992,6 @@ input[type="text"]:focus {
   gap: 4px;
 }
 
-@media (max-width: 780px) {
-  .version-grid {
-    grid-template-columns: 1fr;
-  }
-}
 
 .zoom-controls {
   display: inline-flex;
@@ -2630,381 +2617,6 @@ input[type="range"]:hover::-moz-range-thumb {
   }
 }
 
-/* ==========================================================================
-   MOBILE & TABLET (<= 860px) — Totalmente refeito e consolidado
-   ========================================================================== */
-@media (max-width: 860px) {
-  html,
-  body {
-    overflow-x: hidden;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  body {
-    padding: 0 0 calc(86px + env(safe-area-inset-bottom));
-    background: var(--bg);
-  }
-
-  .app-shell {
-    gap: 10px;
-    padding: 0 12px;
-  }
-
-  /* Header compacto em 1 linha */
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 900;
-    margin: 0 -12px;
-    padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  [data-theme="light"] .topbar {
-    background: var(--surface);
-  }
-
-  .brand {
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .topbar .brand-logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-  }
-
-  .topbar .brand-logo img {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-  }
-
-  .topbar .brand h1 {
-    font-size: 1.06rem;
-    white-space: nowrap;
-  }
-
-  .status-badges {
-    width: auto;
-    gap: 6px;
-    flex-wrap: nowrap;
-  }
-
-  #btn-shutdown,
-  .ambient-control input[type="range"],
-  #ambient-label {
-    display: none !important;
-  }
-
-  .ambient-control {
-    padding: 2px;
-  }
-
-  #btn-theme-toggle {
-    padding: 6px 11px;
-    min-height: 34px;
-    font-size: 0.78rem;
-    border-radius: 999px;
-  }
-
-  #btn-update-badge {
-    padding: 5px 9px;
-    font-size: 0.72rem;
-    white-space: nowrap;
-  }
-
-  /* Workspace e Bottom Navigation Bar (4 abas) */
-  .app-workspace {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .sidebar-nav {
-    position: fixed;
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 950;
-    margin: 0;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
-    border-radius: 20px 20px 0 0;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
-    background: var(--surface);
-    border: none;
-    border-top: 1px solid var(--border);
-    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.36);
-  }
-
-  [data-theme="light"] .sidebar-nav {
-    background: var(--surface);
-    box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.08);
-  }
-
-  .sidebar-nav .tab {
-    flex-direction: column;
-    gap: 3px;
-    padding: 8px 4px;
-    min-height: 52px;
-    font-size: 0.7rem;
-    border-radius: 12px;
-  }
-
-  .sidebar-nav .tab.active::before {
-    display: none;
-  }
-
-  .sidebar-nav .tab-icon {
-    width: 20px;
-    height: 20px;
-  }
-
-  .nav-live-dot {
-    top: 6px;
-    right: calc(50% - 14px);
-  }
-
-  /* Grid principal empilhado */
-  .home-split-grid,
-  .library-grid,
-  .options-grid-2,
-  .options-grid-3,
-  .version-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .home-card,
-  .settings-panel,
-  .version-panel-clean,
-  .daw-panel,
-  .daw-empty-state {
-    padding: 16px 14px;
-    border-radius: 16px;
-  }
-
-  .library-card-box {
-    padding: 14px 12px;
-    border-radius: 16px;
-  }
-
-  .url-row {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .url-btn-stack {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    width: 100%;
-  }
-
-  .btn:not(.btn-xs):not(.ms-btn):not(.sp-icon-btn):not(.daw-rename-btn),
-  select:not(.compact-select),
-  input[type="text"],
-  textarea {
-    min-height: 44px;
-    font-size: 16px; /* evita zoom automático no iOS */
-  }
-
-  .btn-xs,
-  .ms-btn,
-  .sp-icon-btn,
-  .daw-rename-btn {
-    min-height: 32px;
-    font-size: 0.78rem;
-  }
-
-  .btn-sm {
-    min-height: 36px;
-    font-size: 0.82rem;
-  }
-
-  .library-filter-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .library-filter-row .compact-select {
-    width: 100%;
-  }
-
-  .filter-pills {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-  }
-
-  .filter-pill {
-    text-align: center;
-    padding: 8px;
-  }
-
-  .lib-actions {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .lib-actions select {
-    flex: 1 1 100%;
-    min-height: 40px;
-  }
-
-  .lib-actions .btn {
-    flex: 1;
-    min-height: 38px;
-  }
-
-  .video-preview {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .video-preview img {
-    width: 100%;
-    max-height: 190px;
-  }
-
-  /* DAW Mobile — limpa, estável e tátil */
-  .daw-topbar-picker,
-  .mixer-header,
-  .mixer-fx-bar,
-  .version-hero,
-  .ai-dir-row,
-  .ai-install-actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .daw-select {
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-  }
-
-  .mixer-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-  }
-
-  .mixer-actions .compact-select,
-  .mixer-actions #btn-mixer-export {
-    grid-column: span 2;
-  }
-
-  .transport {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .transport-btns {
-    grid-column: 1 / -1;
-    justify-content: center;
-  }
-
-  .transport #seek-bar {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-
-  .loop-controls {
-    grid-column: 1 / -1;
-    justify-content: center;
-  }
-
-  .presets-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 4px;
-    scrollbar-width: none;
-  }
-
-  .presets-bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .presets-bar .btn {
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-
-  /* Faixas em coluna limpa no celular (sem grid-template-areas conflitante) */
-  .daw-arrangement .stem-strip {
-    display: flex;
-    flex-direction: column;
-    grid-template-areas: none !important;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 12px;
-    align-items: stretch;
-  }
-
-  .daw-arrangement .track-wave-col .stem-wave {
-    width: 100%;
-    height: 52px;
-  }
-
-  /* Thumb maior para toque confortável no celular */
-  input[type="range"] {
-    height: 28px;
-  }
-
-  input[type="range"]::-webkit-slider-thumb {
-    width: 22px;
-    height: 22px;
-    margin-top: -8px;
-  }
-
-  input[type="range"]::-moz-range-thumb {
-    width: 22px;
-    height: 22px;
-  }
-
-  .ai-install-actions .btn,
-  .btn-row-wrap .btn {
-    flex: 1;
-  }
-
-  .shortcut-hint {
-    display: none;
-  }
-
-  .floating-job-bar {
-    bottom: calc(84px + env(safe-area-inset-bottom));
-  }
-
-  .toast-stack {
-    bottom: calc(84px + env(safe-area-inset-bottom));
-    right: 12px;
-    left: 12px;
-    width: auto;
-    max-width: none;
-  }
-
-  .modal-card {
-    padding: 18px;
-    max-height: 88vh;
-    overflow-y: auto;
-  }
-
-  .changelog-square-card {
-    padding: 16px;
-  }
-}
 
 /* ==========================================================================
    MUSIQUE v3.1.0 — Studio DAW Console, 5-Band Parametric EQ & Community Cloud
@@ -3565,71 +3177,6 @@ input[type="range"]:hover::-moz-range-thumb {
   height: 34px;
 }
 
-/* ---------- Ajustes Mobile para 5 abas + DAW Real + EQ ---------- */
-@media (max-width: 860px) {
-  .sidebar-nav {
-    grid-template-columns: repeat(5, 1fr);
-    padding: 7px 4px calc(7px + env(safe-area-inset-bottom));
-  }
-
-  .sidebar-nav .tab {
-    padding: 7px 2px;
-    font-size: 0.62rem;
-    min-height: 50px;
-  }
-
-  .sidebar-nav .tab-icon {
-    width: 18px;
-    height: 18px;
-  }
-
-  .daw-lcd-bar {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .eq-bands-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .eq-band:last-child {
-    grid-column: span 2;
-  }
-
-  .daw-timeline-head {
-    grid-template-columns: 1fr;
-  }
-
-  .daw-track-head-label {
-    display: none;
-  }
-
-  .daw-arrangement .stem-strip {
-    grid-template-columns: 1fr;
-  }
-
-  .track-header-col {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .track-wave-col .stem-wave {
-    height: 58px;
-  }
-
-  .daw-global-playhead {
-    display: none !important;
-  }
-
-  .community-panel {
-    padding: 16px 14px;
-  }
-
-  .community-grid {
-    grid-template-columns: 1fr;
-  }
-}
 
 /* ---------- v3.2.0: Medidor de espaço livre da Comunidade ---------- */
 .community-storage-box {
@@ -3731,21 +3278,6 @@ input[type="range"]:hover::-moz-range-thumb {
   flex-shrink: 0;
 }
 
-@media (max-width: 860px) {
-  .musique-player {
-    padding: 7px 10px;
-    gap: 8px;
-  }
-
-  .mp-play-btn {
-    width: 36px;
-    height: 36px;
-  }
-
-  .mp-time {
-    font-size: 0.68rem;
-  }
-}
 
 /* ==========================================================================
    MUSIQUE v4.0.0 — Sistema de Temas Congruente (P&B + Variações),
@@ -4056,31 +3588,6 @@ h1, h2, h3, h4,
   white-space: nowrap;
 }
 
-@media (max-width: 680px) {
-  .theme-settings-card {
-    padding: 14px;
-  }
-
-  .theme-settings-head {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .theme-controls-row {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .theme-palette-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .palette-chip {
-    padding: 9px 10px;
-    font-size: 0.8rem;
-  }
-}
 
 .palette-chip:hover {
   border-color: var(--accent-border);
@@ -4303,39 +3810,6 @@ h1, h2, h3, h4,
   border-top: 1px solid var(--border);
 }
 
-@media (max-width: 680px) {
-  .ai-checklist-row {
-    grid-template-columns: 26px minmax(0, 1fr);
-    gap: 8px 10px;
-  }
-  .ai-checklist-row .btn {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-  .downloads-strip .library-item {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .dl-h-right {
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .dl-h-right select {
-    flex: 1 1 100%;
-    max-width: none;
-  }
-  .community-head,
-  .community-head-right,
-  .community-author-wrap,
-  .community-toolbar {
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  #btn-community-upload-open {
-    width: 100%;
-  }
-}
 
 /* ---------- Comunidade Header & Modais Customizados ---------- */
 .community-head-right {
@@ -4990,160 +4464,6 @@ body.has-daw-floating-bar {
   height: 15px;
 }
 
-@media (max-width: 860px) {
-  .daw-console-bar {
-    grid-template-columns: 1fr auto;
-  }
-
-  .daw-console-bar .mixer-actions {
-    grid-column: 1 / -1;
-  }
-
-  .daw-key-circle {
-    width: 74px;
-    height: 74px;
-  }
-
-  #daw-key-circle-note {
-    font-size: 1.55rem;
-  }
-
-  .downloads-strip .library-item {
-    max-width: none;
-  }
-
-  .spotify-player-bar,
-  .daw-floating-bar {
-    bottom: calc(78px + env(safe-area-inset-bottom));
-    grid-template-columns: 1fr auto;
-    gap: 8px 12px;
-    padding: 10px 14px;
-    border-radius: 16px;
-  }
-
-  .sp-art {
-    width: 38px;
-    height: 38px;
-  }
-
-  .sp-center,
-  .daw-fb-center {
-    grid-column: 1 / -1;
-  }
-
-  .sp-right input[type="range"],
-  .daw-fb-vu {
-    display: none;
-  }
-
-  .export-option-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .export-option-featured {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  body.has-spotify-player,
-  body.has-daw-floating-bar {
-    padding-bottom: calc(178px + env(safe-area-inset-bottom));
-  }
-
-  /* ---- Full Mobile Polish (Touch + Zero Overflow) ---- */
-  .app-shell {
-    overflow-x: hidden;
-    padding-inline: 0;
-  }
-
-  input[type="text"],
-  input[type="url"],
-  input[type="search"],
-  select,
-  textarea {
-    font-size: 16px;
-  }
-
-  .topbar {
-    gap: 8px;
-  }
-
-  .topbar .status-badges {
-    gap: 6px;
-    justify-content: flex-end;
-  }
-
-  #ambient-vol,
-  #btn-ambient-toggle #ambient-label {
-    display: none;
-  }
-
-  .topbar-mobile-btn span {
-    display: none;
-  }
-
-  .stem-strip {
-    grid-template-columns: 1fr !important;
-    gap: 8px;
-  }
-
-  .track-wave-col canvas {
-    height: 46px !important;
-  }
-
-  .eq-bands-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .modal-card {
-    width: calc(100vw - 24px);
-    max-height: 88dvh;
-    overflow-y: auto;
-    padding: 18px;
-  }
-
-  .daw-floating-bar {
-    bottom: calc(66px + env(safe-area-inset-bottom));
-    padding: 8px 12px;
-    gap: 6px 10px;
-  }
-
-  .daw-fb-right {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .daw-fb-master-top {
-    gap: 6px;
-    flex-shrink: 0;
-  }
-}
-
-@media (max-width: 540px) {
-  .daw-key-circle {
-    width: 64px;
-    height: 64px;
-  }
-
-  #daw-key-circle-note {
-    font-size: 1.35rem;
-  }
-
-  .eq-bands-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .home-card {
-    padding: 14px;
-  }
-
-  .btn-lg {
-    width: 100%;
-  }
-}
 
 /* ---------- Modal Celular / QR Code ---------- */
 .topbar-mobile-btn {
@@ -5202,4 +4522,1101 @@ body.has-daw-floating-bar {
 
 .mobile-steps strong {
   color: var(--text);
+}
+/* ---------- v4.5.2: Desktop helper classes extracted from inline styles ---------- */
+.settings-col-main {
+  flex: 1;
+  min-width: 200px;
+}
+
+.version-upd-actions {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.daw-picker-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dl-btn-label {
+  display: none;
+}
+
+/* ==========================================================================
+   MUSIQUE v4.5.2 — SINGLE AUTHORITATIVE MOBILE LAYER (<= 860px)
+   Desktop (> 860px) is completely untouched.
+   ========================================================================== */
+@media (max-width: 860px) {
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    padding: 0 0 calc(84px + env(safe-area-inset-bottom));
+    background: var(--bg);
+  }
+
+  body.has-spotify-player,
+  body.has-daw-floating-bar {
+    padding-bottom: calc(204px + env(safe-area-inset-bottom));
+  }
+
+  .app-shell {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0 10px;
+    gap: 10px;
+    overflow-x: visible;
+  }
+
+  .app-workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .workspace-content,
+  .tab-content,
+  .panel,
+  .home-card,
+  .library-card-box,
+  .downloads-horizontal-shell,
+  .ai-panel-card,
+  .theme-settings-card,
+  .settings-util-card,
+  .settings-panel,
+  .version-panel-clean,
+  .version-hero,
+  .community-panel,
+  .daw-panel,
+  .daw-empty-state,
+  .daw-arrangement,
+  .daw-eq-rack,
+  .progress-banner,
+  .extra-options-card,
+  .toggle-card {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Prevent horizontal bleed from long strings & nowrap buttons */
+  .btn {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    max-width: 100%;
+  }
+
+  code,
+  pre,
+  .path-text,
+  .mobile-modal-url,
+  .export-dest-path,
+  .lib-title,
+  .community-card-title,
+  .daw-editable-title {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* Touch-safe inputs (16px avoids iOS auto-zoom) */
+  input[type="text"],
+  input[type="url"],
+  input[type="search"],
+  select,
+  textarea {
+    font-size: 16px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .btn:not(.btn-sm):not(.btn-xs):not(.ms-btn):not(.sp-icon-btn):not(.daw-rename-btn) {
+    min-height: 40px;
+  }
+
+  .btn-sm {
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+
+  .btn-xs,
+  .ms-btn,
+  .sp-icon-btn,
+  .daw-rename-btn {
+    min-height: 32px;
+    min-width: 30px;
+  }
+
+  .btn-lg {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  /* Comfortable range slider thumbs for fingers */
+  input[type="range"] {
+    height: 26px;
+    max-width: 100%;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -7px;
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* ---------- Sticky 1-row Topbar ---------- */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 900;
+    width: calc(100% + 20px);
+    margin: 0 -10px;
+    padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .brand {
+    gap: 7px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .topbar .brand-logo,
+  .topbar .brand-logo img {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    flex-shrink: 0;
+  }
+
+  .topbar .brand-text {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .topbar .brand h1 {
+    font-size: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar .status-badges {
+    width: auto;
+    gap: 5px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  #btn-shutdown,
+  #ambient-vol,
+  #ambient-label,
+  .topbar-mobile-btn span {
+    display: none !important;
+  }
+
+  .ambient-control {
+    padding: 2px;
+    flex-shrink: 0;
+  }
+
+  #btn-ambient-toggle,
+  #btn-topbar-mobile {
+    min-height: 32px;
+    min-width: 32px;
+    padding: 5px 8px;
+    flex-shrink: 0;
+  }
+
+  #btn-theme-toggle {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 0.76rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  #btn-update-badge {
+    padding: 4px 8px;
+    font-size: 0.68rem;
+    white-space: nowrap;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---------- Fixed 5-Tab Bottom Navigation Bar ---------- */
+  .sidebar-nav {
+    position: fixed;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100vw;
+    z-index: 960;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    background: var(--surface);
+    border: none;
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.34);
+  }
+
+  [data-theme="light"] .sidebar-nav {
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.1);
+  }
+
+  .sidebar-nav .tab {
+    min-width: 0;
+    width: 100%;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 2px;
+    min-height: 48px;
+    font-size: 0.64rem;
+    border-radius: 10px;
+  }
+
+  .sidebar-nav .tab.active::before {
+    display: none;
+  }
+
+  .sidebar-nav .tab-icon {
+    display: block;
+    width: 19px;
+    height: 19px;
+    flex-shrink: 0;
+  }
+
+  .sidebar-nav .tab-label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nav-live-dot {
+    top: 5px;
+    right: calc(50% - 14px);
+  }
+
+  /* ---------- Tab 1: Início ---------- */
+  .home-split-grid,
+  .library-grid,
+  .options-grid-2,
+  .options-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .home-card {
+    padding: 14px 12px;
+    gap: 12px;
+    border-radius: 16px;
+  }
+
+  .home-card .drop-zone {
+    padding: 20px 12px;
+  }
+
+  .url-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .url-btn-stack {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .video-preview {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .video-preview img {
+    width: 100%;
+    max-height: 180px;
+  }
+
+  .progress-dock {
+    margin-top: 12px;
+  }
+
+  .progress-dock .progress-banner {
+    padding: 12px;
+  }
+
+  .progress-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #progress-message {
+    flex: 1 1 100%;
+    word-break: break-word;
+  }
+
+  .downloads-horizontal-shell {
+    margin-top: 12px;
+    padding: 14px 12px;
+    border-radius: 16px;
+  }
+
+  .panel-header-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .library-filter-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .library-filter-row input[type="text"],
+  .library-filter-row .compact-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-pills {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .filter-pill {
+    text-align: center;
+    padding: 7px 4px;
+    min-width: 0;
+    font-size: 0.78rem;
+  }
+
+  .downloads-strip {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .downloads-strip .library-item {
+    width: 100%;
+    max-width: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .dl-h-left {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .downloads-strip .lib-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .downloads-strip .lib-meta {
+    white-space: normal;
+  }
+
+  .downloads-strip .lib-video {
+    width: 100%;
+    max-width: 100%;
+    max-height: 180px;
+  }
+
+  .dl-h-right {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .dl-h-right select {
+    flex: 1 1 100%;
+    max-width: none;
+    min-height: 38px;
+    font-size: 0.85rem;
+  }
+
+  .dl-h-right .btn {
+    flex: 1 1 auto;
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+
+  .dl-btn-label {
+    display: inline;
+  }
+
+  /* ---------- Tab 2: DAW ---------- */
+  .daw-topbar-picker {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .daw-picker-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .daw-select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .daw-empty-state {
+    padding: 14px 12px;
+    border-radius: 16px;
+  }
+
+  .daw-quick-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .daw-stem-card {
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .daw-stem-card .lib-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .daw-stem-card .lib-actions .btn-primary {
+    grid-column: 1 / -1;
+  }
+
+  .daw-panel {
+    padding: 12px;
+    border-radius: 16px;
+  }
+
+  .daw-console-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+
+  .daw-session-info {
+    min-width: 0;
+  }
+
+  .daw-title-row {
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+
+  .daw-editable-title {
+    max-width: 100%;
+    font-size: 1.04rem;
+    white-space: normal;
+  }
+
+  .daw-title-input {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    font-size: 16px;
+  }
+
+  .daw-key-circle {
+    width: 64px;
+    height: 64px;
+    padding: 4px;
+  }
+
+  #daw-key-circle-note {
+    font-size: 1.3rem;
+  }
+
+  #daw-key-circle-sub {
+    font-size: 0.56rem;
+    max-width: 56px;
+  }
+
+  .daw-key-popover {
+    right: 0;
+    left: auto;
+    min-width: min(220px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+  }
+
+  .daw-console-bar .mixer-actions {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .mixer-fx-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+
+  .fx-control {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .bpm-slider-row {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .bpm-slider-row input[type="range"] {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .bpm-slider-row .btn-xs {
+    min-width: 34px;
+    min-height: 34px;
+    flex-shrink: 0;
+  }
+
+  .fx-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .shortcut-hint {
+    display: none;
+  }
+
+  /* EQ Master Rack */
+  .daw-eq-rack {
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+
+  .daw-eq-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .daw-eq-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .eq-curve-canvas {
+    height: 92px;
+  }
+
+  .eq-bands-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .eq-band {
+    min-width: 0;
+    padding: 8px 6px;
+  }
+
+  .eq-band:last-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Arrangement & Tracks */
+  .daw-timeline-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .daw-track-head-label {
+    display: none;
+  }
+
+  .daw-global-playhead {
+    display: none !important;
+  }
+
+  .daw-arrangement .stem-strip {
+    display: flex !important;
+    flex-direction: column;
+    grid-template-columns: none !important;
+    gap: 0;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .track-header-col {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 10px;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .track-head-top {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .stem-label-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .ms-btns {
+    flex-shrink: 0;
+  }
+
+  .track-head-vol {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .track-head-bottom {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    width: 100%;
+  }
+
+  .pan-wrap {
+    flex: 1 1 105px;
+    min-width: 0;
+  }
+
+  .pan-wrap input[type="range"] {
+    flex: 1;
+    width: auto;
+    min-width: 50px;
+  }
+
+  .vu-meter {
+    flex: 1 1 60px;
+    min-width: 44px;
+  }
+
+  .db-readout {
+    min-width: 46px;
+    font-size: 0.7rem;
+  }
+
+  .track-eq-drawer {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .track-eq-item {
+    min-width: 0;
+  }
+
+  .track-eq-drawer > .btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .track-wave-col {
+    padding: 6px 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .track-wave-col .stem-wave,
+  .track-wave-col canvas {
+    width: 100%;
+    height: 48px !important;
+  }
+
+  /* ---------- Tab 3: Nuvem / Comunidade ---------- */
+  .community-panel {
+    padding: 14px 12px;
+    gap: 12px;
+    border-radius: 16px;
+  }
+
+  .community-head,
+  .community-head-right,
+  .community-author-wrap,
+  .community-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  #btn-community-upload-open {
+    width: 100%;
+  }
+
+  .community-toolbar input[type="text"] {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .community-toolbar .filter-pills {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .community-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .community-card {
+    padding: 12px;
+    min-width: 0;
+  }
+
+  .community-card .lib-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .community-card .lib-actions .btn {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+
+  .community-card .lib-actions .btn-primary {
+    flex: 1 1 100%;
+  }
+
+  /* ---------- Tab 4: Config & Tab 5: Versão ---------- */
+  .settings-panel,
+  .version-panel-clean {
+    padding: 14px 12px;
+    gap: 12px;
+    border-radius: 16px;
+  }
+
+  .theme-settings-card,
+  .ai-panel-card,
+  .settings-util-card {
+    padding: 12px;
+  }
+
+  .theme-settings-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .theme-controls-row {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .theme-palette-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .palette-chip {
+    padding: 9px 10px;
+    font-size: 0.8rem;
+  }
+
+  .ai-checklist-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 8px 10px;
+    padding: 10px;
+  }
+
+  .ai-checklist-row .btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .ai-dir-row,
+  .settings-util-row,
+  .version-hero {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .settings-col-main {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .version-upd-actions {
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .ai-dir-row .btn-row-wrap,
+  .settings-util-row .btn-row-wrap,
+  .version-upd-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .ai-dir-row .btn-row-wrap .btn,
+  .settings-util-row .btn-row-wrap .btn,
+  .version-upd-actions .btn {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .version-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .changelog-square-card {
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  .changelog-sq-left {
+    min-width: 0;
+    flex: 1;
+    gap: 10px;
+  }
+
+  .changelog-sq-left > div {
+    min-width: 0;
+  }
+
+  /* ---------- Floating Bars (Spotify, DAW, Job) & Toasts ---------- */
+  .spotify-player-bar,
+  .daw-floating-bar,
+  .floating-job-bar {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    transform: none;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    padding: 8px 10px;
+    border-radius: 14px;
+  }
+
+  .spotify-player-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 8px;
+  }
+
+  .sp-art {
+    width: 34px;
+    height: 34px;
+  }
+
+  .sp-right {
+    gap: 4px;
+  }
+
+  .sp-right input[type="range"] {
+    display: none;
+  }
+
+  .sp-center {
+    grid-column: 1 / -1;
+    gap: 4px;
+  }
+
+  .sp-btns {
+    gap: 14px;
+  }
+
+  .sp-play-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .daw-floating-bar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .daw-fb-left {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .daw-fb-center {
+    gap: 4px;
+  }
+
+  .daw-fb-right {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .daw-fb-master-top {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .daw-fb-right input[type="range"] {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .daw-fb-vu {
+    display: none;
+  }
+
+  .sp-range::-webkit-slider-thumb,
+  .sp-range::-moz-range-thumb {
+    opacity: 1;
+  }
+
+  .toast-stack {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    bottom: calc(70px + env(safe-area-inset-bottom));
+  }
+
+  /* ---------- Modals ---------- */
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-card,
+  .modal-card-wide,
+  .app-dialog-card,
+  .mobile-connect-card {
+    width: 100%;
+    max-width: 100%;
+    max-height: 86dvh;
+    overflow-y: auto;
+    padding: 16px 14px;
+    border-radius: 16px;
+  }
+
+  .modal-header-row {
+    gap: 8px;
+  }
+
+  .modal-header-row > div {
+    min-width: 0;
+  }
+
+  .modal-actions-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .modal-actions-row .btn {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .export-dest-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .export-option-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .export-option-featured {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .export-option-card .btn {
+    width: 100%;
+  }
+
+  .community-upload-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar .brand h1 {
+    font-size: 0.94rem;
+  }
+
+  .daw-key-circle {
+    width: 58px;
+    height: 58px;
+  }
+
+  #daw-key-circle-note {
+    font-size: 1.18rem;
+  }
+
+  .palette-chip {
+    padding: 8px;
+    gap: 7px;
+    font-size: 0.76rem;
+  }
+
+  .sidebar-nav .tab {
+    font-size: 0.6rem;
+  }
 }

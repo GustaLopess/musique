@@ -1,7 +1,7 @@
 {
-  "version": "4.5.1",
-  "tag": "v4.5.1",
-  "notes": "Fim definitivo do erro 'Too Many Requests' do GitHub: verificação de atualizações agora usa redirecionamento direto + manifesto CDN (zero cota da API do GitHub), cache local no backend, intervalo otimizado para 10 min e fallback resiliente.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.1/Musique-Setup.exe"
+  "version": "4.5.2",
+  "tag": "v4.5.2",
+  "notes": "Responsividade mobile 100% refeita (360px e 390px sem corte lateral em nenhuma tela ou modal), zoom do desktop isolado do celular, barras flutuantes compactas, botão ↓ Baixar explícito em Downloads/Nuvem e guia de instalação PWA no Android/iPhone. Desktop mantido intacto.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.2/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.2/Musique-Setup.exe"
 }

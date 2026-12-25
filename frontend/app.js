@@ -60,8 +60,22 @@ function saveAppearanceToBackend(patch) {
   }, 220);
 }
 
+function isMobileViewport() {
+  return Boolean(window.matchMedia && window.matchMedia("(max-width: 860px)").matches);
+}
+
 function applyZoom(nextZoom, skipSave = false) {
   uiZoom = Math.max(0.7, Math.min(1.5, Math.round(nextZoom * 20) / 20));
+  if (isMobileViewport()) {
+    // Keep mobile at native 1:1 scale so desktop ui_zoom never overflows phone screens
+    document.documentElement.style.zoom = "1";
+    const label = $("btn-zoom-reset");
+    if (label) label.textContent = "100%";
+    if (!skipSave) {
+      showToast("No celular a tela já fica em 100% para não cortar.", "info");
+    }
+    return;
+  }
   document.documentElement.style.zoom = String(uiZoom);
   const label = $("btn-zoom-reset");
   if (label) label.textContent = `${Math.round(uiZoom * 100)}%`;
@@ -77,11 +91,20 @@ function initZoom() {
   try {
     const saved = Number(localStorage.getItem(ZOOM_STORAGE_KEY));
     if (saved >= 0.7 && saved <= 1.5) {
-      applyZoom(saved);
+      applyZoom(saved, true);
     }
   } catch {
     // ignore
   }
+  window.addEventListener("resize", () => {
+    if (isMobileViewport()) {
+      document.documentElement.style.zoom = "1";
+      if ($("btn-zoom-reset")) $("btn-zoom-reset").textContent = "100%";
+    } else {
+      document.documentElement.style.zoom = String(uiZoom);
+      if ($("btn-zoom-reset")) $("btn-zoom-reset").textContent = `${Math.round(uiZoom * 100)}%`;
+    }
+  });
 }
 
 const PLATFORM_LABELS = {
@@ -1709,7 +1732,7 @@ function renderDownloads(items) {
     dlLink.className = "btn btn-secondary btn-xs";
     dlLink.href = `/api/files/download/${encodeSegment(item.filename)}`;
     dlLink.download = item.filename;
-    dlLink.textContent = "↓";
+    dlLink.innerHTML = '↓<span class="dl-btn-label"> Baixar</span>';
     dlLink.title = "Baixar arquivo";
 
     const delBtn = document.createElement("button");
@@ -2577,13 +2600,27 @@ async function loadCommunity() {
       impBtn.textContent = tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App";
       impBtn.addEventListener("click", () => importCommunityTrack(tr, impBtn));
 
+      let directDl = null;
+      if (tr.public_url) {
+        directDl = document.createElement("a");
+        directDl.className = "btn btn-secondary btn-sm";
+        directDl.href = tr.public_url;
+        directDl.download = "";
+        directDl.target = "_blank";
+        directDl.rel = "noopener";
+        directDl.textContent = "↓ Baixar Arquivo";
+        directDl.title = "Salvar arquivo diretamente neste aparelho";
+      }
+
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn btn-danger btn-sm";
       delBtn.textContent = "Excluir";
       delBtn.addEventListener("click", () => deleteCommunityTrack(tr, delBtn));
 
-      actions.append(impBtn, delBtn);
+      actions.append(impBtn);
+      if (directDl) actions.append(directDl);
+      actions.append(delBtn);
       card.appendChild(actions);
 
       container.appendChild(card);
@@ -4782,31 +4819,55 @@ function bindEvents() {
 /* PWA Service Worker & Install Prompt */
 let deferredInstallPrompt = null;
 
+function isRunningStandalone() {
+  return Boolean(
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true
+  );
+}
+
+function syncMobileInstallButton() {
+  const btn = $("btn-pwa-install");
+  if (!btn) return;
+  if (deferredInstallPrompt || (isMobileViewport() && !isRunningStandalone())) {
+    btn.classList.remove("hidden");
+  } else {
+    btn.classList.add("hidden");
+  }
+}
+
 function initPwa() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
+  syncMobileInstallButton();
+  window.addEventListener("resize", syncMobileInstallButton);
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    const btn = $("btn-pwa-install");
-    if (btn) btn.classList.remove("hidden");
+    syncMobileInstallButton();
   });
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
-    const btn = $("btn-pwa-install");
-    if (btn) btn.classList.add("hidden");
+    syncMobileInstallButton();
     showToastCard({ title: "Musique instalado!", message: "App adicionado à tela inicial.", type: "success" });
   });
 }
 
 async function promptPwaInstall() {
-  if (!deferredInstallPrompt) return;
-  deferredInstallPrompt.prompt();
-  await deferredInstallPrompt.userChoice.catch(() => {});
-  deferredInstallPrompt = null;
-  const btn = $("btn-pwa-install");
-  if (btn) btn.classList.add("hidden");
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice.catch(() => {});
+    deferredInstallPrompt = null;
+    syncMobileInstallButton();
+    return;
+  }
+  const ua = navigator.userAgent || "";
+  const isIos = /iphone|ipad|ipod/i.test(ua);
+  const msg = isIos
+    ? "No Safari do iPhone:\n1. Toque em Compartilhar (quadrado com seta pra cima).\n2. Toque em \"Adicionar à Tela de Início\".\n3. Confirme em \"Adicionar\"."
+    : "No Chrome do Android:\n1. Toque no menu ⋮ (canto superior direito).\n2. Toque em \"Adicionar à tela inicial\" ou \"Instalar app\".\n3. Confirme para abrir como aplicativo!";
+  await appAlert(msg, { title: "Instalar Musique no Celular", okText: "Entendi" });
 }
 
 /* ---------- Compact Spec-Compliant QR Code SVG Generator (Byte Mode, ECC-L, v1–v4) ---------- */

@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.5.1")
+app = FastAPI(title="Musique", version="4.5.2")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 

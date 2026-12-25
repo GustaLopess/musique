@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.1" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.5.1" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.2" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.5.2" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.5.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.5.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -29,7 +29,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.5.1" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.5.2" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -716,7 +716,7 @@
               </div>
 
               <div class="ai-dir-row">
-                <div style="flex:1;min-width:200px;">
+                <div class="settings-col-main">
                   <span class="version-label">Pasta / Disco da IA e Modelos</span>
                   <p id="settings-ai-dir" class="path-text">Padrão do aplicativo</p>
                   <span id="settings-ai-free" class="version-label"></span>
@@ -732,7 +732,7 @@
             <!-- Pastas e Celular (compacto) -->
             <div class="settings-util-card">
               <div class="settings-util-row">
-                <div style="flex:1;min-width:200px;">
+                <div class="settings-col-main">
                   <span class="eyebrow">PASTA DE DOWNLOADS</span>
                   <p id="settings-downloads-dir" class="muted-sm path-text">Carregando...</p>
                   <span id="settings-downloads-free" class="version-label"></span>
@@ -743,7 +743,7 @@
                 </div>
               </div>
               <div class="settings-util-row">
-                <div style="flex:1;min-width:200px;">
+                <div class="settings-col-main">
                   <span class="eyebrow">CELULAR (PWA)</span>
                   <p class="muted-sm" style="margin:2px 0 4px;">Abra no mesmo Wi-Fi e adicione à tela inicial.</p>
                   <code id="mobile-lan-url" style="font-size:0.84rem;">http://127.0.0.1:8765</code>
@@ -764,7 +764,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.2</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -788,7 +788,7 @@
             </div>
 
             <div class="version-hero">
-              <div style="flex:1;min-width:220px;">
+              <div class="settings-col-main">
                 <span class="eyebrow">ATUALIZAÇÕES OFICIAIS</span>
                 <h3 id="upd-status-title" style="margin:4px 0;">Verificando...</h3>
                 <p id="upd-notes" class="muted" style="margin-bottom:6px;">
@@ -796,7 +796,7 @@
                 </p>
                 <span class="version-label">Verificação automática a cada 10 min</span>
               </div>
-              <div class="btn-row-wrap" style="flex-direction:column;align-items:flex-end;">
+              <div class="btn-row-wrap version-upd-actions">
                 <button type="button" id="btn-upd-check" class="btn btn-secondary">Verificar Agora</button>
                 <button type="button" id="btn-upd-install" class="btn btn-primary hidden">Baixar e Atualizar</button>
               </div>
@@ -812,7 +812,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.5.1</h3>
+                  <h3>Novidades da v4.5.2</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1036,8 +1036,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.5.1</span>
+            <span class="mode-badge">v4.5.2</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Responsividade mobile 100% refeita (zero corte lateral):</strong> todos os blocos CSS antigos de mobile foram unificados em uma única camada limpa para celular (<code>&lt;= 860px</code>), mantendo o desktop intacto e sem remover nenhum recurso.</li>
+            <li><strong>Zoom do desktop isolado do celular:</strong> o zoom salvo no PC (<code>settings.json</code>) não estoura mais a tela no smartphone.</li>
+            <li><strong>Todas as telas cabem na tela (Início, DAW, Nuvem, Config e Versão):</strong> barra inferior fixa de 5 abas, topo compacto, modais adaptáveis, player Spotify e barra flutuante da DAW compactos, EQ e faixas reorganizadas verticalmente.</li>
+            <li><strong>Downloads e instalação mais fáceis no celular:</strong> botão explícito <strong>↓ Baixar</strong> em Downloads, download direto de arquivos na Nuvem e botão <strong>Instalar App</strong> sempre disponível em Config (com passo a passo para Android e iPhone).</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.1</span>
           </div>
           <ul>
             <li><strong>Fim definitivo do erro "Too Many Requests" do GitHub:</strong> a verificação de atualizações agora usa redirecionamento direto de <code>/releases/latest</code> + manifesto <code>version.json</code> via CDN (zero consumo da cota da API REST do GitHub).</li>
@@ -1262,6 +1273,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.5.1"></script>
+  <script src="/static/app.js?v=4.5.2"></script>
 </body>
 </html>
