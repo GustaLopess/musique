@@ -112,6 +112,25 @@
     activeDockTab: "console",
     midiAccess: null,
     selectedMidiInputId: "",
+    midiSustainDown: false,
+    midiConfig: (() => {
+      const def = {
+        channel: 0,
+        velocity_curve: "linear",
+        transpose: 0,
+        drum_map: "gm",
+        latency_ms: 0,
+        sustain: true,
+        thru: false,
+        cc_enabled: true,
+        output_id: "",
+      };
+      try {
+        const raw = localStorage.getItem("musique_midi_cfg_v1");
+        if (raw) return Object.assign({}, def, JSON.parse(raw));
+      } catch {}
+      return def;
+    })(),
     tuner: { active: false, stream: null, ctx: null, analyser: null, raf: null },
   };
 
@@ -1152,7 +1171,8 @@
     const beatSec = 60 / getBpm();
     const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
     const gridOff = Math.max(0, Number(st.mixer.gridOffset || 0));
-    const localSec = Math.max(0, Number(st.mixer.currentTime || 0) - gridOff - Number(tr.offset || 0));
+    const latSec = Number(pro.midiConfig?.latency_ms || 0) / 1000;
+    const localSec = Math.max(0, Number(st.mixer.currentTime || 0) - gridOff - Number(tr.offset || 0) + latSec);
     let b = (localSec / beatSec) % totalBeats;
     if (pro.autoQuantize && pro.quantizeDiv > 0) b = snapBeat(b, false);
     const note = { id: makeNoteId(), midi, start: Math.max(0, Math.min(totalBeats - 0.125, b)), duration: Math.max(0.25, pro.quantizeDiv || 0.25), velocity };
@@ -1302,6 +1322,7 @@
           notes: kind === "midi" ? ensureTrackNotes(tr) : null,
           drum_pattern: kind === "drums" ? (tr.pattern || {}) : null,
           drum_steps: stepsCount,
+          drum_map: pro.midiConfig?.drum_map || "gm",
           swing: Number(tr.swing || 0),
         };
         app().showToast?.("Renderizando com plugin VSTi real...", "info");
@@ -1615,6 +1636,98 @@
     return sc;
   }
 
+  function createStudioFader({ value = 0.5, defaultValue = 0.5, color = "#e89c4f", onChange = () => {} }) {
+    let cur = Math.max(0, Math.min(1, Number(value)));
+    const el = document.createElement("div");
+    el.className = "studio-fader";
+    el.style.setProperty("--track-color", color);
+    el.title = "Arraste vertical • Roda do mouse ajuste fino • Duplo clique reseta";
+
+    const groove = document.createElement("div");
+    groove.className = "sfader-groove";
+    const fill = document.createElement("div");
+    fill.className = "sfader-fill";
+    groove.appendChild(fill);
+
+    const unity = document.createElement("div");
+    unity.className = "sfader-unity";
+    unity.title = "Referência 0dB / 70%";
+
+    const cap = document.createElement("div");
+    cap.className = "sfader-cap";
+    el.append(groove, unity, cap);
+
+    const render = (v) => {
+      const clamped = Math.max(0, Math.min(1, Number(v)));
+      cur = clamped;
+      const pct = clamped * 100;
+      fill.style.height = `${pct.toFixed(1)}%`;
+      // Clamp cap slightly so it stays inside the slot vertically
+      const capPct = 6 + clamped * 88;
+      cap.style.bottom = `${capPct.toFixed(1)}%`;
+    };
+    render(cur);
+
+    let drag = null;
+    const setFromClientY = (clientY) => {
+      const r = el.getBoundingClientRect();
+      const h = Math.max(20, r.height - 14);
+      const ratio = 1 - (clientY - (r.top + 7)) / h;
+      const next = Math.max(0, Math.min(1, Math.round(ratio * 100) / 100));
+      render(next);
+      onChange(next);
+    };
+
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      drag = { id: e.pointerId };
+      el.classList.add("is-dragging");
+      el.setPointerCapture?.(e.pointerId);
+      setFromClientY(e.clientY);
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      setFromClientY(e.clientY);
+    });
+    const endDrag = (e) => {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      drag = null;
+      el.classList.remove("is-dragging");
+    };
+    el.addEventListener("pointerup", endDrag);
+    el.addEventListener("pointercancel", endDrag);
+    el.addEventListener("dblclick", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      render(defaultValue);
+      onChange(defaultValue);
+    });
+    el.addEventListener("wheel", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const step = e.shiftKey ? 0.01 : 0.03;
+      const next = Math.max(0, Math.min(1, Math.round((cur + (e.deltaY < 0 ? step : -step)) * 100) / 100));
+      render(next);
+      onChange(next);
+    }, { passive: false });
+
+    return { el, setValue: render };
+  }
+
+  function makeStereoVuPair(fillIdL, fillIdR) {
+    const pair = document.createElement("div");
+    pair.className = "studio-vu-pair";
+    const colL = document.createElement("div"); colL.className = "studio-vu-col";
+    const fillL = document.createElement("div"); fillL.className = "studio-vu-fill"; if (fillIdL) fillL.id = fillIdL;
+    const peakL = document.createElement("div"); peakL.className = "studio-vu-peak";
+    colL.append(fillL, peakL);
+    const colR = document.createElement("div"); colR.className = "studio-vu-col";
+    const fillR = document.createElement("div"); fillR.className = "studio-vu-fill"; if (fillIdR) fillR.id = fillIdR;
+    const peakR = document.createElement("div"); peakR.className = "studio-vu-peak";
+    colR.append(fillR, peakR);
+    pair.append(colL, colR);
+    return { pair, fillL, fillR, peakL, peakR };
+  }
+
   function renderConsoleMixer() {
     const box = $("daw-console-strips");
     if (!box) return;
@@ -1623,34 +1736,35 @@
     const mkKnob = app().createRotaryKnob;
     box.innerHTML = "";
 
+    // Master Bus Strip
     const mast = document.createElement("div"); mast.className = "reaper-strip master";
+    mast.style.setProperty("--track-color", "#e89c4f");
     const mTop = document.createElement("div"); mTop.className = "reaper-strip-top";
-    const mBadge = document.createElement("span"); mBadge.className = "badge"; mBadge.style.padding = "1px 7px"; mBadge.style.fontSize = "0.6rem"; mBadge.textContent = "BUS";
+    const mBadge = document.createElement("span"); mBadge.className = "badge"; mBadge.style.padding = "1px 8px"; mBadge.style.fontSize = "0.6rem"; mBadge.textContent = "MAIN BUS";
     const mVal = document.createElement("span"); mVal.className = "reaper-strip-db"; mVal.textContent = fmtMixerDb(st?.mixer?.master ?? 1);
     mTop.append(mBadge, mVal);
     const mMid = document.createElement("div"); mMid.className = "reaper-strip-mid";
-    const mVu = document.createElement("div"); mVu.className = "reaper-vu-track";
-    const mVuFill = document.createElement("div"); mVuFill.className = "reaper-vu-fill"; mVuFill.id = "reaper-master-vu";
-    mVu.appendChild(mVuFill);
-    const mFader = document.createElement("input");
-    mFader.type = "range"; mFader.className = "console-fader"; mFader.min = "0"; mFader.max = "1"; mFader.step = "0.01"; mFader.value = String(st?.mixer?.master ?? 1);
-    mFader.addEventListener("input", () => {
-      st.mixer.master = Number(mFader.value);
-      mVal.textContent = fmtMixerDb(st.mixer.master);
-      app().applyMixerVolumes?.();
+    const mVu = makeStereoVuPair("reaper-master-vu-l", "reaper-master-vu-r");
+    const mFader = createStudioFader({
+      value: st?.mixer?.master ?? 1,
+      defaultValue: 1.0,
+      color: "#e89c4f",
+      onChange: (nv) => {
+        st.mixer.master = nv;
+        mVal.textContent = fmtMixerDb(nv);
+        app().applyMixerVolumes?.();
+      },
     });
-    mFader.addEventListener("dblclick", () => {
-      st.mixer.master = 1.0; mFader.value = "1"; mVal.textContent = fmtMixerDb(1); app().applyMixerVolumes?.();
-    });
-    mMid.append(makeDbScaleEl(), mFader, mVu);
+    mMid.append(makeDbScaleEl(), mFader.el, mVu.pair);
     const mFoot = document.createElement("div"); mFoot.className = "reaper-strip-foot"; mFoot.textContent = "MASTER";
     mast.append(mTop, mMid, mFoot);
     box.appendChild(mast);
 
     tracks.forEach((t, idx) => {
+      const chColor = t.color || "#e89c4f";
       const ch = document.createElement("div");
       ch.className = "reaper-strip";
-      ch.style.setProperty("--track-color", t.color || "#e89c4f");
+      ch.style.setProperty("--track-color", chColor);
       const top = document.createElement("div"); top.className = "reaper-strip-top";
       const val = document.createElement("span"); val.className = "reaper-strip-db"; val.textContent = fmtMixerDb(t.volume ?? 0.5);
       const btns = document.createElement("div"); btns.className = "reaper-strip-btns";
@@ -1679,30 +1793,36 @@
       }
 
       const mid = document.createElement("div"); mid.className = "reaper-strip-mid";
-      const f = document.createElement("input"); f.type = "range"; f.className = "console-fader"; f.min = "0"; f.max = "1"; f.step = "0.01"; f.value = String(t.volume ?? 0.5);
-      f.addEventListener("input", () => {
-        t.volume = Number(f.value);
-        if (t.slider) t.slider.value = String(t.volume);
-        if (t.pctEl) t.pctEl.textContent = `${Math.round(t.volume * 100)}%`;
-        val.textContent = fmtMixerDb(t.volume);
-        app().applyMixerVolumes?.();
+      const fader = createStudioFader({
+        value: t.volume ?? 0.5,
+        defaultValue: 0.5,
+        color: chColor,
+        onChange: (nv) => {
+          t.volume = nv;
+          if (t.slider) t.slider.value = String(nv);
+          if (t.pctEl) t.pctEl.textContent = `${Math.round(nv * 100)}%`;
+          val.textContent = fmtMixerDb(nv);
+          app().applyMixerVolumes?.();
+        },
       });
-      f.addEventListener("dblclick", () => {
-        t.volume = 0.5; f.value = "0.5";
-        if (t.slider) t.slider.value = "0.5";
-        if (t.pctEl) t.pctEl.textContent = "50%";
-        val.textContent = fmtMixerDb(0.5);
-        app().applyMixerVolumes?.();
-      });
-      const vu = document.createElement("div"); vu.className = "reaper-vu-track";
-      const vuFill = document.createElement("div"); vuFill.className = "reaper-vu-fill";
-      t.consoleVuFill = vuFill;
-      vu.appendChild(vuFill);
-      mid.append(makeDbScaleEl(), f, vu);
+      t.updateConsoleFader = (nv) => { fader.setValue(nv); val.textContent = fmtMixerDb(nv); };
+      const vu = makeStereoVuPair("", "");
+      t.consoleVuFill = vu.fillL;
+      t.consoleVuFillL = vu.fillL;
+      t.consoleVuFillR = vu.fillR;
+      t.consoleVuPeakL = vu.peakL;
+      t.consoleVuPeakR = vu.peakR;
+      mid.append(makeDbScaleEl(), fader.el, vu.pair);
 
       const foot = document.createElement("div"); foot.className = "reaper-strip-foot";
       foot.title = t.label || t.key;
-      foot.innerHTML = `${String(t.label || t.key).replace(/</g, "&lt;")}<span class="reaper-strip-num">${String(idx + 1).padStart(2, "0")}</span>`;
+      const fn = document.createElement("span"); fn.className = "reaper-strip-foot-name";
+      const fdot = document.createElement("span"); fdot.className = "reaper-strip-foot-dot";
+      const ftxt = document.createElement("span"); ftxt.style.overflow = "hidden"; ftxt.style.textOverflow = "ellipsis";
+      ftxt.textContent = String(t.label || t.key);
+      fn.append(fdot, ftxt);
+      const fnum = document.createElement("span"); fnum.className = "reaper-strip-num"; fnum.textContent = String(idx + 1).padStart(2, "0");
+      foot.append(fn, fnum);
       ch.append(top, mid, foot);
       box.appendChild(ch);
     });
@@ -1793,9 +1913,68 @@
     ledTimer = setTimeout(() => led.classList.remove("active"), 130);
   }
 
+  function applyVelocityCurve(rawVel) {
+    const x = Math.max(0.01, Math.min(1, Number(rawVel) / 127));
+    const curve = pro.midiConfig?.velocity_curve || "linear";
+    if (curve === "soft") return Math.pow(x, 0.55);
+    if (curve === "hard") return Math.pow(x, 1.75);
+    if (curve === "fixed") return 1.0;
+    return x;
+  }
+
+  function loadMidiConfigUI() {
+    const mc = pro.midiConfig || {};
+    if ($("proj-cfg-midi-ch")) $("proj-cfg-midi-ch").value = String(mc.channel ?? 0);
+    if ($("proj-cfg-midi-vel")) $("proj-cfg-midi-vel").value = mc.velocity_curve || "linear";
+    if ($("proj-cfg-midi-transpose")) $("proj-cfg-midi-transpose").value = String(mc.transpose ?? 0);
+    if ($("proj-cfg-midi-drum-map")) $("proj-cfg-midi-drum-map").value = mc.drum_map || "gm";
+    if ($("proj-cfg-midi-latency")) $("proj-cfg-midi-latency").value = String(mc.latency_ms ?? 0);
+    if ($("proj-cfg-midi-sustain")) $("proj-cfg-midi-sustain").checked = mc.sustain !== false;
+    if ($("proj-cfg-midi-thru")) $("proj-cfg-midi-thru").checked = Boolean(mc.thru);
+    if ($("proj-cfg-midi-cc")) $("proj-cfg-midi-cc").checked = mc.cc_enabled !== false;
+    if ($("proj-cfg-midi-out") && mc.output_id) $("proj-cfg-midi-out").value = mc.output_id;
+  }
+
+  function saveMidiConfigUI() {
+    pro.midiConfig = {
+      channel: Number($("proj-cfg-midi-ch")?.value || 0),
+      velocity_curve: $("proj-cfg-midi-vel")?.value || "linear",
+      transpose: Math.max(-24, Math.min(24, Number($("proj-cfg-midi-transpose")?.value || 0))),
+      drum_map: $("proj-cfg-midi-drum-map")?.value || "gm",
+      latency_ms: Math.max(-100, Math.min(100, Number($("proj-cfg-midi-latency")?.value || 0))),
+      sustain: $("proj-cfg-midi-sustain") ? $("proj-cfg-midi-sustain").checked : true,
+      thru: Boolean($("proj-cfg-midi-thru")?.checked),
+      cc_enabled: $("proj-cfg-midi-cc") ? $("proj-cfg-midi-cc").checked : true,
+      output_id: $("proj-cfg-midi-out")?.value || "",
+    };
+    pro.projectConfig.midi = Object.assign({}, pro.midiConfig);
+    try { localStorage.setItem("musique_midi_cfg_v1", JSON.stringify(pro.midiConfig)); } catch {}
+  }
+
+  function updateMidiMonitor(msg) {
+    const el = $("proj-midi-monitor");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("is-active");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove("is-active"), 900);
+  }
+
   function bindMidiInputs() {
     const sel = $("proj-cfg-midi-in");
-    if (!sel || !pro.midiAccess) return;
+    const outSel = $("proj-cfg-midi-out");
+    if (!pro.midiAccess) return;
+    const outputs = Array.from(pro.midiAccess.outputs.values());
+    if (outSel) {
+      outSel.innerHTML = '<option value="">Nenhuma saída</option>';
+      outputs.forEach((out) => {
+        const o = document.createElement("option");
+        o.value = out.id; o.textContent = out.name || "Saída MIDI";
+        outSel.appendChild(o);
+      });
+      if (pro.midiConfig.output_id) outSel.value = pro.midiConfig.output_id;
+    }
+    if (!sel) return;
     sel.innerHTML = "";
     const inputs = Array.from(pro.midiAccess.inputs.values());
     if (!inputs.length) { sel.innerHTML = '<option value="">Nenhum MIDI</option>'; return; }
@@ -1804,13 +1983,34 @@
       const o = document.createElement("option"); o.value = inp.id; o.textContent = inp.name || "MIDI"; sel.appendChild(o);
       inp.onmidimessage = (ev) => {
         if (pro.selectedMidiInputId && inp.id !== pro.selectedMidiInputId) return;
-        const [st, note, vel] = ev.data || [];
-        if ((st & 0xf0) === 0x90 && vel > 0) {
-          flashMidiLed();
+        const data = ev.data || [];
+        const [st, d1, d2] = data;
+        const cmd = st & 0xf0;
+        const ch = (st & 0x0f) + 1;
+        const wantCh = Number(pro.midiConfig?.channel || 0);
+        if (wantCh > 0 && ch !== wantCh) return;
+
+        // Forward MIDI Thru if enabled
+        if (pro.midiConfig?.thru && pro.midiConfig.output_id) {
+          const outDev = outputs.find((x) => x.id === pro.midiConfig.output_id);
+          if (outDev) { try { outDev.send(data); } catch {} }
+        }
+
+        if (cmd === 0x90 && d2 > 0) {
           const tr = getSelectedTrack("midi");
-          playSynthNote(getCtx(), note, tr?.instrument || "piano", null, 0.55, Math.max(0.1, vel / 127) * 0.4);
+          const trans = Number(pro.midiConfig?.transpose || 0);
+          const note = Math.max(0, Math.min(127, d1 + trans));
+          const vel = applyVelocityCurve(d2);
+          flashMidiLed();
+          updateMidiMonitor(`CH${ch} • ${midiToName(note)} • vel ${Math.round(vel * 127)}`);
+          playSynthNote(getCtx(), note, tr?.instrument || "piano", null, pro.midiSustainDown ? 1.4 : 0.55, Math.max(0.08, vel) * 0.42);
           flashKeyEl(note, 200);
-          recordLiveMidiNote(note, Math.max(0.1, vel / 127));
+          recordLiveMidiNote(note, Math.max(0.08, vel));
+        } else if (cmd === 0xb0 && d1 === 64 && pro.midiConfig?.sustain !== false) {
+          pro.midiSustainDown = d2 >= 64;
+          updateMidiMonitor(`CH${ch} • Sustain ${pro.midiSustainDown ? "ON" : "OFF"}`);
+        } else if ((cmd === 0xe0 || cmd === 0xb0) && pro.midiConfig?.cc_enabled !== false) {
+          updateMidiMonitor(`CH${ch} • ${cmd === 0xe0 ? "Pitch Bend" : `CC${d1}=${d2}`}`);
         }
       };
     });
@@ -1826,18 +2026,36 @@
     } catch {}
   }
 
-  async function loadFreeVstCatalog() {
+  const FALLBACK_FREE_VSTS = [
+    { name: "Vital", category: "Sintetizador Wavetable", license: "Free Tier / GPLv3", description: "Sintetizador wavetable poderoso com modulação visual.", url: "https://vital.audio/" },
+    { name: "Surge XT", category: "Sintetizador Híbrido", license: "GPLv3 Open Source", description: "Sintetizador profissional gratuito com +2.000 presets e efeitos.", url: "https://surge-synthesizer.github.io/" },
+    { name: "Valhalla Supermassive", category: "Reverb & Delay", license: "Freeware Oficial", description: "Reverbs e delays gigantes para vocais, guitarras e pads.", url: "https://valhalladsp.com/shop/reverb/valhalla-supermassive/" },
+    { name: "TDR Nova", category: "EQ Dinâmico", license: "Freeware Oficial", description: "Equalizador paramétrico dinâmico de estúdio para mix e master.", url: "https://www.tokyodawn.net/tdr-nova/" },
+    { name: "Xfer OTT", category: "Compressor Multibanda", license: "Freeware Oficial", description: "Compressor up/down multibanda para presença e peso imediato.", url: "https://xferrecords.com/freeware" },
+    { name: "Dragonfly Reverb", category: "Hall / Room / Plate Reverb", license: "GPLv3 Open Source", description: "Pacote completo de reverbs acústicos leves e realistas.", url: "https://michaelwillis.github.io/dragonfly-reverb/" },
+    { name: "Spitfire LABS", category: "Instrumentos Acústicos", license: "Freeware Oficial", description: "Pianos, cordas, guitarras e texturas gravadas por músicos reais.", url: "https://labs.spitfireaudio.com/" },
+    { name: "ChowTapeModel", category: "Saturação de Fita", license: "GPLv3 Open Source", description: "Emulação física de gravador de fita analógico.", url: "https://chowdsp.com/products.html" },
+  ];
+
+  function renderFreeVstCatalog(list) {
     const grid = $("vst-free-catalog");
     if (!grid) return;
+    grid.innerHTML = "";
+    list.forEach((p) => {
+      const c = document.createElement("div"); c.className = "vst-cat-card";
+      c.innerHTML = `<div style="display:flex;justify-content:space-between;gap:6px;"><strong>${p.name}</strong><span class="badge">${p.license}</span></div><small class="muted-sm">${p.category}</small><p>${p.description}</p><a href="${p.url}" target="_blank" rel="noopener" class="btn btn-secondary btn-xs">Site Oficial ↗</a>`;
+      grid.appendChild(c);
+    });
+  }
+
+  async function loadFreeVstCatalog() {
     try {
       const d = await app().apiJson("/api/daw/vst/free-catalog");
-      grid.innerHTML = "";
-      (d?.plugins || []).forEach((p) => {
-        const c = document.createElement("div"); c.className = "vst-cat-card";
-        c.innerHTML = `<div style="display:flex;justify-content:space-between;gap:6px;"><strong>${p.name}</strong><span class="badge">${p.license}</span></div><small class="muted-sm">${p.category}</small><p>${p.description}</p><a href="${p.url}" target="_blank" rel="noopener" class="btn btn-secondary btn-xs">Site Oficial ↗</a>`;
-        grid.appendChild(c);
-      });
-    } catch {}
+      const items = Array.isArray(d?.plugins) && d.plugins.length ? d.plugins : FALLBACK_FREE_VSTS;
+      renderFreeVstCatalog(items);
+    } catch {
+      renderFreeVstCatalog(FALLBACK_FREE_VSTS);
+    }
   }
 
   function bindProUi() {
@@ -1849,6 +2067,7 @@
 
     $("btn-daw-project-config")?.addEventListener("click", () => {
       loadAudioDevices(false);
+      loadMidiConfigUI();
       $("daw-project-config-panel")?.classList.toggle("hidden");
     });
     $("btn-proj-cfg-save")?.addEventListener("click", async () => {
@@ -1857,11 +2076,12 @@
       pro.projectConfig.time_sig = $("proj-cfg-sig")?.value || "4/4";
       pro.projectConfig.key_root = Number($("proj-cfg-root")?.value || 0);
       pro.projectConfig.scale = $("proj-cfg-scale")?.value || "major";
+      saveMidiConfigUI();
       await saveAudioSettings("proj-cfg");
       updateLcd(); renderPianoRoll(); renderChordHelper();
       await app().saveDawStateToServer?.(true);
       $("daw-project-config-panel")?.classList.add("hidden");
-      app().showToast?.("Configurações de Áudio, ASIO e Projeto salvas!");
+      app().showToast?.("Configurações de Áudio, ASIO, MIDI e Projeto salvas!");
     });
     $("btn-settings-audio-save")?.addEventListener("click", () => saveAudioSettings("settings"));
     $("btn-settings-audio-refresh")?.addEventListener("click", () => loadAudioDevices(true));

@@ -146,6 +146,13 @@ def _handle_open_editor(req: dict) -> dict:
     state_file = req.get("state_file")
     _restore_state(plugin, state_file)
     # Runs on this child process's main thread (Win32/JUCE GUI safe)
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
     plugin.show_editor()
     _save_state(plugin, state_file)
     return {

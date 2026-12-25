@@ -1,7 +1,7 @@
 {
-  "version": "5.7.2",
-  "tag": "v5.7.2",
-  "notes": "Host VST3 isolado em processo separado (fim dos crashes ao abrir plugins .vst3, GUI na thread principal e protecao da sessao contra segfaults), suporte a bundles .vst3 do Windows (Surge XT, Surge XT Effects, ABPL, Vital, ABP), botao visivel de excluir e atalho Delete em qualquer faixa/clipe unico (incluindo Bateria e MIDI) e correcao de get_ffmpeg_path na renderizacao VST3.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.2/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.2/Musique-Setup.exe"
+  "version": "5.8.0",
+  "tag": "v5.8.0",
+  "notes": "Exclusao/criacao instantanea de faixas sem pausar o playback, tracks vazias limpas com renomeacao inline, novo Mixer Console com faders metalicos customizados e VU estereo LED com peak-hold, Tap Tempo (botao TAP / tecla T), configuracoes avancadas de compatibilidade MIDI, Gerenciador VST3 com badge 64-bit/32-bit, botao direto Abrir Interface e catalogo com fallback, e Banner de Aviso Global ao vivo no Portal Admin e visivel dentro da DAW em tela cheia.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.8.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.8.0/Musique-Setup.exe"
 }

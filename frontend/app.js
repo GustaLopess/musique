@@ -3873,40 +3873,245 @@ async function moveDawTrack(track, delta) {
   await saveDawStateToServer(true);
 }
 
-async function renameDawTrack(track) {
-  const nextName = await appPrompt("Novo nome da faixa:", track.label || track.key, { title: "Renomear Faixa", okText: "Salvar" });
-  if (nextName === null || !nextName.trim()) return;
-  track.label = nextName.trim().slice(0, 80);
-  const nmEl = track.stripEl?.querySelector(".stem-name");
-  if (nmEl) nmEl.textContent = track.label;
-  await saveDawStateToServer(true);
+function cleanupTrackResources(track) {
+  if (!track) return;
+  try {
+    if (track.audio) {
+      track.audio.pause();
+      track.audio.src = "";
+      track.audio.load?.();
+    }
+  } catch {}
+  try { track.srcNode?.disconnect?.(); } catch {}
+  try { track.gainNode?.disconnect?.(); } catch {}
+  try { track.panNode?.disconnect?.(); } catch {}
+  try { track.analyser?.disconnect?.(); } catch {}
+  try {
+    if (Array.isArray(track.eqNodes)) track.eqNodes.forEach((n) => { try { n?.disconnect?.(); } catch {} });
+  } catch {}
+  try {
+    if (track.fxNodes) {
+      if (track.fxNodes.chorusLfo) { try { track.fxNodes.chorusLfo.stop(); track.fxNodes.chorusLfo.disconnect(); } catch {} }
+      Object.values(track.fxNodes).forEach((n) => { try { if (n && typeof n.disconnect === "function") n.disconnect(); } catch {} });
+    }
+  } catch {}
+  try { track.stripEl?.remove?.(); } catch {}
 }
 
-async function addEmptyDawTrack() {
+function syncEmptyTracksNotice() {
+  const container = $("mixer-tracks");
+  if (!container) return;
+  container.querySelector(".daw-empty-tracks-msg")?.remove();
+  if (!state.mixer.tracks.length) {
+    const emptyMsg = document.createElement("div");
+    emptyMsg.className = "daw-empty-tracks-msg";
+    emptyMsg.textContent = "Nenhuma faixa nesta sessão. Use os botões acima para adicionar Áudio, MIDI, Bateria ou Track vazia.";
+    container.appendChild(emptyMsg);
+  }
+}
+
+function createCleanEmptyTrackStrip(stem, stemIdx) {
+  const color = "#71717a";
+  const strip = document.createElement("div");
+  strip.className = "stem-strip is-empty-track";
+  strip.style.setProperty("--track-color", color);
+
+  const headCol = document.createElement("div");
+  headCol.className = "track-header-col";
+  const headTop = document.createElement("div");
+  headTop.className = "track-head-row-name";
+
+  const labelWrap = document.createElement("div");
+  labelWrap.className = "stem-label-wrap";
+  const trackNum = document.createElement("span");
+  trackNum.className = "track-num";
+  trackNum.textContent = String(stemIdx + 1).padStart(2, "0");
+  const dot = document.createElement("span");
+  dot.className = "stem-dot";
+  dot.style.background = color;
+  const nameEl = document.createElement("span");
+  nameEl.className = "stem-name";
+  nameEl.textContent = stem.label || `Track ${stemIdx + 1}`;
+  nameEl.title = "Clique para renomear esta faixa";
+  labelWrap.append(trackNum, dot, nameEl);
+
+  const moveWrap = document.createElement("span");
+  moveWrap.className = "track-move-btns";
+  const upBtn = document.createElement("button"); upBtn.type = "button"; upBtn.className = "btn btn-ghost btn-xs"; upBtn.textContent = "↑";
+  upBtn.title = "Mover faixa para cima";
+  const downBtn = document.createElement("button"); downBtn.type = "button"; downBtn.className = "btn btn-ghost btn-xs"; downBtn.textContent = "↓";
+  downBtn.title = "Mover faixa para baixo";
+  moveWrap.append(upBtn, downBtn);
+
+  const renBtn = document.createElement("button"); renBtn.type = "button"; renBtn.className = "btn btn-ghost btn-xs track-rename-mini-btn";
+  renBtn.textContent = "✎"; renBtn.title = "Renomear faixa";
+
+  const trDelBtn = document.createElement("button"); trDelBtn.type = "button"; trDelBtn.className = "btn btn-ghost btn-xs track-del-btn";
+  trDelBtn.textContent = "×"; trDelBtn.title = "Excluir esta faixa (Del)";
+
+  const miniActions = document.createElement("div");
+  miniActions.className = "track-head-actions-mini";
+  miniActions.append(moveWrap, renBtn, trDelBtn);
+  headTop.append(labelWrap, miniActions);
+
+  const muteBtn = document.createElement("button"); muteBtn.type = "button"; muteBtn.className = "ms-btn"; muteBtn.textContent = "M"; muteBtn.title = "Silenciar (Mute)";
+  const soloBtn = document.createElement("button"); soloBtn.type = "button"; soloBtn.className = "ms-btn"; soloBtn.textContent = "S"; soloBtn.title = "Solo";
+  const msBtns = document.createElement("div"); msBtns.className = "ms-btns"; msBtns.append(muteBtn, soloBtn);
+  const dbEl = document.createElement("span"); dbEl.className = "db-readout"; dbEl.textContent = "Vazia";
+  const headBottom = document.createElement("div"); headBottom.className = "track-head-row-btns";
+  headBottom.append(msBtns, dbEl);
+
+  const slider = document.createElement("input"); slider.type = "range"; slider.min = "0"; slider.max = "1"; slider.step = "0.01"; slider.value = "0.5";
+  const pctEl = document.createElement("span"); pctEl.className = "vol-pct"; pctEl.textContent = "50%";
+  const headVol = document.createElement("div"); headVol.className = "track-head-row-vol"; headVol.append(slider, pctEl);
+  headCol.append(headTop, headBottom, headVol);
+
+  const waveCol = document.createElement("div");
+  waveCol.className = "track-wave-col";
+  const emptyLane = document.createElement("div");
+  emptyLane.className = "empty-track-lane is-minimal";
+  const loadAudioBtn = document.createElement("button");
+  loadAudioBtn.type = "button";
+  loadAudioBtn.className = "btn btn-secondary btn-xs empty-track-add-audio-btn";
+  loadAudioBtn.textContent = "+ Áudio";
+  loadAudioBtn.title = "Carregar um arquivo de áudio nesta faixa vazia";
+  emptyLane.appendChild(loadAudioBtn);
+  waveCol.appendChild(emptyLane);
+
+  const track = {
+    key: stem.key,
+    kind: "empty",
+    label: stem.label || `Track ${stemIdx + 1}`,
+    filename: "",
+    empty: true,
+    offset: 0,
+    trimStart: 0,
+    trimEnd: null,
+    clips: [],
+    audio: null,
+    volume: 0.5,
+    pan: 0,
+    muted: false,
+    solo: false,
+    eqGains: [0, 0, 0],
+    eqNodes: [null, null, null],
+    fx: { drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 },
+    fxBypass: false,
+    fxNodes: null,
+    dbEl,
+    stripEl: strip,
+    muteBtn,
+    soloBtn,
+    slider,
+    pctEl,
+    peaks: [],
+    color,
+  };
+
+  const selectThis = () => {
+    state.mixer.selectedTrackKey = track.key;
+    state.mixer.selectedClip = null;
+    document.querySelectorAll(".stem-strip.is-selected-track").forEach((el) => el.classList.remove("is-selected-track"));
+    strip.classList.add("is-selected-track");
+  };
+  strip.addEventListener("pointerdown", selectThis);
+  nameEl.addEventListener("click", (e) => { e.stopPropagation(); selectThis(); renameDawTrack(track); });
+  renBtn.addEventListener("click", (e) => { e.stopPropagation(); selectThis(); renameDawTrack(track); });
+  upBtn.addEventListener("click", (e) => { e.stopPropagation(); moveDawTrack(track, -1); });
+  downBtn.addEventListener("click", (e) => { e.stopPropagation(); moveDawTrack(track, 1); });
+  trDelBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  trDelBtn.addEventListener("click", (e) => { e.stopPropagation(); deleteDawTrack(track); });
+  muteBtn.addEventListener("click", () => { track.muted = !track.muted; applyMixerVolumes(); });
+  soloBtn.addEventListener("click", () => { track.solo = !track.solo; applyMixerVolumes(); });
+  slider.addEventListener("input", () => {
+    track.volume = Number(slider.value);
+    pctEl.textContent = `${Math.round(track.volume * 100)}%`;
+    track.updateConsoleFader?.(track.volume);
+    applyMixerVolumes();
+  });
+  loadAudioBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    pendingTrackUploadReplaceKey = track.key || "";
+    const inp = $("daw-track-upload-input");
+    if (inp) { inp.value = ""; inp.click(); }
+  });
+
+  strip.append(headCol, waveCol);
+  return track;
+}
+
+function renameDawTrack(track) {
+  if (!track || !track.stripEl) return;
+  const nmEl = track.stripEl.querySelector(".stem-name");
+  if (!nmEl || nmEl.dataset.editing === "1") return;
+  nmEl.dataset.editing = "1";
+  const oldName = track.label || track.key || "";
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "track-name-inline-input";
+  inp.value = oldName;
+  inp.maxLength = 80;
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    const val = inp.value.trim().slice(0, 80);
+    nmEl.dataset.editing = "";
+    if (commit && val && val !== oldName) {
+      track.label = val;
+      nmEl.textContent = val;
+      window.MusiqueStudioPro?.renderConsoleMixer?.();
+      saveDawStateToServer(true);
+    } else {
+      nmEl.textContent = oldName;
+    }
+    inp.replaceWith(nmEl);
+  };
+  inp.addEventListener("pointerdown", (e) => e.stopPropagation());
+  inp.addEventListener("click", (e) => e.stopPropagation());
+  inp.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  inp.addEventListener("blur", () => finish(true));
+  nmEl.replaceWith(inp);
+  inp.focus();
+  inp.select();
+}
+
+function addEmptyDawTrack() {
   if (!state.mixer.folder) return;
   const nextNum = state.mixer.tracks.length + 1;
-  const name = await appPrompt(
-    "Nome da nova track vazia (ex.: Guitarra Base, Voz Lead, Baixo):",
-    `Track ${nextNum}`,
-    { title: "Nova Track Vazia", placeholder: "Ex.: Guitarra Solo", okText: "Criar" }
-  );
-  if (name === null) return;
-  const label = (name.trim() || `Track ${nextNum}`).slice(0, 80);
-  try {
-    await saveDawStateToServer(true);
-    const res = await apiJson("/api/daw/track/add-empty", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder: state.mixer.folder, label }),
-    });
-    await loadLibrary();
-    if (res && res.stems) {
-      openMixer(res.stems);
-      showToast(`Track vazia "${label}" criada!`, "success");
-    }
-  } catch (err) {
-    showToast(err.message || "Erro ao criar track vazia.", "error");
+  const label = `Track ${nextNum}`;
+  const tempKey = `empty_${Date.now().toString(36)}`;
+  const track = createCleanEmptyTrackStrip({ key: tempKey, label }, state.mixer.tracks.length);
+  const container = $("mixer-tracks");
+  if (container) {
+    container.querySelector(".daw-empty-tracks-msg")?.remove();
+    container.appendChild(track.stripEl);
   }
+  state.mixer.tracks.push(track);
+  updateTrackNumbersUI();
+  applyMixerVolumes();
+  window.MusiqueStudioPro?.renderConsoleMixer?.();
+  // Select & focus inline rename right away (no blocking modal, no playback pause!)
+  requestAnimationFrame(() => renameDawTrack(track));
+
+  apiJson("/api/daw/track/add-empty", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folder: state.mixer.folder, label }),
+  }).then((res) => {
+    if (res?.track?.key) track.key = res.track.key;
+    if (res?.stems && Array.isArray(state.library.stems)) {
+      const idx = state.library.stems.findIndex((s) => s.folder === res.stems.folder);
+      if (idx >= 0) state.library.stems[idx] = res.stems;
+    }
+    showToast(`Track "${track.label}" adicionada!`, "success");
+  }).catch((err) => {
+    showToast(err.message || "Erro ao salvar track vazia.", "error");
+  });
 }
 
 async function deleteDawTrack(track) {
@@ -3918,27 +4123,39 @@ async function deleteDawTrack(track) {
     { title: "Excluir Faixa", okText: "Excluir" }
   );
   if (!confirmed) return;
-  try {
-    await saveDawStateToServer(true);
-    const res = await apiJson("/api/daw/track/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        folder: state.mixer.folder,
-        key: track.key || "",
-        filename: hasFile ? (track.filename || "") : "",
-      }),
-    });
-    if (state.mixer.selectedClip?.trackKey === track.key) state.mixer.selectedClip = null;
-    if (state.mixer.selectedTrackKey === track.key) state.mixer.selectedTrackKey = "";
-    await loadLibrary();
-    if (res && res.stems) {
-      openMixer(res.stems);
+
+  // Optimistic instant in-place removal — NEVER stops or pauses other playing tracks!
+  const targetKey = track.key || "";
+  const targetFile = hasFile ? (track.filename || "") : "";
+  const idx = state.mixer.tracks.indexOf(track);
+  if (idx >= 0) state.mixer.tracks.splice(idx, 1);
+  if (state.mixer.selectedClip?.trackKey === targetKey) state.mixer.selectedClip = null;
+  if (state.mixer.selectedTrackKey === targetKey) state.mixer.selectedTrackKey = "";
+  cleanupTrackResources(track);
+  updateTrackNumbersUI();
+  syncEmptyTracksNotice();
+  applyMixerVolumes();
+  const nextDur = getMasterDuration();
+  if (nextDur > 0) buildDawRuler(nextDur);
+  window.MusiqueStudioPro?.renderConsoleMixer?.();
+  showToast(`Faixa "${track.label || targetKey}" excluída.`, "info");
+
+  apiJson("/api/daw/track/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      folder: state.mixer.folder,
+      key: targetKey,
+      filename: targetFile,
+    }),
+  }).then((res) => {
+    if (res?.stems && Array.isArray(state.library.stems)) {
+      const sIdx = state.library.stems.findIndex((s) => s.folder === res.stems.folder);
+      if (sIdx >= 0) state.library.stems[sIdx] = res.stems;
     }
-    showToast(`Faixa "${track.label || track.key}" excluída.`, "info");
-  } catch (err) {
-    showToast(err.message || "Erro ao excluir faixa.", "error");
-  }
+  }).catch((err) => {
+    showToast(err.message || "Erro ao sincronizar exclusão no servidor.", "error");
+  });
 }
 
 async function uploadDawTrackFile(file, replaceKey = "") {
@@ -4732,7 +4949,13 @@ function updateMixerTimeline() {
     }
     if (dom.vuL) dom.vuL.style.width = `${Math.min(100, Math.round(pL * 180))}%`;
     if (dom.vuR) dom.vuR.style.width = `${Math.min(100, Math.round(pR * 180))}%`;
-    if (dom.reaperVu) dom.reaperVu.style.height = `${Math.min(100, Math.round(Math.max(pL, pR) * 180))}%`;
+    const mPctL = Math.min(100, Math.round(pL * 180));
+    const mPctR = Math.min(100, Math.round(pR * 180));
+    const mVuL = $("reaper-master-vu-l");
+    const mVuR = $("reaper-master-vu-r");
+    if (mVuL) mVuL.style.height = `${mPctL}%`;
+    if (mVuR) mVuR.style.height = `${mPctR}%`;
+    if (dom.reaperVu) dom.reaperVu.style.height = `${Math.max(mPctL, mPctR)}%`;
   }
   for (const t of state.mixer.tracks) {
     // Do NOT redraw <canvas> waveforms at 60fps during playback -> eliminates main-thread stutter!
@@ -4742,15 +4965,32 @@ function updateMixerTimeline() {
         if (!t.vuBuf) t.vuBuf = new Uint8Array(t.analyser.fftSize);
         t.analyser.getByteTimeDomainData(t.vuBuf);
         let peak = 0;
+        let peakR = 0;
         for (let j = 0; j < t.vuBuf.length; j += 2) {
           const amp = Math.abs(t.vuBuf[j] - 128) / 128;
           if (amp > peak) peak = amp;
+          if (j % 4 === 2 && amp > peakR) peakR = amp;
         }
-        t.vuFill.style.width = `${Math.min(100, Math.round(peak * 180))}%`;
-        if (t.consoleVuFill) t.consoleVuFill.style.height = `${Math.min(100, Math.round(peak * 180))}%`;
+        const pctL = Math.min(100, Math.round(peak * 180));
+        const pctR = Math.min(100, Math.round((peakR || peak * 0.94) * 180));
+        t.vuFill.style.width = `${pctL}%`;
+        if (t.consoleVuFillL) t.consoleVuFillL.style.height = `${pctL}%`;
+        if (t.consoleVuFillR) t.consoleVuFillR.style.height = `${pctR}%`;
+        if (t.consoleVuFill) t.consoleVuFill.style.height = `${pctL}%`;
+        if (t.consoleVuPeakL || t.consoleVuPeakR) {
+          t._vuPeakL = Math.max(pctL, (t._vuPeakL || 0) - 0.8);
+          t._vuPeakR = Math.max(pctR, (t._vuPeakR || 0) - 0.8);
+          if (t.consoleVuPeakL) { t.consoleVuPeakL.style.bottom = `${Math.round(t._vuPeakL)}%`; t.consoleVuPeakL.style.opacity = t._vuPeakL > 4 ? "0.9" : "0"; }
+          if (t.consoleVuPeakR) { t.consoleVuPeakR.style.bottom = `${Math.round(t._vuPeakR)}%`; t.consoleVuPeakR.style.opacity = t._vuPeakR > 4 ? "0.9" : "0"; }
+        }
       } else {
         t.vuFill.style.width = "0%";
+        if (t.consoleVuFillL) t.consoleVuFillL.style.height = "0%";
+        if (t.consoleVuFillR) t.consoleVuFillR.style.height = "0%";
         if (t.consoleVuFill) t.consoleVuFill.style.height = "0%";
+        if (t.consoleVuPeakL) t.consoleVuPeakL.style.opacity = "0";
+        if (t.consoleVuPeakR) t.consoleVuPeakR.style.opacity = "0";
+        t._vuPeakL = 0; t._vuPeakR = 0;
       }
     }
   }
@@ -5533,6 +5773,7 @@ function openMixer(stemMeta) {
     slider.addEventListener("input", () => {
       track.volume = Number(slider.value);
       pctEl.textContent = `${Math.round(track.volume * 100)}%`;
+      track.updateConsoleFader?.(track.volume);
       applyMixerVolumes();
     });
 
@@ -5540,6 +5781,7 @@ function openMixer(stemMeta) {
       track.volume = 0.5;
       slider.value = "0.5";
       pctEl.textContent = "50%";
+      track.updateConsoleFader?.(0.5);
       applyMixerVolumes();
     });
 
@@ -6024,24 +6266,19 @@ function openMixer(stemMeta) {
       requestAnimationFrame(() => positionVirtualClip(track, getMasterDuration()));
     } else if (isEmptyTrack) {
       const emptyLane = document.createElement("div");
-      emptyLane.className = "empty-track-lane";
-      const txt = document.createElement("div");
-      txt.className = "empty-track-lane-text";
-      const strong = document.createElement("strong");
-      strong.textContent = "Track vazia — pronta para gravar ou exportar";
-      const small = document.createElement("small");
-      small.textContent = "Será mantida como faixa em branco ao exportar para o REAPER/DAWproject.";
-      txt.append(strong, small);
+      emptyLane.className = "empty-track-lane is-minimal";
       const loadAudioBtn = document.createElement("button");
       loadAudioBtn.type = "button";
-      loadAudioBtn.className = "btn btn-secondary btn-xs";
-      loadAudioBtn.textContent = "Carregar Áudio";
-      loadAudioBtn.addEventListener("click", () => {
+      loadAudioBtn.className = "btn btn-secondary btn-xs empty-track-add-audio-btn";
+      loadAudioBtn.textContent = "+ Áudio";
+      loadAudioBtn.title = "Carregar arquivo de áudio nesta faixa vazia";
+      loadAudioBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
         pendingTrackUploadReplaceKey = track.key || "";
         const inp = $("daw-track-upload-input");
         if (inp) { inp.value = ""; inp.click(); }
       });
-      emptyLane.append(txt, loadAudioBtn);
+      emptyLane.appendChild(loadAudioBtn);
       waveCol.appendChild(emptyLane);
     } else {
       const clipsLayer = document.createElement("div");
@@ -6261,6 +6498,9 @@ function handleKeydown(e) {
   } else if (e.code === "KeyC" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     toggleMetronome();
+  } else if (e.code === "KeyT" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    handleTapTempo();
   } else if (e.code === "KeyG" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     toggleSnap();
@@ -7046,6 +7286,7 @@ function bindEvents() {
   if ($("mixer-speed")) $("mixer-speed").addEventListener("input", (e) => applyTargetBpm(e.target.value));
   if ($("btn-bpm-dec")) $("btn-bpm-dec").addEventListener("click", () => applyTargetBpm((state.mixer.targetBpm || 120) - 1));
   if ($("btn-bpm-inc")) $("btn-bpm-inc").addEventListener("click", () => applyTargetBpm((state.mixer.targetBpm || 120) + 1));
+  if ($("btn-daw-tap-tempo")) $("btn-daw-tap-tempo").addEventListener("click", handleTapTempo);
 
   if ($("mixer-pitch")) {
     $("mixer-pitch").addEventListener("input", (e) => setMixerPitch(e.target.value));
@@ -8145,17 +8386,78 @@ async function sendTrackComment() {
   }
 }
 
+let _tapTempoHits = [];
+let _tapTempoFlashTimer = null;
+
+function handleTapTempo() {
+  const now = performance.now();
+  const btn = $("btn-daw-tap-tempo");
+  if (btn) {
+    btn.classList.remove("is-tapping");
+    void btn.offsetWidth;
+    btn.classList.add("is-tapping");
+    clearTimeout(_tapTempoFlashTimer);
+    _tapTempoFlashTimer = setTimeout(() => btn.classList.remove("is-tapping"), 140);
+  }
+  // Subtle tactile click sound so user hears the pulse while tapping
+  try {
+    const ctx = ensureAudioContext();
+    if (ctx) {
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = _tapTempoHits.length === 0 ? 1100 : 880;
+      const t0 = ctx.currentTime;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.045);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t0); osc.stop(t0 + 0.055);
+    }
+  } catch {}
+
+  if (_tapTempoHits.length && (now - _tapTempoHits[_tapTempoHits.length - 1]) > 2200) {
+    _tapTempoHits = [];
+  }
+  _tapTempoHits.push(now);
+  if (_tapTempoHits.length > 9) _tapTempoHits.shift();
+
+  if (_tapTempoHits.length >= 2) {
+    let sum = 0;
+    for (let i = 1; i < _tapTempoHits.length; i++) {
+      sum += (_tapTempoHits[i] - _tapTempoHits[i - 1]);
+    }
+    const avgMs = sum / (_tapTempoHits.length - 1);
+    if (avgMs > 200 && avgMs < 1800) {
+      const bpm = Math.max(40, Math.min(260, Math.round(60000 / avgMs)));
+      state.mixer.baseBpm = bpm;
+      state.mixer.targetBpm = bpm;
+      state.mixer.speed = 1.0; // align grid & metronome to tapped song without warping audio!
+      if ($("mixer-bpm-val")) $("mixer-bpm-val").textContent = `${bpm} BPM`;
+      if ($("mixer-speed")) { $("mixer-speed").value = String(bpm); syncRangeFill($("mixer-speed")); }
+      const dur = getMasterDuration();
+      if (dur > 0) buildDawRuler(dur);
+      for (const tr of state.mixer.tracks) {
+        if (tr.previewEl) positionVirtualClip(tr, dur);
+      }
+      saveDawStateToServer(true);
+    }
+  }
+}
+
 async function loadAppConfig() {
   try {
-    const cfg = await apiJson("/api/app-config");
+    const cfg = await apiJson("/api/app-config", { cache: "no-store" });
     const banner = $("app-announcement-banner");
     const txt = $("app-announcement-text");
     if (!banner || !txt) return;
     if (cfg && cfg.announcement_active && String(cfg.announcement_text || "").trim()) {
-      const dismissKey = `musique_dismiss_${cfg.announcement_text.slice(0, 32)}`;
+      const type = cfg.announcement_type || "info";
+      const dismissKey = `musique_dismiss_${type}_${cfg.announcement_text.slice(0, 48)}`;
       if (sessionStorage.getItem(dismissKey)) return;
       txt.textContent = cfg.announcement_text;
-      banner.className = `app-announcement type-${cfg.announcement_type || "info"}`;
+      banner.className = `app-announcement type-${type}`;
       const closeBtn = $("btn-announcement-close");
       if (closeBtn) {
         closeBtn.onclick = () => {
@@ -8736,6 +9038,7 @@ function initFloatingFxWindow() {
     }
     const btn = $("btn-fx-win-vst-editor");
     btn.disabled = true; btn.textContent = "Aberto...";
+    showToast("Abrindo interface do plugin... Se abriu atrás do Musique, confira na barra de tarefas.", "info");
     try {
       const data = await apiJson("/api/daw/vst/open-editor", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: p }),
@@ -9118,17 +9421,57 @@ function renderVstPluginsList() {
     const row = document.createElement("div");
     row.className = "vst-plugin-row";
     const info = document.createElement("div");
+    info.className = "vst-plugin-info";
     const st = document.createElement("strong");
     st.textContent = p.name;
     const sm = document.createElement("small");
     sm.textContent = p.path;
     info.append(st, sm);
-    row.appendChild(info);
+
+    const actions = document.createElement("div");
+    actions.className = "vst-plugin-actions";
+    const isX86 = p.arch === "x86";
+    const badge = document.createElement("span");
+    badge.className = `vst-arch-badge${isX86 ? " vst-arch-x86" : ""}`;
+    badge.textContent = isX86 ? "32-bit (incompatível)" : (p.arch === "x64" ? "64-bit" : "VST3");
+    actions.appendChild(badge);
+
+    if (!isX86 && state.vstHostInstalled) {
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn btn-secondary btn-xs";
+      openBtn.textContent = "Abrir Interface";
+      openBtn.addEventListener("click", async () => {
+        openBtn.disabled = true;
+        openBtn.textContent = "Aberto...";
+        showToast(`Abrindo ${p.name}... Se abriu atrás do Musique, confira na barra de tarefas.`, "info");
+        try {
+          await apiJson("/api/daw/vst/open-editor", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: p.path }),
+          });
+          showToast(`Interface de ${p.name} fechada e estado salvo!`);
+        } catch (err) {
+          showToast(err.message || `Falha ao abrir ${p.name}.`, "error");
+        } finally {
+          openBtn.disabled = false;
+          openBtn.textContent = "Abrir Interface";
+        }
+      });
+      actions.appendChild(openBtn);
+    }
+
+    row.append(info, actions);
     list.appendChild(row);
   }
 }
 
 async function scanVstPlugins(notify = false) {
+  const list = $("vst-plugins-list");
+  if (list && !state.vstPlugins.length) {
+    list.innerHTML = '<p class="empty-state">Escaneando plugins VST3...</p>';
+  }
   try {
     const d = await apiJson("/api/daw/vst/scan");
     state.vstHostInstalled = Boolean(d.host_installed);
@@ -9143,7 +9486,8 @@ async function scanVstPlugins(notify = false) {
     window.MusiqueStudioPro?.populateVstiSelects?.();
     if (notify) showToast(`${state.vstPlugins.length} plugin(s) VST3 encontrado(s)!`);
   } catch (err) {
-    if (notify) showToast(err.message || "Falha ao escanear VST3.", "error");
+    if (list) list.innerHTML = `<p class="empty-state">Erro ao escanear VST3: ${err.message || "falha de conexão"}</p>`;
+    showToast(err.message || "Falha ao escanear VST3.", "error");
   }
 }
 
@@ -9339,6 +9683,10 @@ document.addEventListener("DOMContentLoaded", () => {
   loadDiskUsage(false);
   loadVstStatus();
   loadAppConfig();
+  window.addEventListener("focus", () => loadAppConfig());
+  setInterval(() => {
+    if (document.visibilityState === "visible") loadAppConfig();
+  }, 25000);
   loadMobileInfo();
   loadSettings();
   loadLibrary();

@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.7.2")
+app = FastAPI(title="Musique", version="5.8.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -139,7 +139,7 @@ def api_get_app_config() -> dict:
 
     global _APP_CONFIG_CACHE
     now = time.time()
-    if _APP_CONFIG_CACHE and (now - _APP_CONFIG_CACHE[0]) < 30:
+    if _APP_CONFIG_CACHE and (now - _APP_CONFIG_CACHE[0]) < 10:
         return _APP_CONFIG_CACHE[1]
     try:
         rows = _supabase_http_json(
@@ -300,6 +300,7 @@ class VstRenderMidiRequest(BaseModel):
     notes: list | None = None
     drum_pattern: dict | None = None
     drum_steps: int = 16
+    drum_map: str = "gm"
     swing: float = 0.0
     bars: int = 1
     loop_count: int = 4
@@ -4629,6 +4630,42 @@ def _pedalboard_status() -> tuple[bool, str | None]:
             return False, None
 
 
+def _detect_vst3_arch(p: Path) -> str:
+    """Detect PE binary architecture (x64 / x86) for a .vst3 file or bundle folder."""
+    import struct
+
+    candidates: list[Path] = []
+    if p.is_file():
+        candidates = [p]
+    elif p.is_dir():
+        x64_dir = p / "Contents" / "x86_64-win"
+        x86_dir = p / "Contents" / "x86-win"
+        if x64_dir.is_dir():
+            candidates.extend(sorted(x64_dir.glob("*.vst3")))
+        if not candidates and x86_dir.is_dir():
+            candidates.extend(sorted(x86_dir.glob("*.vst3")))
+        if not candidates:
+            candidates = list(p.rglob("*.vst3"))[:4]
+    for c in candidates:
+        if not c.is_file():
+            continue
+        try:
+            with c.open("rb") as f:
+                data = f.read(4096)
+            if data[:2] != b"MZ" or len(data) < 0x40:
+                continue
+            pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+            if pe_off + 6 <= len(data) and data[pe_off:pe_off + 4] == b"PE\0\0":
+                mach = struct.unpack_from("<H", data, pe_off + 4)[0]
+                if mach == 0x8664:
+                    return "x64"
+                if mach == 0x014C:
+                    return "x86"
+        except Exception:
+            pass
+    return "unknown"
+
+
 def _scan_vst3_plugins() -> list[dict]:
     plugins: list[dict] = []
     seen: set[str] = set()
@@ -4650,6 +4687,7 @@ def _scan_vst3_plugins() -> list[dict]:
                                         "name": ep.stem,
                                         "path": str(rp),
                                         "folder": str(base),
+                                        "arch": _detect_vst3_arch(rp),
                                     })
                                 # Do not recurse inside .vst3 bundle directories
                                 continue
@@ -4659,7 +4697,7 @@ def _scan_vst3_plugins() -> list[dict]:
                             pass
             except Exception:
                 pass
-    plugins.sort(key=lambda x: x["name"].lower())
+    plugins.sort(key=lambda x: (0 if x.get("arch") == "x64" else 1 if x.get("arch") == "unknown" else 2, x["name"].lower()))
     return plugins
 
 
@@ -5053,7 +5091,12 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
                 midi_msgs.append([0x80, midi_n, 0, t_on + dur_s])
         total_dur = min(360.0, one_loop_sec * loop_count + 1.2)
     elif payload.drum_pattern:
-        gm_map = {"kick": 36, "snare": 38, "clap": 39, "ch": 42, "oh": 46, "perc": 47}
+        drum_maps = {
+            "gm": {"kick": 36, "snare": 38, "clap": 39, "ch": 42, "oh": 46, "perc": 47},
+            "alt": {"kick": 35, "snare": 40, "clap": 37, "ch": 44, "oh": 46, "perc": 48},
+            "extended": {"kick": 36, "snare": 38, "clap": 39, "ch": 42, "oh": 46, "perc": 50},
+        }
+        gm_map = drum_maps.get(str(payload.drum_map or "gm").lower(), drum_maps["gm"])
         steps_count = max(16, min(64, int(payload.drum_steps or 16)))
         swing = max(0.0, min(0.45, float(payload.swing or 0.0)))
         one_loop_sec = steps_count * step_sec

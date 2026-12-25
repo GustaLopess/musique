@@ -9577,3 +9577,408 @@ kbd {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.02);
 }
+
+/* ==================== V5.8 ANNOUNCEMENT BANNER (INCL. FULLSCREEN DAW) ==================== */
+.app-announcement {
+  flex-shrink: 0;
+  z-index: 120;
+}
+
+.app-announcement.type-danger {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+body.is-daw-fullscreen .app-announcement:not(.hidden) {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1900;
+  max-width: min(680px, 90vw);
+  width: max-content;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* ==================== V5.8 TAP TEMPO BUTTON ==================== */
+.daw-tap-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.daw-tap-btn:hover {
+  background: rgba(232, 156, 79, 0.18);
+  border-color: var(--accent);
+}
+
+.daw-tap-btn.is-tapping {
+  transform: scale(0.92);
+  background: var(--accent);
+  color: #0b0d11;
+  border-color: var(--accent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+/* ==================== V5.8 CLEAN MINIMAL EMPTY TRACK & INLINE RENAME ==================== */
+.empty-track-lane.is-minimal {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.empty-track-lane.is-minimal:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.empty-track-lane.is-minimal .empty-track-add-audio-btn {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  border-radius: 999px;
+}
+
+.empty-track-lane.is-minimal:hover .empty-track-add-audio-btn,
+.empty-track-lane.is-minimal:focus-within .empty-track-add-audio-btn {
+  opacity: 1;
+}
+
+.track-name-inline-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: #0d0f14;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+  outline: none;
+}
+
+.track-rename-mini-btn {
+  padding: 1px 4px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  border-radius: 999px;
+}
+
+.track-rename-mini-btn:hover {
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ==================== V5.8 EXPANDED MIDI CONFIG ==================== */
+.proj-cfg-midi-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proj-cfg-midi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+}
+
+.proj-midi-monitor {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+}
+
+.proj-midi-monitor.is-active {
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.proj-cfg-midi-checks {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 0.74rem;
+}
+
+/* ==================== V5.8 STUDIO CONSOLE MIXER (HARDWARE FADERS + DUAL LED VU) ==================== */
+.reaper-strip {
+  flex: 0 0 108px !important;
+  height: 100%;
+  border-radius: 10px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-top: 3px solid var(--track-color, var(--accent)) !important;
+  background: linear-gradient(180deg, #1d2028 0%, #14161c 58%, #101217 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 16px rgba(0, 0, 0, 0.34) !important;
+}
+
+.reaper-strip.master {
+  flex: 0 0 118px !important;
+  border-top: 3px solid var(--accent) !important;
+  border-color: color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.1)) !important;
+  background: linear-gradient(180deg, #21242e 0%, #14171d 60%, #0e1015 100%) !important;
+}
+
+.reaper-strip-top {
+  padding: 7px 6px 6px;
+  gap: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.reaper-strip-mid {
+  flex: 1 1 auto;
+  min-height: 92px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 6px;
+}
+
+.studio-fader {
+  position: relative;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 100%;
+  min-height: 82px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sfader-groove {
+  position: relative;
+  width: 6px;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #07080b 0%, #0c0e13 100%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.9);
+  overflow: hidden;
+}
+
+.sfader-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--track-color, var(--accent)) 65%, transparent), color-mix(in srgb, var(--track-color, var(--accent)) 92%, #fff));
+  border-radius: 999px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--track-color, var(--accent)) 55%, transparent);
+}
+
+.sfader-unity {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 70%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+
+.sfader-cap {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 28px;
+  height: 14px;
+  transform: translate(-50%, 50%);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #4b5263 0%, #2a2f3b 48%, #1d2028 52%, #3a404f 100%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 3px 7px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+  transition: border-color 0.1s ease, box-shadow 0.1s ease;
+}
+
+.sfader-cap::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: #f8fafc;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.65);
+}
+
+.studio-fader.is-dragging .sfader-cap,
+.studio-fader:hover .sfader-cap {
+  border-color: var(--track-color, var(--accent));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--track-color, var(--accent)) 60%, transparent), 0 4px 12px rgba(0, 0, 0, 0.85);
+}
+
+.studio-vu-pair {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 100%;
+  min-height: 82px;
+  padding: 2px;
+  border-radius: 5px;
+  background: #090a0d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.studio-vu-col {
+  position: relative;
+  width: 5px;
+  height: 100%;
+  border-radius: 2px;
+  overflow: hidden;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.05) 0px,
+    rgba(255, 255, 255, 0.05) 3px,
+    transparent 3px,
+    transparent 5px
+  );
+}
+
+.studio-vu-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: linear-gradient(0deg, #22c55e 0%, #22c55e 64%, #eab308 82%, #ef4444 100%);
+  -webkit-mask-image: repeating-linear-gradient(0deg, #000 0px, #000 3px, transparent 3px, transparent 5px);
+  mask-image: repeating-linear-gradient(0deg, #000 0px, #000 3px, transparent 3px, transparent 5px);
+  transition: height 0.05s linear;
+}
+
+.studio-vu-peak {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0%;
+  height: 2px;
+  background: #f8fafc;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.reaper-strip-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 6px 8px;
+  background: #0e1015 !important;
+  color: var(--text) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 0 0 9px 9px !important;
+  font-size: 0.69rem;
+  font-weight: 700;
+}
+
+.reaper-strip-foot-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reaper-strip-foot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--track-color, var(--accent));
+  flex-shrink: 0;
+}
+
+.reaper-strip.master .reaper-strip-foot {
+  justify-content: center;
+  background: #14171f !important;
+  color: var(--accent) !important;
+  letter-spacing: 0.08em;
+}
+
+/* ==================== V5.8 VST3 MANAGER ROW ENHANCEMENTS ==================== */
+.vst-plugin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vst-plugin-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.vst-plugin-info small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.vst-plugin-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.vst-arch-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+}
+
+.vst-arch-badge.vst-arch-x86 {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}

@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.7.2" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.7.2" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.7.2" />
-  <script>window.__MUSIQUE_VERSION__ = "5.7.2";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.8.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.8.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.8.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.8.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.7.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.8.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -631,6 +631,25 @@
                 <label class="proj-cfg-field"><span>Entrada MIDI (USB)</span><div class="proj-cfg-midi-row"><select id="proj-cfg-midi-in" class="compact-select"><option value="">Nenhum MIDI</option></select><button type="button" id="btn-proj-midi-refresh" class="btn btn-secondary btn-xs" title="Detectar MIDI e Áudio">↻</button></div></label>
                 <select id="proj-cfg-countin" hidden><option value="0" selected>0</option></select>
               </div>
+              <div class="proj-cfg-midi-section">
+                <div class="proj-cfg-midi-head">
+                  <strong>Compatibilidade MIDI Avançada</strong>
+                  <span id="proj-midi-monitor" class="proj-midi-monitor">Aguardando sinal MIDI...</span>
+                </div>
+                <div class="proj-cfg-grid">
+                  <label class="proj-cfg-field"><span>Saída MIDI (Thru)</span><select id="proj-cfg-midi-out" class="compact-select"><option value="">Nenhuma saída</option></select></label>
+                  <label class="proj-cfg-field"><span>Canal MIDI</span><select id="proj-cfg-midi-ch" class="compact-select"><option value="0" selected>Todos (Omni)</option><option value="1">Canal 1</option><option value="2">Canal 2</option><option value="3">Canal 3</option><option value="4">Canal 4</option><option value="5">Canal 5</option><option value="6">Canal 6</option><option value="7">Canal 7</option><option value="8">Canal 8</option><option value="9">Canal 9</option><option value="10">Canal 10 (Bateria)</option><option value="11">Canal 11</option><option value="12">Canal 12</option><option value="13">Canal 13</option><option value="14">Canal 14</option><option value="15">Canal 15</option><option value="16">Canal 16</option></select></label>
+                  <label class="proj-cfg-field"><span>Curva de Velocidade</span><select id="proj-cfg-midi-vel" class="compact-select"><option value="linear" selected>Linear (Normal)</option><option value="soft">Suave (Soft)</option><option value="hard">Forte (Hard)</option><option value="fixed">Fixa (100%)</option></select></label>
+                  <label class="proj-cfg-field"><span>Transposição (st)</span><input type="number" id="proj-cfg-midi-transpose" class="compact-select" min="-24" max="24" step="1" value="0" /></label>
+                  <label class="proj-cfg-field"><span>Mapa Bateria MIDI</span><select id="proj-cfg-midi-drum-map" class="compact-select"><option value="gm" selected>General MIDI (Padrão)</option><option value="alt">Alternativo (Akai/E-Drum)</option><option value="extended">Estendido</option></select></label>
+                  <label class="proj-cfg-field"><span>Latência MIDI (ms)</span><input type="number" id="proj-cfg-midi-latency" class="compact-select" min="-100" max="100" step="5" value="0" /></label>
+                </div>
+                <div class="proj-cfg-midi-checks">
+                  <label class="dock-check"><input type="checkbox" id="proj-cfg-midi-sustain" checked /><span>Sustain (CC64)</span></label>
+                  <label class="dock-check"><input type="checkbox" id="proj-cfg-midi-thru" /><span>MIDI Thru (Saída)</span></label>
+                  <label class="dock-check"><input type="checkbox" id="proj-cfg-midi-cc" checked /><span>Pitch Bend / Mod</span></label>
+                </div>
+              </div>
               <div class="proj-cfg-actions">
                 <span class="muted-sm">Também disponível em Config &rarr; Áudio &amp; Drivers.</span>
                 <button type="button" id="btn-proj-cfg-save" class="btn btn-primary btn-sm">Aplicar &amp; Salvar</button>
@@ -727,6 +746,7 @@
                   <strong id="mixer-bpm-val">120 BPM</strong>
                   <button type="button" id="btn-bpm-inc" class="lcd-nudge" aria-label="Aumentar BPM">+</button>
                 </span>
+                <button type="button" id="btn-daw-tap-tempo" class="daw-tap-btn tip-top" data-tip="Tap Tempo: clique no ritmo com o mouse (ou tecla T) para detectar o BPM" aria-label="Tap Tempo">TAP</button>
                 <span class="daw-lcd-chip">
                   <button type="button" id="btn-pitch-dec" class="lcd-nudge" aria-label="Descer tom">&minus;</button>
                   <strong id="mixer-pitch-val">0 st</strong>
@@ -1190,7 +1210,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.7.2</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.8.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1276,7 +1296,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.7.2</h3>
+                  <h3>Novidades da v5.8.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1523,8 +1543,22 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.7.2</span>
+            <span class="mode-badge">v5.8.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Excluir e adicionar faixas instantaneamente (sem pausar o áudio!):</strong> exclusão e criação de tracks vazias agora são otimistas direto na interface — o playback continua tocando normalmente, sem recarregar a DAW inteira.</li>
+            <li><strong>Tracks vazias realmente limpas + renomeação inline:</strong> removidos textos de aviso poluídos nas tracks vazias; clique no nome (ou no ícone <code>✎</code>) para renomear direto na linha com <code>Enter</code>, e passe o mouse para mostrar o botão discreto <code>+ Áudio</code>.</li>
+            <li><strong>Novo Mixer Console de Estúdio:</strong> substituídos os sliders nativos por <strong>faders metálicos táteis</strong> (com ranhura, brilho colorido, marca de 0dB, arraste fino com roda do mouse e duplo clique para resetar) + <strong>VU estéreo L/R segmentado em LED com peak-hold</strong> + rodapé limpo estilo hardware.</li>
+            <li><strong>Tap Tempo (botão <code>TAP</code> ou tecla <code>T</code>):</strong> clique no ritmo da música para detectar e alinhar automaticamente o BPM do metrônomo e da grade sem distorcer o áudio!</li>
+            <li><strong>Compatibilidade MIDI Avançada:</strong> novo painel com Saída MIDI (Thru), seleção de Canal (Omni ou 1–16), Curva de Velocidade, Transposição (±24 st), Mapa de Bateria MIDI (GM/Alt/Estendido), Compensação de Latência (±100ms), Sustain CC64, Pitch Bend/Mod e monitor MIDI ao vivo.</li>
+            <li><strong>Gerenciador VST3 aprimorado + DPI nativo:</strong> indicação de arquitetura (<code>64-bit</code> / <code>32-bit incompatível</code>), ordenação priorizando 64-bit, botão direto <strong>Abrir Interface</strong> em cada plugin, catálogo gratuito com fallback embutido e suporte a DPI nativo no Windows para janelas VST3 nítidas.</li>
+            <li><strong>Banner de Aviso Global ao vivo (Admin + DAW tela cheia):</strong> o Portal Admin ganhou botão próprio <strong>Salvar Aviso Global</strong>, estilo Crítico (vermelho) e prévia em tempo real; no app, o banner agora atualiza a cada 25s (e ao focar a janela) e aparece flutuando no topo mesmo dentro da DAW em tela cheia!</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.7.2</span>
           </div>
           <ul>
             <li><strong>VST3 em processo isolado (fim dos fechamentos do app):</strong> agora toda carga, janela gráfica (<code>show_editor</code> na thread principal) e renderização de plugins <code>.vst3</code> rodam em um worker separado (<code>backend/vst_worker.py</code>) com salvamento automático de estado (preset). Se um plugin nativo falhar (ex.: <code>0xC0000005</code>), o Musique protege sua sessão e continua aberto com aviso claro.</li>
@@ -2213,6 +2247,7 @@
           <div class="sc-row"><kbd>Enter</kbd><span>Parar e voltar ao início</span></div>
           <div class="sc-row"><kbd>R</kbd><span>Gravar áudio / MIDI</span></div>
           <div class="sc-row"><kbd>C</kbd><span>Ligar / Desligar Metrônomo</span></div>
+          <div class="sc-row"><kbd>T</kbd><span>Tap Tempo (clicar no ritmo para detectar BPM)</span></div>
           <div class="sc-row"><kbd>&larr;</kbd> / <kbd>&rarr;</kbd><span>Voltar / Avançar 5s</span></div>
           <div class="sc-row"><kbd>+</kbd> / <kbd>&minus;</kbd><span>Zoom da timeline</span></div>
         </div>
@@ -2253,7 +2288,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=5.7.2"></script>
-  <script src="/static/studio_pro.js?v=5.7.2"></script>
+  <script src="/static/app.js?v=5.8.0"></script>
+  <script src="/static/studio_pro.js?v=5.8.0"></script>
 </body>
 </html>

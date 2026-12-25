@@ -366,8 +366,16 @@
               <option value="info">Informativo (Accent)</option>
               <option value="warning">Alerta (Amarelo)</option>
               <option value="success">Sucesso (Verde)</option>
+              <option value="danger">Crítico (Vermelho)</option>
             </select>
           </div>
+        </div>
+        <div id="cfg-ann-preview" class="app-ann-preview type-info" style="display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(232,156,79,0.16);font-size:0.84rem;font-weight:600;">
+          <span id="cfg-ann-preview-text">Prévia do banner de aviso...</span>
+          <span id="cfg-ann-preview-state" class="muted" style="font-size:0.72rem;">Desativado</span>
+        </div>
+        <div>
+          <button type="button" id="btn-save-banner" class="btn btn-primary">Salvar Aviso Global</button>
         </div>
       </div>
 
@@ -586,6 +594,28 @@
       if (!$("view-audit").classList.contains("hidden")) await loadAudit();
     }
 
+    function updateBannerPreview() {
+      const box = $("cfg-ann-preview");
+      const txtEl = $("cfg-ann-preview-text");
+      const stEl = $("cfg-ann-preview-state");
+      if (!box || !txtEl || !stEl) return;
+      const text = ($("cfg-ann-text").value || "").trim() || "Prévia do banner de aviso...";
+      const type = $("cfg-ann-type").value || "info";
+      const active = $("cfg-ann-active").checked;
+      const styles = {
+        info: ["rgba(232,156,79,0.16)", "rgba(232,156,79,0.45)"],
+        warning: ["rgba(234,179,8,0.16)", "rgba(234,179,8,0.5)"],
+        success: ["rgba(34,197,94,0.16)", "rgba(34,197,94,0.5)"],
+        danger: ["rgba(239,68,68,0.18)", "rgba(239,68,68,0.55)"],
+      };
+      const [bg, br] = styles[type] || styles.info;
+      box.style.background = bg;
+      box.style.borderColor = br;
+      box.style.opacity = active ? "1" : "0.55";
+      txtEl.textContent = text;
+      stEl.textContent = active ? "Ativo no app" : "Desativado";
+    }
+
     function fillConfigForm(cfg) {
       if (!cfg) return;
       $("cfg-ann-active").checked = Boolean(cfg.announcement_active);
@@ -595,6 +625,7 @@
       $("cfg-chat-enabled").checked = cfg.community_chat_enabled !== false;
       $("cfg-max-upload").value = cfg.max_upload_mb ?? 50;
       $("cfg-storage-quota").value = cfg.storage_quota_mb ?? 1024;
+      updateBannerPreview();
     }
 
     async function loadAzureStorageUsage() {
@@ -861,18 +892,36 @@
       await loadModeration(); await loadSummary();
     });
 
-    $("btn-save-config").addEventListener("click", async () => {
-      const { error } = await sb.rpc("admin_update_config", {
-        p_announcement_text: $("cfg-ann-text").value.trim(),
-        p_announcement_type: $("cfg-ann-type").value,
-        p_announcement_active: $("cfg-ann-active").checked,
-        p_community_uploads_enabled: $("cfg-uploads-enabled").checked,
-        p_community_chat_enabled: $("cfg-chat-enabled").checked,
-        p_max_upload_mb: Number($("cfg-max-upload").value || 50),
-        p_storage_quota_mb: Number($("cfg-storage-quota").value || 1024),
-      });
-      if (error) alert(error.message); else toast("Configurações globais salvas!");
-      await loadSummary();
+    async function saveAdminConfig(btnId) {
+      const b = $(btnId);
+      const prev = b ? b.textContent : "";
+      if (b) { b.disabled = true; b.textContent = "Salvando..."; }
+      try {
+        const { error } = await sb.rpc("admin_update_config", {
+          p_announcement_text: $("cfg-ann-text").value.trim(),
+          p_announcement_type: $("cfg-ann-type").value,
+          p_announcement_active: $("cfg-ann-active").checked,
+          p_community_uploads_enabled: $("cfg-uploads-enabled").checked,
+          p_community_chat_enabled: $("cfg-chat-enabled").checked,
+          p_max_upload_mb: Number($("cfg-max-upload").value || 50),
+          p_storage_quota_mb: Number($("cfg-storage-quota").value || 1024),
+        });
+        if (error) alert(error.message);
+        else {
+          toast(btnId === "btn-save-banner" ? "Aviso global atualizado!" : "Configurações globais salvas!");
+          updateBannerPreview();
+        }
+        await loadSummary();
+      } finally {
+        if (b) { b.disabled = false; b.textContent = prev; }
+      }
+    }
+
+    $("btn-save-config").addEventListener("click", () => saveAdminConfig("btn-save-config"));
+    $("btn-save-banner")?.addEventListener("click", () => saveAdminConfig("btn-save-banner"));
+    ["cfg-ann-text", "cfg-ann-type", "cfg-ann-active"].forEach((id) => {
+      $(id)?.addEventListener("input", updateBannerPreview);
+      $(id)?.addEventListener("change", updateBannerPreview);
     });
 
     $("btn-purge-events").addEventListener("click", async () => {
