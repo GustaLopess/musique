@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.7.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.7.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.7.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.7.0";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.7.1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.7.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.7.1" />
+  <script>window.__MUSIQUE_VERSION__ = "5.7.1";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.7.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.7.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1190,7 +1190,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.7.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.7.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1276,7 +1276,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.7.0</h3>
+                  <h3>Novidades da v5.7.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1523,8 +1523,17 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.7.0</span>
+            <span class="mode-badge">v5.7.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Correção do arraste de clipes (fim do "salto" para a frente):</strong> quando o projeto tinha origem do compasso 1.1 deslocada (<code>grid_offset &gt; 0</code>), o snap prendia qualquer clipe anterior a esse ponto e o jogava direto para lá (ex.: <code>27.6s</code>). Agora você pode arrastar qualquer clipe suavemente antes ou depois do compasso 1.1, inclusive encostando em <code>0:00</code>.</li>
+            <li><strong>Sincronia de escala e largura ao arrastar/carregar faixas:</strong> o arraste agora usa a duração real da timeline no momento do clique, protege contra largura 0 durante reflow e realinha todas as faixas automaticamente quando a duração do projeto muda ou quando os áudios terminam de carregar.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.7.0</span>
           </div>
           <ul>
             <li><strong>Clipes individuais dentro da mesma faixa + Corte real (<code>S</code>):</strong> agora o corte (<code>S</code> ou ✂) divide o clipe selecionado em <strong>duas partes independentes na mesma faixa</strong>, sem criar faixa nova e sem excluir nada! Clique para selecionar um clipe, arraste para mover no tempo, apare as bordas (Trim), ajuste o ganho individual, duplique (<code>Ctrl+D</code>) ou exclua (<code>Del</code>). Exportação FFmpeg atualizada para mixar múltiplos clipes por faixa.</li>
@@ -2233,7 +2242,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=5.7.0"></script>
-  <script src="/static/studio_pro.js?v=5.7.0"></script>
+  <script src="/static/app.js?v=5.7.1"></script>
+  <script src="/static/studio_pro.js?v=5.7.1"></script>
 </body>
 </html>

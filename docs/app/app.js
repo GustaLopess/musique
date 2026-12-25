@@ -2487,14 +2487,15 @@ function renderTrackClips(track) {
       if (e.button !== 0 || e.target.closest(".clip-trim-handle, .daw-clip-actions, input, button")) return;
       e.stopPropagation();
       selectDawClip(track, clip);
-      const layerW = layer.getBoundingClientRect().width || 1;
+      const dragDur = Math.max(1, getMasterDuration());
+      const layerW = Math.max(100, layer.getBoundingClientRect().width || layer.clientWidth || 600);
       drag = {
         id: e.pointerId,
         startX: e.clientX,
         startOff: Number(clip.offset || 0),
         moved: false,
         layerW,
-        dur,
+        dur: dragDur,
       };
       el.setPointerCapture?.(e.pointerId);
     });
@@ -2510,7 +2511,7 @@ function renderTrackClips(track) {
         const rawOff = Math.max(0, Math.min(600, drag.startOff + dSec));
         const nextOff = snapTimeToGrid(rawOff, e.altKey);
         clip.offset = Math.round(nextOff * 1000) / 1000;
-        const lp = Math.max(0, Math.min(99, (clip.offset / drag.dur) * 100));
+        const lp = Math.max(0, (clip.offset / drag.dur) * 100);
         el.style.left = `${lp.toFixed(3)}%`;
         if (track.offsetBadgeEl) {
           track.offsetBadgeEl.textContent = `+${clip.offset.toFixed(2)}s`;
@@ -2524,14 +2525,23 @@ function renderTrackClips(track) {
       if (!drag || (e && e.pointerId !== drag.id)) return;
       const wasMoved = drag.moved;
       const clientX = drag.startX;
+      const prevDur = drag.dur;
       drag = null;
       el.classList.remove("is-dragging");
       if (track.offsetBadgeEl) track.offsetBadgeEl.classList.add("hidden");
       if (wasMoved) {
         const nextDur = getMasterDuration();
-        if (nextDur > 0) buildDawRuler(nextDur);
+        if (nextDur > 0) {
+          if ($("seek-bar")) $("seek-bar").max = String(nextDur);
+          if ($("time-total")) $("time-total").textContent = formatTimeDaw(nextDur);
+          buildDawRuler(nextDur);
+        }
+        if (Math.abs(nextDur - prevDur) > 0.05) {
+          refreshAllTrackWaveforms();
+        } else {
+          renderTrackClips(track);
+        }
         if (state.mixer.playing) syncTracksToGlobalTime(getCurrentMixerTime(), true);
-        renderTrackClips(track);
         saveDawStateToServer(true);
       } else {
         const r = layer.getBoundingClientRect();
@@ -2553,7 +2563,7 @@ function renderTrackClips(track) {
         if (cb.rawDur <= 0) return;
         td = {
           id: e.pointerId, startX: e.clientX,
-          layerW: layer.getBoundingClientRect().width || 1,
+          layerW: Math.max(100, layer.getBoundingClientRect().width || layer.clientWidth || 600),
           dur: Math.max(1, getMasterDuration()),
           origStart: cb.trimStart, origEnd: cb.effEnd, origOff: cb.startOnTimeline, rawDur: cb.rawDur,
         };
@@ -3651,9 +3661,10 @@ function snapTimeToGrid(sec, bypassAlt = false) {
   const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
   const stepSec = (60 / bpm) * Number(state.mixer.gridDiv);
   if (stepSec <= 0.005) return Math.round(clamped * 1000) / 1000;
-  const rel = Math.max(0, clamped - gridOff);
-  const snappedRel = Math.round(rel / stepSec) * stepSec;
-  return Math.max(0, Math.min(600, Math.round((gridOff + snappedRel) * 1000) / 1000));
+  if (clamped < stepSec * 0.5) return 0;
+  const rel = clamped - gridOff;
+  const snapped = gridOff + Math.round(rel / stepSec) * stepSec;
+  return Math.max(0, Math.min(600, Math.round(snapped * 1000) / 1000));
 }
 
 function collectCurrentDawState() {
@@ -5221,7 +5232,8 @@ function openMixer(stemMeta) {
           $("time-total").textContent = formatTimeDaw(dur);
           buildDawRuler(dur);
         }
-        drawWaveform(track, 0, true);
+        clearTimeout(state.mixer._metaRefreshTimer);
+        state.mixer._metaRefreshTimer = setTimeout(() => refreshAllTrackWaveforms(), 60);
       });
     }
 
@@ -5889,7 +5901,14 @@ function openMixer(stemMeta) {
         if (e.target.closest(".midi-clip-stretch, button")) return;
         const dur = getMasterDuration();
         if (dur <= 0) return;
-        vDrag = { id: e.pointerId, startX: e.clientX, startOffset: Number(track.offset || 0), moved: false, w: waveCol.getBoundingClientRect().width || 1, dur };
+        vDrag = {
+          id: e.pointerId,
+          startX: e.clientX,
+          startOffset: Number(track.offset || 0),
+          moved: false,
+          w: Math.max(100, waveCol.getBoundingClientRect().width || waveCol.clientWidth || 600),
+          dur: Math.max(1, getMasterDuration()),
+        };
         lane.setPointerCapture?.(e.pointerId);
       });
       lane.addEventListener("pointermove", (e) => {
@@ -5923,7 +5942,8 @@ function openMixer(stemMeta) {
         const oneLoopSec = Math.max(1, Number(track.bars || 1)) * 4 * (60 / bpm);
         sDrag = {
           id: e.pointerId, startX: e.clientX, startReps: Math.max(1, Number(track.loopReps || 1)),
-          w: waveCol.getBoundingClientRect().width || 1, dur, oneLoopSec,
+          w: Math.max(100, waveCol.getBoundingClientRect().width || waveCol.clientWidth || 600),
+          dur, oneLoopSec,
         };
         stretch.classList.add("is-stretching");
         stretch.setPointerCapture?.(e.pointerId);
