@@ -12,14 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.8.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.8.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.8.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.9.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.9.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.9.0" />
+  <script>window.__MUSIQUE_VERSION__ = "4.9.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.8.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.9.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -64,6 +65,11 @@
         </button>
       </div>
     </header>
+
+    <div id="app-announcement-banner" class="app-announcement hidden" role="status" aria-live="polite">
+      <span id="app-announcement-text"></span>
+      <button type="button" id="btn-announcement-close" class="btn btn-ghost btn-xs" aria-label="Fechar aviso">&times;</button>
+    </div>
 
     <main class="app-workspace">
       <nav class="tabs sidebar-nav" role="tablist" aria-label="Navegação principal">
@@ -408,13 +414,17 @@
               <h2 class="daw-page-title">Faixas Separadas <span id="stems-count" class="count-pill">0</span></h2>
             </div>
             <div class="daw-picker-controls">
-              <button type="button" id="btn-daw-import-project" class="btn btn-primary btn-sm" title="Abrir projeto do REAPER (.RPP), ZIP ou pasta de áudios na DAW">Importar Projeto</button>
+              <button type="button" id="btn-daw-import-project" class="btn btn-primary btn-icon-sq" title="Importar projeto REAPER (.RPP), ZIP ou pasta de áudios" aria-label="Importar projeto">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></svg>
+              </button>
               <input type="file" id="daw-import-file-input" accept=".rpp,.zip,.mp3,.wav,.m4a,.flac,.ogg,.opus,.aac" multiple hidden />
               <input type="file" id="daw-track-upload-input" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac" hidden />
               <select id="daw-project-select" class="compact-select daw-select" aria-label="Escolher música separada">
                 <option value="">Selecionar sessão...</option>
               </select>
-              <button type="button" id="btn-open-stems" class="btn btn-ghost btn-sm">Abrir Pasta</button>
+              <button type="button" id="btn-open-stems" class="btn btn-ghost btn-icon-sq" title="Abrir pasta de faixas" aria-label="Abrir pasta de faixas">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+              </button>
             </div>
           </div>
 
@@ -437,9 +447,13 @@
               </div>
 
               <div class="mixer-actions">
-                <button type="button" id="btn-daw-export-open" class="btn btn-primary" title="Exportar projeto REAPER, Mix MP3/WAV ou ZIP">Exportar</button>
-                <button type="button" id="btn-mixer-folder" class="btn btn-secondary">Pasta</button>
-                <button type="button" id="btn-mixer-close" class="btn btn-ghost" title="Fechar sessão">&times;</button>
+                <button type="button" id="btn-daw-export-open" class="btn btn-primary btn-icon-sq" title="Exportar projeto REAPER, Mix MP3/WAV ou ZIP" aria-label="Exportar">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg>
+                </button>
+                <button type="button" id="btn-mixer-folder" class="btn btn-secondary btn-icon-sq" title="Abrir pasta da sessão" aria-label="Abrir pasta da sessão">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+                </button>
+                <button type="button" id="btn-mixer-close" class="btn btn-ghost btn-icon-sq" title="Fechar sessão" aria-label="Fechar sessão">&times;</button>
               </div>
 
               <!-- Círculo Grande do Tom no canto da DAW -->
@@ -501,9 +515,11 @@
                 </div>
               </div>
               <div class="fx-actions">
-                <button type="button" id="btn-fx-reset" class="btn btn-ghost btn-sm">Resetar</button>
+                <button type="button" id="btn-fx-reset" class="btn btn-ghost btn-icon-sq" title="Resetar andamento e tom" aria-label="Resetar andamento e tom">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                </button>
               </div>
-              <span class="shortcut-hint">Espaço • W (Início) • M (Marcador) • 1–6 (M) • Shift+1–6 (S) • &larr;/&rarr; (&plusmn;5s)</span>
+              <span class="shortcut-hint" title="Espaço: Play/Pause • W: Início • M: Marcador • 1–6: Mute • Shift+1–6: Solo • ←/→: ±5s • Arraste a onda para alinhar no tempo">Espaço • W • M • 1–6 • Arraste onda</span>
             </div>
 
             <!-- Equalizador Master de 5 Bandas (RECOLHIDO POR PADRÃO) -->
@@ -514,9 +530,15 @@
                   <strong>EQUALIZADOR MASTER (5 BANDAS)</strong>
                 </div>
                 <div class="daw-eq-actions">
-                  <button type="button" id="btn-eq-bypass" class="btn btn-secondary btn-sm eq-active-btn is-active">Ativo</button>
-                  <button type="button" id="btn-eq-reset" class="btn btn-ghost btn-sm">Flat (0 dB)</button>
-                  <button type="button" id="btn-eq-toggle" class="btn btn-ghost btn-sm">Expandir</button>
+                  <button type="button" id="btn-eq-bypass" class="btn btn-secondary btn-icon-sq eq-active-btn is-active" title="Ativar / Bypass EQ Master" aria-label="Ativar ou bypass EQ">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+                  </button>
+                  <button type="button" id="btn-eq-reset" class="btn btn-ghost btn-icon-sq" title="Flat (zerar EQ)" aria-label="Zerar EQ">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/></svg>
+                  </button>
+                  <button type="button" id="btn-eq-toggle" class="btn btn-ghost btn-icon-sq" title="Expandir / Recolher EQ" aria-label="Expandir ou recolher EQ">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
                 </div>
               </div>
               <div id="daw-eq-body" class="daw-eq-body hidden">
@@ -556,15 +578,23 @@
               </div>
             </div>
 
-            <!-- Barra de Estúdio (Tracks, Marcadores e Salvar Sessão) -->
+            <!-- Barra de Estúdio (ícones compactos) -->
             <div class="daw-studio-toolbar">
               <div class="daw-studio-toolbar-left">
-                <button type="button" id="btn-daw-add-empty" class="btn btn-secondary btn-sm" title="Criar uma track vazia (ex.: Guitarra, Voz) pronta para exportar para outra DAW">+ Track Vazia</button>
-                <button type="button" id="btn-daw-add-audio" class="btn btn-secondary btn-sm" title="Adicionar um arquivo de áudio como nova faixa">+ Faixa de Áudio</button>
-                <button type="button" id="btn-daw-add-marker" class="btn btn-secondary btn-sm" title="Adicionar marcador na posição atual (atalho: M)">+ Marcador (M)</button>
+                <button type="button" id="btn-daw-add-empty" class="btn btn-secondary btn-icon-sq" title="Nova track vazia (pronta para exportar)" aria-label="Nova track vazia">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                </button>
+                <button type="button" id="btn-daw-add-audio" class="btn btn-secondary btn-icon-sq" title="Adicionar faixa de áudio" aria-label="Adicionar faixa de áudio">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                </button>
+                <button type="button" id="btn-daw-add-marker" class="btn btn-secondary btn-icon-sq" title="Adicionar marcador na posição atual (atalho: M)" aria-label="Adicionar marcador">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4"/><path d="M4 5h12l-2.5 4L16 13H4"/></svg>
+                </button>
               </div>
               <div class="daw-studio-toolbar-right">
-                <button type="button" id="btn-daw-save-state" class="btn btn-ghost btn-sm" title="Salvar ordem das tracks, nomes, volumes, pan, EQ e marcadores">Salvar Sessão</button>
+                <button type="button" id="btn-daw-save-state" class="btn btn-ghost btn-icon-sq" title="Salvar sessão (ordem, nomes, offset, mix e marcadores)" aria-label="Salvar sessão">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+                </button>
               </div>
             </div>
 
@@ -583,36 +613,14 @@
           </div>
         </section>
 
-        <!-- ==================== ABA 3: SERVIDOR COMPARTILHADO (NUVEM) ==================== -->
+        <!-- ==================== ABA 3: COMUNIDADE (MINIMALISTA) ==================== -->
         <section id="tab-community" class="tab-content" role="tabpanel">
           <div class="panel community-panel">
             <div class="community-head">
-              <div>
-                <h2>Comunidade</h2>
-                <p class="muted-sm">Envie e baixe músicas MP3 e Sessões DAW em ZIP leve (até 50 MB por arquivo).</p>
-              </div>
+              <h2>Comunidade</h2>
               <div class="community-head-right">
-                <div id="community-auth-status" class="community-auth-status">
-                  <span class="muted-sm">Entre para publicar e conversar</span>
-                  <button type="button" id="btn-community-login" class="btn btn-secondary btn-sm">Entrar / Criar Conta</button>
-                </div>
-                <button type="button" id="btn-community-upload-open" class="btn btn-primary">Compartilhar na Comunidade</button>
-              </div>
-            </div>
-
-            <div id="community-online-bar" class="community-online-bar">
-              <span class="online-dot" aria-hidden="true"></span>
-              <span id="community-online-text">Verificando músicos online...</span>
-              <div id="community-online-pills" class="community-online-pills"></div>
-            </div>
-
-            <div id="community-storage-bar" class="community-storage-box">
-              <div class="community-storage-head">
-                <span id="community-storage-text">Espaço livre na Comunidade: carregando...</span>
-                <span class="version-label">Limite por arquivo: 50 MB</span>
-              </div>
-              <div class="community-storage-track">
-                <div id="community-storage-fill" class="community-storage-fill" style="width: 0%"></div>
+                <div id="community-auth-status" class="community-auth-status"></div>
+                <button type="button" id="btn-community-upload-open" class="btn btn-primary btn-sm">+ Compartilhar</button>
               </div>
             </div>
 
@@ -811,7 +819,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.8.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.9.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -859,7 +867,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.8.0</h3>
+                  <h3>Novidades da v4.9.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1094,8 +1102,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.8.0</span>
+            <span class="mode-badge">v4.9.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Nuvem minimalista + Avatar circular:</strong> cards limpos com apenas o essencial (sem barra de storage nem lista de online para usuários comuns — ambos exclusivos do Painel ADM), e botão de perfil virou uma bolinha com a inicial.</li>
+            <li><strong>DAW mais limpa + Rolagem horizontal de tracks:</strong> botões de ação em ícones compactos, correção do <strong>Criar Track Vazia</strong> e novo ajuste de tempo (<code>offset</code>) arrastando a onda horizontalmente ou usando os botões <code>‹ 0.00s ›</code> — exportado para REAPER, DAWproject e mix!</li>
+            <li><strong>Painel ADM completo &amp; segurança reforçada:</strong> rate limit, cabeçalhos HTTP de segurança, proteção contra zip-bomb, trigger anti-spam no chat, aviso global no app, pausar uploads/chat, editar/renomear/excluir em lote, auditoria ADM e exportação CSV.</li>
+            <li><strong>Auto-atualização no celular (PWA):</strong> service worker network-first com verificação automática de versão e recarregamento transparente.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.8.0</span>
           </div>
           <ul>
             <li><strong>Login opcional (obrigatório na Comunidade):</strong> use Baixar, Separar e DAW normalmente sem conta; entre ou crie conta para publicar músicas/sessões, comentar, conversar no chat e proteger suas faixas com RLS (só o autor ou ADM pode excluir).</li>
@@ -1506,6 +1525,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.8.0"></script>
+  <script src="/static/app.js?v=4.9.0"></script>
 </body>
 </html>

@@ -3,23 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Musique Admin — Relatórios & Comunidade</title>
+  <title>Musique Admin — Centro de Controle</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <style>
     :root {
       color-scheme: dark;
-      --bg: #0c0c0e;
-      --surface: #151518;
-      --surface-2: #1d1d22;
-      --border: #2c2c34;
-      --text: #f4f4f5;
-      --muted: #a1a1aa;
+      --bg: #0a0a0d;
+      --surface: #131318;
+      --surface-2: #1b1b22;
+      --border: #2a2a34;
+      --text: #f4f4f6;
+      --muted: #9ca3af;
       --accent: #e89c4f;
       --accent-soft: rgba(232, 156, 79, 0.16);
       --green: #22c55e;
       --green-soft: rgba(34, 197, 94, 0.14);
+      --warn: #eab308;
+      --warn-soft: rgba(234, 179, 8, 0.14);
       --danger: #ef4444;
       --danger-soft: rgba(239, 68, 68, 0.14);
       --radius: 14px;
@@ -27,149 +29,90 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: "Jost", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: var(--bg);
+      background: radial-gradient(circle at top right, rgba(232,156,79,0.06), transparent 36%), var(--bg);
       color: var(--text);
       min-height: 100vh;
       line-height: 1.45;
     }
     .hidden { display: none !important; }
-    button, input, select { font-family: inherit; }
+    button, input, select, textarea { font-family: inherit; }
     .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 8px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      font-weight: 600;
-      font-size: 0.88rem;
-      cursor: pointer;
-      transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); font-weight: 600; font-size: 0.86rem;
+      cursor: pointer; transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
     }
     .btn:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-1px); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--accent); border-color: var(--accent); color: #111; }
-    .btn-danger { background: var(--danger-soft); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
-    .btn-sm { padding: 5px 10px; font-size: 0.78rem; border-radius: 8px; }
-    input, select {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 0.92rem;
+    .btn-danger { background: var(--danger-soft); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+    .btn-warn { background: var(--warn-soft); border-color: rgba(234,179,8,0.45); color: #fde68a; }
+    .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 8px; }
+    input, select, textarea {
+      width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 0.9rem;
     }
-    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
 
-    /* Auth Screen */
-    .auth-wrap {
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 20px;
-    }
+    /* Auth */
+    .auth-wrap { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
     .auth-card {
-      width: 100%;
-      max-width: 400px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 26px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+      width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 14px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.45);
     }
-    .eyebrow {
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.1em;
-      color: var(--accent);
-      text-transform: uppercase;
-    }
+    .eyebrow { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.12em; color: var(--accent); text-transform: uppercase; }
     .field { display: flex; flex-direction: column; gap: 5px; }
-    .field label { font-size: 0.82rem; color: var(--muted); }
-    .error-box {
-      padding: 9px 12px;
-      border-radius: 10px;
-      background: var(--danger-soft);
-      border: 1px solid rgba(239, 68, 68, 0.4);
-      color: #fecaca;
-      font-size: 0.84rem;
+    .field label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    .error-box { padding: 9px 12px; border-radius: 10px; background: var(--danger-soft); border: 1px solid rgba(239,68,68,0.4); color: #fecaca; font-size: 0.84rem; }
+    .toast-box {
+      position: fixed; bottom: 20px; right: 20px; z-index: 999; padding: 10px 16px; border-radius: 12px;
+      background: var(--surface-2); border: 1px solid var(--accent); color: var(--text); font-size: 0.86rem; font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.45);
     }
     .auth-mode-tabs { display: flex; gap: 6px; }
     .auth-mode-tabs .btn { flex: 1; }
     .auth-mode-tabs .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
-    /* App Layout */
-    .shell { max-width: 1220px; margin: 0 auto; padding: 20px 18px 48px; display: flex; flex-direction: column; gap: 18px; }
+    /* Shell */
+    .shell { max-width: 1280px; margin: 0 auto; padding: 20px 18px 56px; display: flex; flex-direction: column; gap: 18px; }
     .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border);
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     .brand h1 { font-size: 1.35rem; font-weight: 800; }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 0.72rem;
-      font-weight: 700;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-    }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: var(--surface-2); border: 1px solid var(--border); }
     .pill-adm { background: var(--accent-soft); color: var(--accent); border-color: rgba(232,156,79,0.5); }
     .pill-green { background: var(--green-soft); color: var(--green); border-color: rgba(34,197,94,0.4); }
     .pill-danger { background: var(--danger-soft); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
-    .dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.8); }
+    .dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.85); }
     .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .nav-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-    .nav-tab { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-weight: 600; cursor: pointer; }
+    .nav-tab { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-weight: 600; cursor: pointer; font-size: 0.86rem; }
     .nav-tab.active { background: var(--accent); border-color: var(--accent); color: #111; }
 
     /* KPIs & Panels */
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
-    .kpi-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .kpi-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+    .kpi-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; font-weight: 700; }
     .kpi-value { font-size: 1.7rem; font-weight: 800; }
-    .kpi-sub { font-size: 0.78rem; color: var(--muted); }
+    .kpi-sub { font-size: 0.76rem; color: var(--muted); }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .panel h2 { font-size: 1.05rem; font-weight: 700; }
-    .muted { color: var(--muted); font-size: 0.84rem; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .panel h2 { font-size: 1.02rem; font-weight: 700; }
+    .muted { color: var(--muted); font-size: 0.83rem; }
+    .toolbar-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .toolbar-row input[type="text"] { flex: 1; min-width: 180px; }
 
     /* Charts */
     .bar-chart { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding-top: 12px; }
     .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; min-width: 14px; }
-    .bar-fill { width: 100%; max-width: 34px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--accent), rgba(232,156,79,0.45)); min-height: 2px; }
+    .bar-fill { width: 100%; max-width: 34px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--accent), rgba(232,156,79,0.4)); min-height: 2px; }
     .bar-num { font-size: 0.68rem; color: var(--text); font-weight: 700; }
-    .bar-lbl { font-size: 0.65rem; color: var(--muted); white-space: nowrap; }
+    .bar-lbl { font-size: 0.64rem; color: var(--muted); white-space: nowrap; }
     .hbar-list { display: flex; flex-direction: column; gap: 8px; }
     .hbar-row { display: grid; grid-template-columns: 145px 1fr 48px; align-items: center; gap: 8px; font-size: 0.82rem; }
     .hbar-track { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
@@ -177,14 +120,24 @@
 
     /* Tables */
     .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
     th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-    th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; white-space: nowrap; }
+    th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; white-space: nowrap; }
     tr:last-child td { border-bottom: none; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.76rem; color: var(--accent); }
-    .actions-cell { display: flex; gap: 6px; flex-wrap: wrap; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.74rem; color: var(--accent); }
+    .actions-cell { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
     .storage-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
     .storage-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--accent)); border-radius: 999px; }
+
+    /* Switch rows */
+    .check-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .check-row strong { display: block; font-size: 0.88rem; }
+    .check-row small { color: var(--muted); font-size: 0.78rem; }
+    .cfg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    audio.mini-player { height: 30px; max-width: 190px; }
 
     @media (max-width: 640px) {
       .hbar-row { grid-template-columns: 110px 1fr 38px; font-size: 0.76rem; }
@@ -193,18 +146,15 @@
   </style>
 </head>
 <body>
-  <!-- Tela de Login Admin -->
   <div id="auth-screen" class="auth-wrap">
     <div class="auth-card">
-      <span class="eyebrow">MUSIQUE • PAINEL DO DONO</span>
-      <h1>Relatórios &amp; ADM</h1>
-      <p class="muted">Acesso protegido por banco de dados (RLS). Somente contas com cargo <code>admin</code> conseguem visualizar os relatórios e moderar a comunidade.</p>
-
+      <span class="eyebrow">MUSIQUE • CENTRO DE CONTROLE</span>
+      <h1>Painel ADM</h1>
+      <p class="muted">Protegido por Supabase RLS. Somente contas com cargo <code>admin</code> acessam relatórios, moderação e controles globais.</p>
       <div class="auth-mode-tabs">
         <button type="button" id="tab-login" class="btn active">Entrar</button>
         <button type="button" id="tab-signup" class="btn">Criar Conta</button>
       </div>
-
       <div id="signup-username-wrap" class="field hidden">
         <label for="inp-username">Seu nome</label>
         <input type="text" id="inp-username" placeholder="Gustavo Lopes" />
@@ -222,19 +172,18 @@
     </div>
   </div>
 
-  <!-- Dashboard Principal -->
   <div id="dashboard" class="shell hidden">
     <header class="topbar">
       <div class="brand">
         <h1>Musique Admin</h1>
         <span class="pill pill-adm">ADM</span>
-        <span id="live-pill" class="pill pill-green"><span class="dot-live"></span><span id="live-count-pill">0 online</span></span>
+        <span class="pill pill-green"><span class="dot-live"></span><span id="live-count-pill">0 online</span></span>
       </div>
       <div class="topbar-right">
         <select id="sel-period" style="width:auto;padding:6px 10px;font-size:0.82rem;">
-          <option value="7">Últimos 7 dias</option>
-          <option value="30" selected>Últimos 30 dias</option>
-          <option value="90">Últimos 90 dias</option>
+          <option value="7">7 dias</option>
+          <option value="30" selected>30 dias</option>
+          <option value="90">90 dias</option>
         </select>
         <button type="button" id="btn-refresh" class="btn btn-sm">↻ Atualizar</button>
         <button type="button" id="btn-logout" class="btn btn-danger btn-sm">Sair</button>
@@ -245,18 +194,19 @@
       <button type="button" class="nav-tab active" data-view="overview">Visão Geral &amp; Online</button>
       <button type="button" class="nav-tab" data-view="users">Usuários</button>
       <button type="button" class="nav-tab" data-view="moderation">Moderação</button>
-      <button type="button" class="nav-tab" data-view="events">Eventos</button>
+      <button type="button" class="nav-tab" data-view="control">Controle do App</button>
+      <button type="button" class="nav-tab" data-view="audit">Eventos &amp; Auditoria</button>
     </nav>
 
     <div id="dash-error" class="error-box hidden"></div>
 
-    <!-- ABA: VISÃO GERAL -->
+    <!-- 1. VISÃO GERAL & ONLINE -->
     <section id="view-overview" class="view-pane" style="display:flex;flex-direction:column;gap:14px;">
       <div class="kpi-grid">
         <div class="kpi-card">
           <span class="kpi-label">Online Agora</span>
           <span id="kpi-online" class="kpi-value">0</span>
-          <span class="kpi-sub">nos últimos 3 min</span>
+          <span id="kpi-online-break" class="kpi-sub">0 logados • 0 visitantes</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Contas Criadas</span>
@@ -274,7 +224,7 @@
           <span id="kpi-msgs" class="kpi-sub">0 mensagens</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Storage Usado</span>
+          <span class="kpi-label">Storage (Só ADM)</span>
           <span id="kpi-storage" class="kpi-value">0 MB</span>
           <div class="storage-bar" style="margin-top:4px;"><div id="kpi-storage-fill" class="storage-fill" style="width:0%"></div></div>
           <span id="kpi-storage-sub" class="kpi-sub">de 1.0 GB</span>
@@ -282,12 +232,13 @@
       </div>
 
       <div class="panel">
-        <h2>🟢 Sessões Online Agora</h2>
+        <div class="panel-head">
+          <h2>🟢 Sessões Online Agora (Exclusivo ADM)</h2>
+          <span class="muted">Atualiza automaticamente a cada 15s</span>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr><th>Usuário</th><th>Aba</th><th>Versão</th><th>Plataforma</th><th>Último Sinal</th></tr>
-            </thead>
+            <thead><tr><th>Usuário</th><th>Aba</th><th>Versão</th><th>Plataforma</th><th>Último Sinal</th></tr></thead>
             <tbody id="tbl-online"></tbody>
           </table>
         </div>
@@ -321,45 +272,149 @@
       </div>
     </section>
 
-    <!-- ABA: USUÁRIOS -->
+    <!-- 2. USUÁRIOS -->
     <section id="view-users" class="view-pane hidden">
       <div class="panel">
-        <h2>Usuários Registrados</h2>
+        <div class="panel-head">
+          <h2>Usuários Registrados</h2>
+          <button type="button" class="btn btn-sm" id="btn-export-users-csv">↓ Exportar CSV</button>
+        </div>
+        <div class="toolbar-row">
+          <input type="text" id="user-search" placeholder="Buscar por nome ou e-mail..." />
+          <select id="user-filter" style="width:auto;">
+            <option value="all">Todos</option>
+            <option value="online">Online agora</option>
+            <option value="admin">Apenas ADM</option>
+            <option value="banned">Banidos</option>
+          </select>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr><th>Usuário</th><th>E-mail</th><th>Cargo</th><th>Versão</th><th>Faixas / Msgs</th><th>Visto por último</th><th>Ações</th></tr>
-            </thead>
+            <thead><tr><th>Usuário</th><th>E-mail</th><th>Cargo</th><th>Versão</th><th>Faixas / Msgs</th><th>Visto</th><th>Ações</th></tr></thead>
             <tbody id="tbl-users"></tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- ABA: MODERAÇÃO -->
+    <!-- 3. MODERAÇÃO -->
     <section id="view-moderation" class="view-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
       <div class="panel">
-        <h2>Faixas Compartilhadas na Comunidade</h2>
+        <div class="panel-head">
+          <h2>Faixas Compartilhadas na Comunidade</h2>
+          <div class="actions-cell">
+            <button type="button" class="btn btn-sm" id="btn-export-tracks-csv">↓ Exportar CSV</button>
+          </div>
+        </div>
+        <div class="toolbar-row">
+          <input type="text" id="mod-track-search" placeholder="Buscar faixa por título ou autor..." />
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Título</th><th>Tipo</th><th>Autor</th><th>Downloads</th><th>Tamanho</th><th>Ação</th></tr></thead>
+            <thead><tr><th>Título</th><th>Tipo</th><th>Autor</th><th>Preview</th><th>Downloads</th><th>Tamanho</th><th>Ações</th></tr></thead>
             <tbody id="tbl-mod-tracks"></tbody>
           </table>
         </div>
       </div>
+
       <div class="panel">
-        <h2>Últimas Mensagens &amp; Comentários</h2>
+        <div class="panel-head">
+          <h2>Mensagens &amp; Comentários</h2>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-clear-chat">Limpar Chat Geral</button>
+        </div>
+        <div class="toolbar-row">
+          <input type="text" id="mod-msg-search" placeholder="Filtrar mensagens..." />
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Autor</th><th>Mensagem</th><th>Quando</th><th>Ação</th></tr></thead>
+            <thead><tr><th>Autor</th><th>Tipo</th><th>Mensagem</th><th>Quando</th><th>Ação</th></tr></thead>
             <tbody id="tbl-mod-msgs"></tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- ABA: EVENTOS -->
-    <section id="view-events" class="view-pane hidden">
+    <!-- 4. CONTROLE DO APP -->
+    <section id="view-control" class="view-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Aviso Global no App</h2>
+          <span class="muted">Exibe um banner no topo para todos os usuários</span>
+        </div>
+        <div class="check-row">
+          <div>
+            <strong>Exibir banner de aviso</strong>
+            <small>Ative para comunicar novidades, manutenções ou nova versão.</small>
+          </div>
+          <input type="checkbox" id="cfg-ann-active" />
+        </div>
+        <div class="cfg-grid">
+          <div class="field" style="grid-column: span 2;">
+            <label for="cfg-ann-text">Texto do aviso</label>
+            <input type="text" id="cfg-ann-text" maxlength="240" placeholder="Ex.: Nova atualização v4.9.0 disponível!" />
+          </div>
+          <div class="field">
+            <label for="cfg-ann-type">Estilo</label>
+            <select id="cfg-ann-type">
+              <option value="info">Informativo (Accent)</option>
+              <option value="warning">Alerta (Amarelo)</option>
+              <option value="success">Sucesso (Verde)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Controles da Comunidade &amp; Limites (Exclusivo ADM)</h2>
+        <div class="check-row">
+          <div>
+            <strong>Permitir novos uploads na Comunidade</strong>
+            <small>Desligue para pausar temporariamente envios de MP3 e sessões DAW.</small>
+          </div>
+          <input type="checkbox" id="cfg-uploads-enabled" />
+        </div>
+        <div class="check-row">
+          <div>
+            <strong>Permitir mensagens no Chat / Comentários</strong>
+            <small>Desligue em caso de spam ou manutenção.</small>
+          </div>
+          <input type="checkbox" id="cfg-chat-enabled" />
+        </div>
+        <div class="cfg-grid">
+          <div class="field">
+            <label for="cfg-max-upload">Limite por arquivo (MB)</label>
+            <input type="number" id="cfg-max-upload" min="5" max="500" value="50" />
+          </div>
+          <div class="field">
+            <label for="cfg-storage-quota">Cota total de Storage (MB)</label>
+            <input type="number" id="cfg-storage-quota" min="100" max="102400" value="1024" />
+          </div>
+        </div>
+        <div>
+          <button type="button" id="btn-save-config" class="btn btn-primary">Salvar Configurações Globais</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Manutenção &amp; Exportação</h2>
+        <div class="actions-cell">
+          <button type="button" class="btn btn-warn" id="btn-purge-events">Limpar Eventos &gt; 30 dias</button>
+          <button type="button" class="btn" id="btn-export-events-csv">↓ Exportar Eventos CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. EVENTOS & AUDITORIA -->
+    <section id="view-audit" class="view-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="panel">
+        <h2>Auditoria de Ações ADM</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Quando</th><th>Admin</th><th>Ação</th><th>Alvo</th><th>Detalhes</th></tr></thead>
+            <tbody id="tbl-audit"></tbody>
+          </table>
+        </div>
+      </div>
       <div class="panel">
         <h2>Feed de Eventos Recentes</h2>
         <div class="table-wrap">
@@ -372,6 +427,8 @@
     </section>
   </div>
 
+  <div id="toast" class="toast-box hidden"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script>
     const SUPABASE_URL = "https://zywclozlehmkqsaiwdmb.supabase.co";
@@ -380,18 +437,10 @@
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const EVENT_LABELS = {
-      app_open: "Abriu o app",
-      download_mp3: "Download MP3",
-      download_mp4: "Download MP4",
-      separate_stems: "Separação IA",
-      export_mix: "Exportou Mix",
-      export_daw: "Exportou DAW",
-      import_daw: "Importou Projeto",
-      community_share: "Compartilhou",
-      community_import: "Baixou da Comunidade",
-      chat_message: "Mensagem / Comentário",
-      auth_login: "Login",
-      auth_signup: "Nova Conta",
+      app_open: "Abriu o app", download_mp3: "Download MP3", download_mp4: "Download MP4",
+      separate_stems: "Separação IA", export_mix: "Exportou Mix", export_daw: "Exportou DAW",
+      import_daw: "Importou Projeto", community_share: "Compartilhou", community_import: "Baixou da Comunidade",
+      chat_message: "Mensagem / Comentário", auth_login: "Login", auth_signup: "Nova Conta",
     };
 
     const $ = (id) => document.getElementById(id);
@@ -403,7 +452,7 @@
       if (b < 1073741824) return `${(b / 1048576).toFixed(1)} MB`;
       return `${(b / 1073741824).toFixed(2)} GB`;
     };
-    const fmtTimeAgo = (iso) => {
+    const fmtAgo = (iso) => {
       if (!iso) return "—";
       const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
       if (diff < 60) return `${diff}s atrás`;
@@ -411,19 +460,39 @@
       if (diff < 86400) return `${Math.floor(diff / 3600)}h atrás`;
       return new Date(iso).toLocaleString("pt-BR");
     };
+    function toast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add("hidden"), 3200);
+    }
+    function downloadCsv(filename, headers, rows) {
+      const lines = [headers.join(",")].concat(
+        rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
 
     let authMode = "login";
     let currentUser = null;
     let pollTimer = null;
+    let cacheUsers = [];
+    let cacheTracks = [];
+    let cacheMsgs = [];
+    let cacheEvents = [];
+    let onlineUserIds = new Set();
 
     function showErr(id, msg) {
       const el = $(id);
       if (!el) return;
       if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
-      el.textContent = msg;
-      el.classList.remove("hidden");
+      el.textContent = msg; el.classList.remove("hidden");
     }
-
     function setAuthMode(mode) {
       authMode = mode;
       $("tab-login").classList.toggle("active", mode === "login");
@@ -432,7 +501,6 @@
       $("btn-auth").textContent = mode === "signup" ? "Criar Conta" : "Entrar no Painel";
       showErr("auth-error", "");
     }
-
     $("tab-login").addEventListener("click", () => setAuthMode("login"));
     $("tab-signup").addEventListener("click", () => setAuthMode("signup"));
 
@@ -440,13 +508,12 @@
       const email = $("inp-email").value.trim().toLowerCase();
       const password = $("inp-password").value;
       const username = $("inp-username").value.trim();
-      showErr("auth-error", "");
-      $("btn-auth").disabled = true;
+      showErr("auth-error", ""); $("btn-auth").disabled = true;
       try {
         if (authMode === "signup") {
           const { error } = await sb.auth.signUp({ email, password, options: { data: { username } } });
           if (error) throw error;
-          showErr("auth-error", "Conta criada! Se o Supabase exigir confirmação, verifique seu e-mail e depois faça login.");
+          showErr("auth-error", "Conta criada! Verifique seu e-mail se solicitado e faça login.");
         } else {
           const { error } = await sb.auth.signInWithPassword({ email, password });
           if (error) throw error;
@@ -458,7 +525,6 @@
         $("btn-auth").disabled = false;
       }
     }
-
     $("btn-auth").addEventListener("click", doAuth);
     $("inp-password").addEventListener("keydown", (e) => { if (e.key === "Enter") doAuth(); });
     $("btn-logout").addEventListener("click", async () => {
@@ -475,11 +541,15 @@
         document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `view-${btn.dataset.view}`));
         if (btn.dataset.view === "users") loadUsers();
         if (btn.dataset.view === "moderation") loadModeration();
+        if (btn.dataset.view === "audit") loadAudit();
       });
     });
-
     $("btn-refresh").addEventListener("click", () => refreshAll());
     $("sel-period").addEventListener("change", () => loadSummary());
+    $("user-search").addEventListener("input", renderUsers);
+    $("user-filter").addEventListener("change", renderUsers);
+    $("mod-track-search").addEventListener("input", renderModeration);
+    $("mod-msg-search").addEventListener("input", renderModeration);
 
     async function enterIfAdmin() {
       const { data: sessData } = await sb.auth.getSession();
@@ -506,6 +576,18 @@
       await loadSummary();
       if (!$("view-users").classList.contains("hidden")) await loadUsers();
       if (!$("view-moderation").classList.contains("hidden")) await loadModeration();
+      if (!$("view-audit").classList.contains("hidden")) await loadAudit();
+    }
+
+    function fillConfigForm(cfg) {
+      if (!cfg) return;
+      $("cfg-ann-active").checked = Boolean(cfg.announcement_active);
+      $("cfg-ann-text").value = cfg.announcement_text || "";
+      $("cfg-ann-type").value = cfg.announcement_type || "info";
+      $("cfg-uploads-enabled").checked = cfg.community_uploads_enabled !== false;
+      $("cfg-chat-enabled").checked = cfg.community_chat_enabled !== false;
+      $("cfg-max-upload").value = cfg.max_upload_mb ?? 50;
+      $("cfg-storage-quota").value = cfg.storage_quota_mb ?? 1024;
     }
 
     async function loadSummary() {
@@ -513,7 +595,15 @@
       const { data, error } = await sb.rpc("admin_dashboard_summary", { p_days: days });
       if (error) { showErr("dash-error", error.message); return; }
       const d = data || {};
+      fillConfigForm(d.app_config);
+
+      const online = d.online_sessions || [];
+      onlineUserIds = new Set(online.filter((s) => s.user_id).map((s) => s.user_id));
+      const loggedCnt = online.filter((s) => s.user_id).length;
+      const guestCnt = online.length - loggedCnt;
+
       $("kpi-online").textContent = d.online_now_count ?? 0;
+      $("kpi-online-break").textContent = `${loggedCnt} logado(s) • ${guestCnt} visitante(s)`;
       $("live-count-pill").textContent = `${d.online_now_count ?? 0} online`;
       $("kpi-users").textContent = d.total_users ?? 0;
       $("kpi-new7").textContent = `+${d.new_users_7d ?? 0} nos últimos 7d`;
@@ -528,8 +618,6 @@
       $("kpi-storage-fill").style.width = `${pct.toFixed(1)}%`;
       $("kpi-storage-sub").textContent = `${pct.toFixed(1)}% de ${fmtBytes(quota)}`;
 
-      // Online table
-      const online = d.online_sessions || [];
       $("tbl-online").innerHTML = online.length
         ? online.map((s) => `
           <tr>
@@ -537,26 +625,22 @@
             <td>${esc(s.current_tab || "—")}</td>
             <td><code>${esc(s.app_version || "—")}</code></td>
             <td>${esc(s.platform || "—")}</td>
-            <td>${fmtTimeAgo(s.last_seen_at)}</td>
+            <td>${fmtAgo(s.last_seen_at)}</td>
           </tr>`).join("")
         : `<tr><td colspan="5" class="muted">Nenhuma sessão ativa nos últimos 3 minutos.</td></tr>`;
 
-      // Daily chart
       const daily = d.daily_activity || [];
       const maxD = Math.max(1, ...daily.map((x) => Number(x.events || 0)));
       $("chart-daily").innerHTML = daily.map((x) => {
         const h = Math.max(2, Math.round((Number(x.events || 0) / maxD) * 100));
-        const lbl = String(x.day || "").slice(5);
         return `<div class="bar-col" title="${x.day}: ${x.events} eventos (${x.active_clients} ativos)">
           <span class="bar-num">${x.events || ""}</span>
           <div class="bar-fill" style="height:${h}%"></div>
-          <span class="bar-lbl">${esc(lbl)}</span>
+          <span class="bar-lbl">${esc(String(x.day || "").slice(5))}</span>
         </div>`;
       }).join("");
 
-      // Events breakdown
-      const evMap = d.events_by_type || {};
-      const evEntries = Object.entries(evMap).sort((a, b) => Number(b[1]) - Number(a[1]));
+      const evEntries = Object.entries(d.events_by_type || {}).sort((a, b) => Number(b[1]) - Number(a[1]));
       const maxEv = Math.max(1, ...evEntries.map((x) => Number(x[1])));
       $("chart-events").innerHTML = evEntries.length
         ? evEntries.map(([k, v]) => `
@@ -567,7 +651,6 @@
           </div>`).join("")
         : `<p class="muted">Nenhum evento registrado ainda.</p>`;
 
-      // Versions breakdown
       const vers = d.versions_breakdown || [];
       const maxV = Math.max(1, ...vers.map((x) => Number(x.cnt || 0)));
       $("chart-versions").innerHTML = vers.length
@@ -579,112 +662,196 @@
           </div>`).join("")
         : `<p class="muted">Sem dados de versão ainda.</p>`;
 
-      // Top tracks
       const top = d.top_tracks || [];
       $("tbl-top-tracks").innerHTML = top.length
         ? top.map((t) => `
-          <tr>
-            <td><strong>${esc(t.title)}</strong></td>
-            <td>${esc(t.shared_by || "—")}</td>
-            <td>${Number(t.downloads_count || 0)}</td>
-            <td>${fmtBytes(t.size_bytes)}</td>
-          </tr>`).join("")
-        : `<tr><td colspan="4" class="muted">Nenhuma faixa na comunidade.</td></tr>`;
+          <tr><td><strong>${esc(t.title)}</strong></td><td>${esc(t.shared_by || "—")}</td><td>${Number(t.downloads_count || 0)}</td><td>${fmtBytes(t.size_bytes)}</td></tr>`).join("")
+        : `<tr><td colspan="4" class="muted">Nenhuma faixa.</td></tr>`;
 
-      // Recent events feed
-      const rec = d.recent_events || [];
-      $("tbl-events").innerHTML = rec.length
-        ? rec.map((e) => `
-          <tr>
-            <td>${fmtTimeAgo(e.created_at)}</td>
-            <td><strong>${esc(EVENT_LABELS[e.event_type] || e.event_type)}</strong></td>
-            <td>${esc(e.username)}</td>
-            <td><code>${esc(e.app_version || "—")}</code></td>
-            <td><code>${esc(JSON.stringify(e.meta || {}))}</code></td>
-          </tr>`).join("")
+      cacheEvents = d.recent_events || [];
+      $("tbl-events").innerHTML = cacheEvents.length
+        ? cacheEvents.map((e) => `
+          <tr><td>${fmtAgo(e.created_at)}</td><td><strong>${esc(EVENT_LABELS[e.event_type] || e.event_type)}</strong></td><td>${esc(e.username)}</td><td><code>${esc(e.app_version || "—")}</code></td><td><code>${esc(JSON.stringify(e.meta || {}))}</code></td></tr>`).join("")
         : `<tr><td colspan="5" class="muted">Sem eventos recentes.</td></tr>`;
     }
 
     async function loadUsers() {
       const { data, error } = await sb.rpc("admin_list_users");
       if (error) { showErr("dash-error", error.message); return; }
-      const rows = Array.isArray(data) ? data : [];
+      cacheUsers = Array.isArray(data) ? data : [];
+      renderUsers();
+    }
+
+    function renderUsers() {
+      const q = $("user-search").value.trim().toLowerCase();
+      const flt = $("user-filter").value;
+      const rows = cacheUsers.filter((u) => {
+        if (q && !(String(u.username || "").toLowerCase().includes(q) || String(u.email || "").toLowerCase().includes(q))) return false;
+        if (flt === "online" && !onlineUserIds.has(u.id)) return false;
+        if (flt === "admin" && u.role !== "admin") return false;
+        if (flt === "banned" && !u.is_banned) return false;
+        return true;
+      });
       $("tbl-users").innerHTML = rows.length
         ? rows.map((u) => `
           <tr>
-            <td><strong>${esc(u.username)}</strong> ${u.is_banned ? '<span class="pill pill-danger">Banido</span>' : ""}</td>
+            <td><strong>${esc(u.username)}</strong> ${onlineUserIds.has(u.id) ? '<span class="pill pill-green">Online</span>' : ""} ${u.is_banned ? '<span class="pill pill-danger">Banido</span>' : ""}</td>
             <td>${esc(u.email || "—")}</td>
             <td>${u.role === "admin" ? '<span class="pill pill-adm">ADM</span>' : '<span class="pill">User</span>'}</td>
             <td><code>${esc(u.app_version || "—")}</code></td>
             <td>${u.tracks_count || 0} / ${u.messages_count || 0}</td>
-            <td>${fmtTimeAgo(u.last_seen_at)}</td>
+            <td>${fmtAgo(u.last_seen_at)}</td>
             <td class="actions-cell">
+              <button class="btn btn-sm" onclick="renameUser('${u.id}', '${esc(u.username)}')">Renomear</button>
               ${u.id === currentUser?.id ? '<span class="muted">Você</span>' : `
-                <button class="btn btn-sm" onclick="toggleRole('${u.id}', '${u.role === "admin" ? "user" : "admin"}')">${u.role === "admin" ? "Remover ADM" : "Tornar ADM"}</button>
+                <button class="btn btn-sm" onclick="toggleRole('${u.id}', '${u.role === "admin" ? "user" : "admin"}')">${u.role === "admin" ? "-ADM" : "+ADM"}</button>
+                <button class="btn btn-warn btn-sm" onclick="purgeUser('${u.id}', '${esc(u.username)}')">Limpar</button>
                 <button class="btn btn-danger btn-sm" onclick="toggleBan('${u.id}', ${!u.is_banned})">${u.is_banned ? "Desbanir" : "Banir"}</button>
               `}
             </td>
           </tr>`).join("")
-        : `<tr><td colspan="7" class="muted">Nenhum usuário cadastrado ainda.</td></tr>`;
+        : `<tr><td colspan="7" class="muted">Nenhum usuário encontrado.</td></tr>`;
     }
 
-    window.toggleRole = async (id, role) => {
-      const { error } = await sb.rpc("admin_set_user_status", { p_user_id: id, p_role: role });
-      if (error) alert(error.message);
+    window.renameUser = async (id, oldName) => {
+      const name = prompt("Novo nome de usuário:", oldName);
+      if (!name || name.trim().length < 2) return;
+      const { error } = await sb.rpc("admin_rename_user", { p_user_id: id, p_username: name.trim() });
+      if (error) alert(error.message); else toast("Usuário renomeado!");
       await loadUsers();
     };
-
+    window.toggleRole = async (id, role) => {
+      const { error } = await sb.rpc("admin_set_user_status", { p_user_id: id, p_role: role });
+      if (error) alert(error.message); else toast("Cargo atualizado!");
+      await loadUsers();
+    };
     window.toggleBan = async (id, ban) => {
       const { error } = await sb.rpc("admin_set_user_status", { p_user_id: id, p_is_banned: ban });
-      if (error) alert(error.message);
+      if (error) alert(error.message); else toast(ban ? "Usuário banido!" : "Usuário desbanido!");
       await loadUsers();
+    };
+    window.purgeUser = async (id, name) => {
+      if (!confirm(`Apagar TODAS as faixas e mensagens enviadas por "${name}"?`)) return;
+      const { data, error } = await sb.rpc("admin_purge_user_content", { p_user_id: id });
+      if (error) { alert(error.message); return; }
+      const paths = (data && data.file_paths) || [];
+      if (paths.length) await sb.storage.from(BUCKET).remove(paths);
+      toast(`Removido: ${data?.tracks_deleted || 0} faixas, ${data?.messages_deleted || 0} msgs.`);
+      await loadUsers(); await loadSummary();
     };
 
     async function loadModeration() {
       const [trRes, msgRes] = await Promise.all([
-        sb.from("shared_tracks").select("*").order("created_at", { ascending: false }).limit(80),
-        sb.from("community_messages").select("*").order("created_at", { ascending: false }).limit(80),
+        sb.from("shared_tracks").select("*").order("created_at", { ascending: false }).limit(120),
+        sb.from("community_messages").select("*").order("created_at", { ascending: false }).limit(120),
       ]);
-      const tracks = trRes.data || [];
+      cacheTracks = trRes.data || [];
+      cacheMsgs = msgRes.data || [];
+      renderModeration();
+    }
+
+    function renderModeration() {
+      const tq = $("mod-track-search").value.trim().toLowerCase();
+      const tracks = cacheTracks.filter((t) => !tq || String(t.title || "").toLowerCase().includes(tq) || String(t.shared_by || "").toLowerCase().includes(tq));
       $("tbl-mod-tracks").innerHTML = tracks.length
         ? tracks.map((t) => `
           <tr>
             <td><strong>${esc(t.title)}</strong></td>
-            <td>${esc(t.kind)}</td>
+            <td><span class="pill">${t.kind === "stems_zip" ? "DAW" : "MP3"}</span></td>
             <td>${esc(t.shared_by || "—")}</td>
+            <td>${t.kind === "mp3" && t.public_url ? `<audio class="mini-player" controls preload="none" src="${esc(t.public_url)}"></audio>` : "—"}</td>
             <td>${t.downloads_count || 0}</td>
             <td>${fmtBytes(t.size_bytes)}</td>
-            <td><button class="btn btn-danger btn-sm" onclick="deleteTrack('${t.id}', '${esc(t.file_path)}')">Excluir</button></td>
+            <td class="actions-cell">
+              <button class="btn btn-sm" onclick="editTrack('${t.id}', '${esc(t.title)}', '${esc(t.shared_by || "")}')">Editar</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteTrack('${t.id}', '${esc(t.file_path)}')">Excluir</button>
+            </td>
           </tr>`).join("")
-        : `<tr><td colspan="6" class="muted">Nenhuma faixa.</td></tr>`;
+        : `<tr><td colspan="7" class="muted">Nenhuma faixa.</td></tr>`;
 
-      const msgs = msgRes.data || [];
+      const mq = $("mod-msg-search").value.trim().toLowerCase();
+      const msgs = cacheMsgs.filter((m) => !mq || String(m.body || "").toLowerCase().includes(mq) || String(m.username || "").toLowerCase().includes(mq));
       $("tbl-mod-msgs").innerHTML = msgs.length
         ? msgs.map((m) => `
           <tr>
             <td><strong>${esc(m.username)}</strong> ${m.role === "admin" ? '<span class="pill pill-adm">ADM</span>' : ""}</td>
+            <td><span class="pill">${m.track_id ? "Comentário" : "Chat"}</span></td>
             <td>${esc(m.body)}</td>
-            <td>${fmtTimeAgo(m.created_at)}</td>
+            <td>${fmtAgo(m.created_at)}</td>
             <td><button class="btn btn-danger btn-sm" onclick="deleteMsg('${m.id}')">Apagar</button></td>
           </tr>`).join("")
-        : `<tr><td colspan="4" class="muted">Nenhuma mensagem.</td></tr>`;
+        : `<tr><td colspan="5" class="muted">Nenhuma mensagem.</td></tr>`;
     }
 
+    window.editTrack = async (id, oldTitle, oldAuthor) => {
+      const title = prompt("Novo título da faixa:", oldTitle);
+      if (!title || !title.trim()) return;
+      const author = prompt("Autor exibido:", oldAuthor);
+      const { error } = await sb.rpc("admin_edit_track", { p_track_id: id, p_title: title.trim(), p_shared_by: (author ?? oldAuthor).trim() });
+      if (error) alert(error.message); else toast("Faixa atualizada!");
+      await loadModeration(); await loadSummary();
+    };
     window.deleteTrack = async (id, filePath) => {
       if (!confirm("Excluir esta faixa e o arquivo do Storage?")) return;
       if (filePath) await sb.storage.from(BUCKET).remove([filePath]);
       const { error } = await sb.from("shared_tracks").delete().eq("id", id);
-      if (error) alert(error.message);
-      await loadModeration();
-      await loadSummary();
+      if (error) alert(error.message); else toast("Faixa excluída!");
+      await loadModeration(); await loadSummary();
     };
-
     window.deleteMsg = async (id) => {
       if (!confirm("Apagar esta mensagem?")) return;
       const { error } = await sb.from("community_messages").delete().eq("id", id);
-      if (error) alert(error.message);
+      if (error) alert(error.message); else toast("Mensagem apagada!");
       await loadModeration();
     };
+
+    $("btn-clear-chat").addEventListener("click", async () => {
+      if (!confirm("Apagar TODAS as mensagens do chat geral?")) return;
+      const { data, error } = await sb.rpc("admin_clear_general_chat");
+      if (error) alert(error.message); else toast(`${data || 0} mensagens apagadas.`);
+      await loadModeration(); await loadSummary();
+    });
+
+    $("btn-save-config").addEventListener("click", async () => {
+      const { error } = await sb.rpc("admin_update_config", {
+        p_announcement_text: $("cfg-ann-text").value.trim(),
+        p_announcement_type: $("cfg-ann-type").value,
+        p_announcement_active: $("cfg-ann-active").checked,
+        p_community_uploads_enabled: $("cfg-uploads-enabled").checked,
+        p_community_chat_enabled: $("cfg-chat-enabled").checked,
+        p_max_upload_mb: Number($("cfg-max-upload").value || 50),
+        p_storage_quota_mb: Number($("cfg-storage-quota").value || 1024),
+      });
+      if (error) alert(error.message); else toast("Configurações globais salvas!");
+      await loadSummary();
+    });
+
+    $("btn-purge-events").addEventListener("click", async () => {
+      if (!confirm("Apagar eventos com mais de 30 dias?")) return;
+      const { data, error } = await sb.rpc("admin_purge_old_events", { p_older_than_days: 30 });
+      if (error) alert(error.message); else toast(`${data || 0} eventos antigos removidos.`);
+      await loadSummary();
+    });
+
+    async function loadAudit() {
+      const { data, error } = await sb.rpc("admin_list_audit_log");
+      if (error) { showErr("dash-error", error.message); return; }
+      const rows = Array.isArray(data) ? data : [];
+      $("tbl-audit").innerHTML = rows.length
+        ? rows.map((a) => `
+          <tr><td>${fmtAgo(a.created_at)}</td><td><strong>${esc(a.admin_username)}</strong></td><td><code>${esc(a.action)}</code></td><td>${esc(a.target || "—")}</td><td><code>${esc(JSON.stringify(a.details || {}))}</code></td></tr>`).join("")
+        : `<tr><td colspan="5" class="muted">Nenhuma ação registrada ainda.</td></tr>`;
+    }
+
+    $("btn-export-users-csv").addEventListener("click", () => {
+      downloadCsv("musique_usuarios.csv", ["id","username","email","role","banned","app_version","tracks","msgs","last_seen"], cacheUsers.map((u) => [u.id,u.username,u.email,u.role,u.is_banned,u.app_version,u.tracks_count,u.messages_count,u.last_seen_at]));
+    });
+    $("btn-export-tracks-csv").addEventListener("click", () => {
+      downloadCsv("musique_faixas.csv", ["id","title","kind","shared_by","downloads","size_bytes","created_at"], cacheTracks.map((t) => [t.id,t.title,t.kind,t.shared_by,t.downloads_count,t.size_bytes,t.created_at]));
+    });
+    $("btn-export-events-csv").addEventListener("click", () => {
+      downloadCsv("musique_eventos.csv", ["id","event_type","username","app_version","meta","created_at"], cacheEvents.map((e) => [e.id,e.event_type,e.username,e.app_version,JSON.stringify(e.meta||{}),e.created_at]));
+    });
 
     enterIfAdmin();
   </script>

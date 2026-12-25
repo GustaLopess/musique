@@ -153,6 +153,8 @@ const state = {
     loopB: null,
     markers: [],
     currentTime: 0,
+    playOriginPerf: 0,
+    playOriginTime: 0,
     pitchPreviewUrl: null,
     tracks: [],
     rafId: null,
@@ -165,9 +167,11 @@ function getMasterAudioTrack() {
 }
 
 function getCurrentMixerTime() {
-  const m = getMasterAudioTrack();
-  if (m && Number.isFinite(m.audio.currentTime)) return m.audio.currentTime;
-  return Number(state.mixer.currentTime || 0);
+  if (state.mixer.playing && state.mixer.playOriginPerf > 0) {
+    const elapsed = ((performance.now() - state.mixer.playOriginPerf) / 1000) * (state.mixer.speed || 1.0);
+    return Math.max(0, state.mixer.playOriginTime + elapsed);
+  }
+  return Math.max(0, Number(state.mixer.currentTime || 0));
 }
 
 function $(id) {
@@ -1080,6 +1084,30 @@ async function loadHealth() {
     if ($("ver-app") && data.app_version) {
       $("ver-app").textContent = `v${data.app_version}`;
     }
+    // Auto-update mobile / web clients when backend deployed a newer version
+    if (
+      data.app_version &&
+      typeof window.__MUSIQUE_VERSION__ === "string" &&
+      window.__MUSIQUE_VERSION__ &&
+      data.app_version !== window.__MUSIQUE_VERSION__
+    ) {
+      const guardKey = `musique_reloaded_for_${data.app_version}`;
+      if (!sessionStorage.getItem(guardKey)) {
+        sessionStorage.setItem(guardKey, "1");
+        try {
+          if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          if ("serviceWorker" in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.update().catch(() => {})));
+          }
+        } catch {}
+        window.location.reload();
+        return;
+      }
+    }
     if ($("ver-ytdlp")) {
       $("ver-ytdlp").textContent = data.yt_dlp_version ? `v${data.yt_dlp_version}` : "Instalado";
     }
@@ -1255,7 +1283,6 @@ function switchTab(target) {
   }
   if (currentTab === "community") {
     loadCommunity();
-    loadCommunityOnline();
     loadCommunityChat();
   }
   sendHeartbeat();
@@ -2040,20 +2067,36 @@ function drawWaveform(track, progressRatio = 0, force = false) {
   const w = track.waveW || syncWaveformCanvasSize(track);
   const h = track.waveH || 36;
   const playX = Math.floor(Math.max(0, Math.min(1, progressRatio)) * w);
-  if (!force && track.lastPlayX === playX) return;
+  const offVal = Math.round((Number(track.offset || 0)) * 100);
+  if (!force && track.lastPlayX === playX && track.lastOffKey === offVal) return;
   track.lastPlayX = playX;
+  track.lastOffKey = offVal;
 
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, w, h);
 
+  const totalDur = getMasterDuration();
+  const trackDur = track.audio && Number.isFinite(track.audio.duration) && track.audio.duration > 0
+    ? track.audio.duration
+    : totalDur;
+  const shiftSec = Number(track.offset || 0);
+  const startX = totalDur > 0 ? (shiftSec / totalDur) * w : 0;
+  const clipW = totalDur > 0 && trackDur > 0 ? (trackDur / totalDur) * w : w;
+
+  if (Math.abs(shiftSec) >= 0.01) {
+    ctx.fillStyle = "rgba(148, 163, 184, 0.07)";
+    ctx.fillRect(Math.max(0, startX), 1, Math.min(w, startX + clipW) - Math.max(0, startX), h - 2);
+  }
+
   const n = track.peaks.length;
-  const barW = w / n;
+  const barW = clipW / n;
   const mid = h / 2;
 
   for (let i = 0; i < n; i++) {
+    const x = startX + i * barW;
+    if (x + barW < 0 || x > w) continue;
     const amp = Math.max(0.08, track.peaks[i] || 0);
     const barH = amp * (h - 6);
-    const x = i * barW;
     ctx.fillStyle = x <= playX ? track.color : "rgba(148, 163, 184, 0.35)";
     ctx.fillRect(x, mid - barH / 2, Math.max(1, barW - 1), barH);
   }
@@ -2442,7 +2485,7 @@ function applyEqSettings() {
   });
   const bypassBtn = $("btn-eq-bypass");
   if (bypassBtn) {
-    bypassBtn.textContent = enabled ? "Ativo" : "Bypass";
+    bypassBtn.title = enabled ? "EQ Master Ativo (clique para bypass)" : "EQ Master em Bypass (clique para ativar)";
     bypassBtn.classList.toggle("is-active", enabled);
   }
   const led = $("eq-led");
@@ -2698,6 +2741,16 @@ async function openInstalledCommunityTrack(tr) {
   }
 }
 
+function formatCleanKeyLabel(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  s = s.replace(/RÃ©/g, "Ré").replace(/FÃ¡/g, "Fá").replace(/LÃ¡/g, "Lá").replace(/DÃ³/g, "Dó");
+  // Keep compact cipher (e.g. "E Major" instead of "E Major (Mi Maior)")
+  const parenIdx = s.indexOf("(");
+  if (parenIdx > 0) s = s.slice(0, parenIdx).trim();
+  return s;
+}
+
 async function loadCommunity() {
   const container = $("community-list");
   if (!container) return;
@@ -2706,24 +2759,12 @@ async function loadCommunity() {
   if (state.communitySearch && state.communitySearch.trim()) params.set("q", state.communitySearch.trim());
   try {
     const data = await apiJson(`/api/community/tracks?${params.toString()}`);
-    if (data.storage) {
-      const used = Number(data.storage.used_bytes || 0);
-      const quota = Number(data.storage.quota_bytes || 1024 * 1024 * 1024);
-      const free = Number(data.storage.free_bytes ?? Math.max(0, quota - used));
-      const pct = quota > 0 ? Math.min(100, (used / quota) * 100) : 0;
-      if ($("community-storage-text")) {
-        $("community-storage-text").textContent = `Espaço livre na Comunidade: ${formatBytes(free)} livres (${formatBytes(used)} / ${formatBytes(quota)} • ${pct.toFixed(1)}% usado)`;
-      }
-      if ($("community-storage-fill")) {
-        $("community-storage-fill").style.width = `${Math.max(pct, used > 0 ? 1 : 0).toFixed(1)}%`;
-      }
-    }
     const tracks = data.tracks || [];
     state.communityTracks = tracks;
     updateCommunitySyncButton(tracks);
     container.innerHTML = "";
     if (!tracks.length) {
-      container.innerHTML = '<p class="empty-state">Nenhuma música compartilhada ainda. Seja o primeiro a enviar!</p>';
+      container.innerHTML = '<p class="empty-state">Nenhuma música compartilhada ainda.</p>';
       return;
     }
     for (const tr of tracks) {
@@ -2731,56 +2772,43 @@ async function loadCommunity() {
       card.className = "community-card";
       if (tr.installed) card.classList.add("is-installed");
 
+      const head = document.createElement("div");
+      head.className = "community-card-head-min";
+
       const title = document.createElement("div");
       title.className = "community-card-title";
       title.textContent = tr.title || "Sem título";
 
-      const meta = document.createElement("div");
-      meta.className = "community-card-meta";
-      const kindBadge = document.createElement("span");
-      kindBadge.className = "mode-badge";
-      kindBadge.textContent = tr.kind === "stems_zip" ? `Sessão DAW (ZIP)${tr.stem_mode ? ` • ${MODE_SHORT[tr.stem_mode] || tr.stem_mode}` : ""}` : "MP3";
-      meta.appendChild(kindBadge);
-
+      const pills = document.createElement("div");
+      pills.className = "community-card-pills";
+      const kindPill = document.createElement("span");
+      kindPill.className = "community-pill-tiny";
+      kindPill.textContent = tr.kind === "stems_zip" ? "DAW" : "MP3";
+      pills.appendChild(kindPill);
       if (tr.installed) {
-        const instBadge = document.createElement("span");
-        instBadge.className = "mode-badge badge-installed";
-        instBadge.textContent = tr.installed_in === "downloads_folder" ? "✓ Na pasta" : "✓ Já instalado";
-        meta.appendChild(instBadge);
+        const okPill = document.createElement("span");
+        okPill.className = "community-pill-tiny is-ok";
+        okPill.textContent = "✓";
+        okPill.title = tr.installed_in === "downloads_folder" ? "Na pasta de Downloads" : "Já instalado";
+        pills.appendChild(okPill);
       }
+      head.append(title, pills);
 
-      const author = document.createElement("span");
-      author.textContent = `por ${tr.shared_by || "Anônimo"}`;
-      meta.appendChild(author);
+      const metaParts = [`por ${tr.shared_by || "Anônimo"}`];
+      const cleanKey = formatCleanKeyLabel(tr.key_label);
+      if (cleanKey) metaParts.push(cleanKey);
+      if (tr.bpm) metaParts.push(`${Math.round(Number(tr.bpm))} BPM`);
+      const meta = document.createElement("div");
+      meta.className = "community-card-meta-min";
+      meta.textContent = metaParts.join(" • ");
 
-      if (tr.key_label) {
-        const k = document.createElement("span");
-        k.textContent = `• ${tr.key_label}`;
-        meta.appendChild(k);
-      }
-      if (tr.bpm) {
-        const b = document.createElement("span");
-        b.textContent = `• ${Math.round(Number(tr.bpm))} BPM`;
-        meta.appendChild(b);
-      }
-      const sz = document.createElement("span");
-      sz.textContent = `• ${formatBytes(tr.size_bytes || 0)}`;
-      meta.appendChild(sz);
-
-      if (Number(tr.downloads_count || 0) > 0) {
-        const dlc = document.createElement("span");
-        dlc.textContent = `• ↓ ${Number(tr.downloads_count)}`;
-        dlc.title = "Downloads pela Comunidade";
-        meta.appendChild(dlc);
-      }
-
-      card.append(title, meta);
+      card.append(head, meta);
 
       if (tr.kind === "mp3" && tr.public_url) {
         const listenBtn = document.createElement("button");
         listenBtn.type = "button";
         listenBtn.className = "btn btn-secondary btn-sm";
-        listenBtn.innerHTML = "&#9654; Ouvir no Player";
+        listenBtn.innerHTML = "&#9654; Ouvir";
         listenBtn.addEventListener("click", () => {
           const mp3Tracks = tracks.filter((t) => t.kind === "mp3" && t.public_url);
           const queue = mp3Tracks.map((t) => ({
@@ -3047,6 +3075,7 @@ function collectCurrentDawState() {
       label: t.label || t.key,
       filename: t.empty ? "" : (t.filename || ""),
       empty: Boolean(t.empty),
+      offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
       volume: t.volume,
       pan: t.pan || 0,
       muted: Boolean(t.muted),
@@ -3065,6 +3094,7 @@ async function saveDawStateToServer(silent = false) {
     label: t.label || t.key,
     filename: t.empty ? "" : (t.filename || ""),
     empty: Boolean(t.empty),
+    offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
   }));
   try {
     const res = await apiJson("/api/daw/state", {
@@ -3622,6 +3652,7 @@ async function previewPitchInApp() {
   const tracks = state.mixer.tracks.filter((t) => !t.empty && t.filename).map((t) => ({
     filename: t.filename,
     volume: t.volume,
+    offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
     muted: anySolo ? !(t.solo && !t.muted) : t.muted,
     eq: [...(t.eqGains || [0, 0, 0])],
   }));
@@ -3855,8 +3886,8 @@ function applyMixerVolumes() {
     const effectiveVol = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
     if (t.gainNode) {
       t.gainNode.gain.value = effectiveVol;
-      t.audio.volume = 1.0;
-    } else {
+      if (t.audio) t.audio.volume = 1.0;
+    } else if (t.audio) {
       t.audio.volume = effectiveVol;
     }
     if (t.panNode) {
@@ -3877,25 +3908,47 @@ function applyMixerVolumes() {
 function getMasterDuration() {
   let maxDur = 0;
   for (const t of state.mixer.tracks) {
-    if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > maxDur) {
-      maxDur = t.audio.duration;
+    if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > 0) {
+      const end = Math.max(0, Number(t.offset || 0)) + t.audio.duration;
+      if (end > maxDur) maxDur = end;
     }
   }
   return maxDur;
+}
+
+function syncTracksToGlobalTime(globalTime, shouldPlay) {
+  for (const track of state.mixer.tracks) {
+    if (!track.audio || track.empty) continue;
+    const localTime = globalTime - Number(track.offset || 0);
+    const dur = Number.isFinite(track.audio.duration) ? track.audio.duration : 0;
+    if (localTime < 0 || (dur > 0 && localTime >= dur)) {
+      if (!track.audio.paused) {
+        try { track.audio.pause(); } catch {}
+      }
+      try { track.audio.currentTime = localTime < 0 ? 0 : Math.max(0, dur - 0.01); } catch {}
+    } else {
+      try {
+        track.audio.playbackRate = state.mixer.speed || 1.0;
+        if (Math.abs((track.audio.currentTime || 0) - localTime) > 0.08) {
+          track.audio.currentTime = localTime;
+        }
+      } catch {}
+      if (shouldPlay && track.audio.paused) {
+        track.audio.play().catch(() => {});
+      }
+    }
+  }
 }
 
 function seekMixerTo(seconds) {
   const dur = getMasterDuration();
   const target = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
   state.mixer.currentTime = target;
-  for (const track of state.mixer.tracks) {
-    if (!track.audio) continue;
-    try {
-      track.audio.currentTime = target;
-    } catch {
-      // ignore
-    }
+  if (state.mixer.playing) {
+    state.mixer.playOriginTime = target;
+    state.mixer.playOriginPerf = performance.now();
   }
+  syncTracksToGlobalTime(target, state.mixer.playing);
   $("seek-bar").value = String(target);
   syncRangeFill($("seek-bar"));
   $("time-current").textContent = formatTimeDaw(target);
@@ -3908,13 +3961,17 @@ function seekMixerTo(seconds) {
 function updateMixerTimeline() {
   if (!state.mixer.tracks.length) return;
   const masterTrack = getMasterAudioTrack();
-  const master = masterTrack ? masterTrack.audio : null;
   const duration = getMasterDuration();
   if (duration > 0) {
     $("seek-bar").max = String(duration);
     $("time-total").textContent = formatTimeDaw(duration);
   }
-  const cur = master ? (master.currentTime || 0) : Number(state.mixer.currentTime || 0);
+  let cur = state.mixer.playing ? getCurrentMixerTime() : Number(state.mixer.currentTime || 0);
+  if (state.mixer.playing && duration > 0 && cur >= duration) {
+    stopMixerAudio();
+    seekMixerTo(0);
+    return;
+  }
   state.mixer.currentTime = cur;
   if (
     state.mixer.playing &&
@@ -3978,14 +4035,18 @@ function updateMixerTimeline() {
 
   if (state.mixer.playing) {
     for (const t of state.mixer.tracks) {
-      if (t === masterTrack || !t.audio) continue;
-      const a = t.audio;
-      if (Math.abs(a.currentTime - cur) > 0.12 && !a.seeking) {
-        try {
-          a.currentTime = cur;
-        } catch {
-          // ignore
-        }
+      if (!t.audio || t.empty) continue;
+      const localTarget = cur - Number(t.offset || 0);
+      const dur = Number.isFinite(t.audio.duration) ? t.audio.duration : 0;
+      if (localTarget < 0 || (dur > 0 && localTarget >= dur)) {
+        if (!t.audio.paused) { try { t.audio.pause(); } catch {} }
+        continue;
+      }
+      if (t.audio.paused) {
+        try { t.audio.currentTime = localTarget; t.audio.playbackRate = state.mixer.speed || 1.0; } catch {}
+        t.audio.play().catch(() => {});
+      } else if (Math.abs((t.audio.currentTime || 0) - localTarget) > 0.14 && !t.audio.seeking) {
+        try { t.audio.currentTime = localTarget; } catch {}
       }
     }
     state.mixer.rafId = requestAnimationFrame(updateMixerTimeline);
@@ -4006,6 +4067,7 @@ async function exportMixerMix(format = "mp3", triggerBtn = null) {
   const tracks = state.mixer.tracks.filter((t) => !t.empty && t.filename).map((t) => ({
     filename: t.filename,
     volume: t.volume,
+    offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
     pan: t.pan ?? 0,
     solo: Boolean(t.solo),
     muted: anySolo ? !(t.solo && !t.muted) : t.muted,
@@ -4143,6 +4205,7 @@ async function exportDawProject(dawTarget = null, itemOverride = null) {
         filename: t.empty ? "" : (t.filename || ""),
         label: t.label || (t.filename ? t.filename.replace(/\.[^.]+$/, "") : "Track Vazia"),
         empty: Boolean(t.empty),
+        offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
         volume: t.volume,
         pan: t.pan ?? 0,
         muted: Boolean(t.muted),
@@ -4445,6 +4508,7 @@ function openMixer(stemMeta) {
     const initPan = savedTr ? Math.max(-1, Math.min(1, Number(savedTr.pan ?? 0))) : 0;
     const initMuted = savedTr ? Boolean(savedTr.muted) : false;
     const initSolo = savedTr ? Boolean(savedTr.solo) : false;
+    const initOffset = Math.max(-300, Math.min(300, Number(savedTr?.offset ?? stem.offset ?? 0) || 0));
 
     const slider = document.createElement("input");
     slider.type = "range";
@@ -4548,6 +4612,7 @@ function openMixer(stemMeta) {
       label: stem.label || stem.key || `Track ${stemIdx + 1}`,
       filename: isEmptyTrack ? "" : stem.filename,
       empty: isEmptyTrack,
+      offset: initOffset,
       audio,
       volume: initVol,
       pan: initPan,
@@ -4663,13 +4728,99 @@ function openMixer(stemMeta) {
       applyMixerVolumes();
     });
 
-    canvas.addEventListener("click", (e) => {
+    const offsetBadge = document.createElement("span");
+    offsetBadge.className = "track-offset-badge hidden";
+
+    const fmtOffset = (val) => `${val > 0 ? "+" : ""}${val.toFixed(2)}s`;
+    const offsetCtrl = document.createElement("span");
+    offsetCtrl.className = "track-offset-ctrl";
+    offsetCtrl.title = "Deslocar áudio no tempo (ou arraste a onda horizontalmente)";
+    const offDecBtn = document.createElement("button");
+    offDecBtn.type = "button";
+    offDecBtn.className = "btn btn-ghost btn-xs";
+    offDecBtn.textContent = "‹";
+    const offValEl = document.createElement("span");
+    offValEl.className = "track-offset-val";
+    offValEl.textContent = fmtOffset(track.offset);
+    offValEl.title = "Clique para zerar (0.00s)";
+    offValEl.classList.toggle("is-shifted", Math.abs(track.offset) >= 0.01);
+    const offIncBtn = document.createElement("button");
+    offIncBtn.type = "button";
+    offIncBtn.className = "btn btn-ghost btn-xs";
+    offIncBtn.textContent = "›";
+    const applyTrackOffset = (nextVal, persist = true) => {
+      track.offset = Math.max(-300, Math.min(300, Math.round(nextVal * 100) / 100));
+      offValEl.textContent = fmtOffset(track.offset);
+      offValEl.classList.toggle("is-shifted", Math.abs(track.offset) >= 0.01);
+      const dur = getMasterDuration();
+      if (dur > 0) {
+        $("seek-bar").max = String(dur);
+        $("time-total").textContent = formatTimeDaw(dur);
+        buildDawRuler(dur);
+      }
+      const cur = getCurrentMixerTime();
+      const ratio = dur > 0 ? cur / dur : 0;
+      for (const tr of state.mixer.tracks) {
+        if (!tr.empty) drawWaveform(tr, ratio, true);
+      }
+      if (state.mixer.playing) syncTracksToGlobalTime(cur, true);
+      if (persist) saveDawStateToServer(true);
+    };
+    offDecBtn.addEventListener("click", (e) => { e.stopPropagation(); applyTrackOffset((track.offset || 0) - 0.05); });
+    offIncBtn.addEventListener("click", (e) => { e.stopPropagation(); applyTrackOffset((track.offset || 0) + 0.05); });
+    offValEl.addEventListener("click", (e) => { e.stopPropagation(); applyTrackOffset(0); });
+    offsetCtrl.append(offDecBtn, offValEl, offIncBtn);
+
+    let dragState = null;
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
       const dur = getMasterDuration();
       if (dur <= 0) return;
-      const rect = canvas.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      seekMixerTo(ratio * dur);
+      dragState = {
+        id: e.pointerId,
+        startX: e.clientX,
+        startOffset: Number(track.offset || 0),
+        moved: false,
+        width: canvas.getBoundingClientRect().width || 1,
+        dur,
+      };
+      canvas.setPointerCapture?.(e.pointerId);
     });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!dragState || e.pointerId !== dragState.id) return;
+      const dx = e.clientX - dragState.startX;
+      if (!dragState.moved && Math.abs(dx) > 4) {
+        dragState.moved = true;
+        canvas.classList.add("is-dragging");
+        offsetBadge.classList.remove("hidden");
+      }
+      if (dragState.moved) {
+        const deltaSec = (dx / dragState.width) * dragState.dur;
+        const nextOff = Math.max(-300, Math.min(300, dragState.startOffset + deltaSec));
+        offsetBadge.textContent = fmtOffset(nextOff);
+        applyTrackOffset(nextOff, false);
+      }
+    });
+    const endDrag = (e) => {
+      if (!dragState || (e && e.pointerId !== dragState.id)) return;
+      const wasMoved = dragState.moved;
+      const startX = dragState.startX;
+      dragState = null;
+      canvas.classList.remove("is-dragging");
+      offsetBadge.classList.add("hidden");
+      if (wasMoved) {
+        saveDawStateToServer(true);
+      } else if (e) {
+        const dur = getMasterDuration();
+        if (dur > 0) {
+          const rect = canvas.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (startX - rect.left) / rect.width));
+          seekMixerTo(ratio * dur);
+        }
+      }
+    };
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
 
     strip.style.setProperty("--track-color", color);
     const headCol = document.createElement("div");
@@ -4846,7 +4997,7 @@ function openMixer(stemMeta) {
       openContextMenu(e.clientX, e.clientY, buildTrackCtxItems());
     });
 
-    headBottom.append(panWrap, dbEl, vuMeter, moveWrap, trMoreBtn);
+    headBottom.append(panWrap, dbEl, offsetCtrl, vuMeter, moveWrap, trMoreBtn);
     headCol.append(headTop, headVol, headBottom, eqDrawer);
 
     const waveCol = document.createElement("div");
@@ -4874,6 +5025,7 @@ function openMixer(stemMeta) {
       waveCol.appendChild(emptyLane);
     } else {
       waveCol.appendChild(canvas);
+      waveCol.appendChild(offsetBadge);
     }
 
     strip.append(headCol, waveCol);
@@ -4935,22 +5087,16 @@ function toggleMixerPlay() {
     showToast("Esta sessão só tem tracks vazias. Carregue um áudio para tocar.", "info");
     return;
   }
-  const target = getCurrentMixerTime();
+  const target = Number(state.mixer.currentTime || 0);
   // Gently pause ambient music when listening to the mixer so they don't clash
   if (ambient.playing) stopAmbient(false);
   ensureAudioContext();
   state.mixer.playing = true;
+  state.mixer.playOriginTime = target;
+  state.mixer.playOriginPerf = performance.now();
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PAUSE;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.remove("hidden");
-  for (const t of playable) {
-    try {
-      t.audio.currentTime = target;
-      t.audio.playbackRate = state.mixer.speed;
-    } catch {
-      // ignore
-    }
-    t.audio.play().catch(() => {});
-  }
+  syncTracksToGlobalTime(target, true);
   updateMixerTimeline();
 }
 
@@ -5346,7 +5492,8 @@ function bindEvents() {
       const body = $("daw-eq-body");
       if (!body) return;
       const hidden = body.classList.toggle("hidden");
-      $("btn-eq-toggle").textContent = hidden ? "Expandir" : "Recolher";
+      $("btn-eq-toggle").title = hidden ? "Expandir EQ Master" : "Recolher EQ Master";
+      $("btn-eq-toggle").style.transform = hidden ? "rotate(0deg)" : "rotate(180deg)";
       if (!hidden) requestAnimationFrame(drawEqCurve);
     });
   }
@@ -5392,7 +5539,6 @@ function bindEvents() {
   if ($("btn-community-refresh")) {
     $("btn-community-refresh").addEventListener("click", () => {
       loadCommunity();
-      loadCommunityOnline();
       loadCommunityChat();
     });
   }
@@ -5918,7 +6064,18 @@ function syncMobileInstallButton() {
 
 function initPwa() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.register("/sw.js").then((reg) => {
+      reg.update().catch(() => {});
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") reg.update().catch(() => {});
+      });
+    }).catch(() => {});
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
   }
   syncMobileInstallButton();
   window.addEventListener("resize", syncMobileInstallButton);
@@ -6408,51 +6565,29 @@ function updateAuthUI() {
   const topBtn = $("btn-account-open");
   if (topBtn) {
     if (loggedIn) {
-      topBtn.innerHTML = "";
-      const nameSpan = document.createElement("span");
-      nameSpan.textContent = `@${u.username || "Músico"}`;
-      topBtn.appendChild(nameSpan);
-      if (isAdmin) {
-        const badge = document.createElement("span");
-        badge.className = "badge-admin";
-        badge.textContent = "ADM";
-        topBtn.appendChild(badge);
-      }
+      topBtn.classList.add("is-logged-in");
+      topBtn.classList.toggle("is-admin", isAdmin);
+      topBtn.style.background = u.avatar_color || "#e89c4f";
+      topBtn.textContent = String(u.username || "M").trim().charAt(0).toUpperCase() || "M";
+      topBtn.title = `@${u.username || "Músico"}${isAdmin ? " (ADM)" : ""} — Clique para ver seu perfil`;
     } else {
+      topBtn.classList.remove("is-logged-in", "is-admin");
+      topBtn.style.background = "";
       topBtn.textContent = "Entrar";
+      topBtn.title = "Conta Musique (opcional — obrigatória para publicar na Comunidade)";
     }
   }
 
   const commStatus = $("community-auth-status");
   if (commStatus) {
     commStatus.innerHTML = "";
-    if (loggedIn) {
-      const txt = document.createElement("span");
-      txt.className = "muted-sm";
-      txt.textContent = `Logado como @${u.username || "Músico"}`;
-      commStatus.appendChild(txt);
-      if (isAdmin) {
-        const badge = document.createElement("span");
-        badge.className = "badge-admin";
-        badge.textContent = "ADM";
-        commStatus.appendChild(badge);
-      }
-      const cfgBtn = document.createElement("button");
-      cfgBtn.type = "button";
-      cfgBtn.className = "btn btn-ghost btn-xs";
-      cfgBtn.textContent = "Perfil";
-      cfgBtn.addEventListener("click", () => openAuthModal());
-      commStatus.appendChild(cfgBtn);
-    } else {
-      const txt = document.createElement("span");
-      txt.className = "muted-sm";
-      txt.textContent = "Entre para publicar e conversar";
+    if (!loggedIn) {
       const loginBtn = document.createElement("button");
       loginBtn.type = "button";
       loginBtn.className = "btn btn-secondary btn-sm";
-      loginBtn.textContent = "Entrar / Criar Conta";
+      loginBtn.textContent = "Entrar";
       loginBtn.addEventListener("click", () => openAuthModal());
-      commStatus.append(txt, loginBtn);
+      commStatus.appendChild(loginBtn);
     }
   }
 
@@ -6552,7 +6687,6 @@ async function submitAuthForm() {
       sendHeartbeat();
       if (currentTab === "community") {
         loadCommunity();
-        loadCommunityOnline();
         loadCommunityChat();
       }
     }
@@ -6580,7 +6714,6 @@ async function saveAuthProfile() {
       state.auth.user = data.user;
       updateAuthUI();
       showToast("Perfil atualizado!", "success");
-      loadCommunityOnline();
     }
   } catch (err) {
     showToast(err.message || "Erro ao salvar perfil.", "error");
@@ -6787,6 +6920,30 @@ async function sendTrackComment() {
   }
 }
 
+async function loadAppConfig() {
+  try {
+    const cfg = await apiJson("/api/app-config");
+    const banner = $("app-announcement-banner");
+    const txt = $("app-announcement-text");
+    if (!banner || !txt) return;
+    if (cfg && cfg.announcement_active && String(cfg.announcement_text || "").trim()) {
+      const dismissKey = `musique_dismiss_${cfg.announcement_text.slice(0, 32)}`;
+      if (sessionStorage.getItem(dismissKey)) return;
+      txt.textContent = cfg.announcement_text;
+      banner.className = `app-announcement type-${cfg.announcement_type || "info"}`;
+      const closeBtn = $("btn-announcement-close");
+      if (closeBtn) {
+        closeBtn.onclick = () => {
+          banner.classList.add("hidden");
+          sessionStorage.setItem(dismissKey, "1");
+        };
+      }
+    } else {
+      banner.classList.add("hidden");
+    }
+  } catch {}
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initSplash();
   initPwa();
@@ -6799,6 +6956,7 @@ document.addEventListener("DOMContentLoaded", () => {
   syncAllRangeFills();
   syncDownloadButtonLabel();
   loadHealth();
+  loadAppConfig();
   loadMobileInfo();
   loadSettings();
   loadLibrary();
@@ -6807,10 +6965,9 @@ document.addEventListener("DOMContentLoaded", () => {
   setInterval(() => {
     if (document.visibilityState === "visible") sendHeartbeat();
   }, 60000);
-  // Refresh online users & chat every 15s while on Comunidade tab
+  // Refresh chat every 15s while on Comunidade tab
   setInterval(() => {
     if (document.visibilityState === "visible" && currentTab === "community") {
-      loadCommunityOnline();
       loadCommunityChat();
     }
   }, 15000);

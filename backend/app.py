@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.8.0")
+app = FastAPI(title="Musique", version="4.9.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -89,7 +89,70 @@ async def _disable_shell_cache(request: Request, call_next):
     path = request.url.path
     if path == "/" or path == "/sw.js" or path.endswith((".js", ".css", ".html")):
         response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), geolocation=()")
     return response
+
+
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMIT_BUCKETS: dict[str, list[float]] = {}
+
+
+def _check_rate_limit(bucket: str, key: str, max_hits: int, window_sec: int) -> None:
+    import time
+
+    now = time.time()
+    bkey = f"{bucket}:{key or 'anon'}"
+    cutoff = now - window_sec
+    with _RATE_LIMIT_LOCK:
+        hits = [t for t in _RATE_LIMIT_BUCKETS.get(bkey, []) if t > cutoff]
+        if len(hits) >= max_hits:
+            raise HTTPException(
+                status_code=429,
+                detail="Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.",
+            )
+        hits.append(now)
+        _RATE_LIMIT_BUCKETS[bkey] = hits
+        if len(_RATE_LIMIT_BUCKETS) > 1000:
+            stale = [k for k, v in _RATE_LIMIT_BUCKETS.items() if not v or v[-1] <= cutoff]
+            for k in stale[:500]:
+                _RATE_LIMIT_BUCKETS.pop(k, None)
+
+
+_APP_CONFIG_CACHE: tuple[float, dict] | None = None
+_APP_CONFIG_DEFAULT = {
+    "announcement_text": "",
+    "announcement_type": "info",
+    "announcement_active": False,
+    "community_uploads_enabled": True,
+    "community_chat_enabled": True,
+    "max_upload_mb": 50,
+    "storage_quota_mb": 1024,
+}
+
+
+@app.get("/api/app-config")
+def api_get_app_config() -> dict:
+    import time
+
+    global _APP_CONFIG_CACHE
+    now = time.time()
+    if _APP_CONFIG_CACHE and (now - _APP_CONFIG_CACHE[0]) < 30:
+        return _APP_CONFIG_CACHE[1]
+    try:
+        rows = _supabase_http_json(
+            f"{SUPABASE_URL}/rest/v1/app_config?id=eq.1&select=announcement_text,announcement_type,announcement_active,community_uploads_enabled,community_chat_enabled,max_upload_mb,storage_quota_mb",
+            timeout=6,
+        )
+        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+            cfg = {**_APP_CONFIG_DEFAULT, **rows[0]}
+            _APP_CONFIG_CACHE = (now, cfg)
+            return cfg
+    except Exception:
+        pass
+    return dict(_APP_CONFIG_DEFAULT)
 
 
 if FRONTEND_DIR.exists():
@@ -148,6 +211,7 @@ class MixerTrackSetting(BaseModel):
     label: str = ""
     eq: list[float] | None = None
     empty: bool = False
+    offset: float = 0.0
 
 
 class MixerExportRequest(BaseModel):
@@ -3265,6 +3329,9 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
         cmd.extend(["-i", str(track_path)])
         vol = max(0.0, min(2.0, float(tr.volume)))
         t_chain = [f"volume={vol:.4f}"]
+        offset_sec = max(-300.0, min(300.0, float(tr.offset or 0.0)))
+        if offset_sec < -0.005:
+            t_chain.append(f"atrim=start={abs(offset_sec):.4f},asetpts=PTS-STARTPTS")
         if tr.eq and len(tr.eq) == 3:
             eq_l, eq_m, eq_h = (max(-12.0, min(12.0, float(v))) for v in tr.eq)
             if abs(eq_l) >= 0.1:
@@ -3273,6 +3340,9 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
                 t_chain.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
             if abs(eq_h) >= 0.1:
                 t_chain.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
+        if offset_sec > 0.005:
+            delay_ms = int(round(offset_sec * 1000))
+            t_chain.append(f"adelay={delay_ms}|{delay_ms}")
         filter_parts.append(f"[{len(input_labels)}:a]{','.join(t_chain)}[a{len(input_labels)}]")
         input_labels.append(f"[a{len(input_labels)}]")
 
@@ -3751,12 +3821,20 @@ def _import_daw_project_from_dir(source_dir: Path, rpp_file: Path | None, projec
         raise HTTPException(status_code=500, detail=f"Erro ao importar projeto DAW: {exc}") from exc
 
 
-def _extract_zip_safely(zip_path: Path, dest_dir: Path) -> None:
+def _extract_zip_safely(zip_path: Path, dest_dir: Path, max_files: int = 200, max_total_bytes: int = 524288000) -> None:
     dest_resolved = dest_dir.resolve()
+    total_bytes = 0
+    file_count = 0
     with zipfile.ZipFile(zip_path, "r") as zf:
         for member in zf.infolist():
             if member.is_dir():
                 continue
+            file_count += 1
+            if file_count > max_files:
+                raise HTTPException(status_code=400, detail="Arquivo ZIP contém arquivos demais (limite de segurança).")
+            total_bytes += max(0, int(member.file_size or 0))
+            if total_bytes > max_total_bytes:
+                raise HTTPException(status_code=400, detail="Arquivo ZIP excede o limite de segurança ao descompactar.")
             rel = member.filename.replace("\\", "/").lstrip("/")
             parts = Path(rel).parts
             if not parts or ".." in parts or ":" in parts[0]:
@@ -3901,6 +3979,7 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
 
     if payload.stems is not None:
         cleaned_stems: list[dict] = []
+        total_sz = 0
         for s in payload.stems:
             if not isinstance(s, dict):
                 continue
@@ -3908,19 +3987,27 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
             is_empty = bool(s.get("empty")) or not fn
             key = str(s.get("key") or f"tr_{uuid.uuid4().hex[:6]}").strip()
             label = str(s.get("label") or key.capitalize()).strip()[:80]
+            try:
+                offset_val = max(-300.0, min(300.0, round(float(s.get("offset") or 0.0), 3)))
+            except (TypeError, ValueError):
+                offset_val = 0.0
             if is_empty:
-                cleaned_stems.append({"key": key, "label": label, "filename": "", "size_bytes": 0, "empty": True})
+                cleaned_stems.append({"key": key, "label": label, "filename": "", "size_bytes": 0, "empty": True, "offset": offset_val})
             else:
                 sf = safe_resolve(folder_path, fn)
                 if sf.is_file():
+                    sz = sf.stat().st_size
+                    total_sz += sz
                     cleaned_stems.append({
                         "key": key,
                         "label": label,
                         "filename": sf.name,
-                        "size_bytes": sf.stat().st_size,
+                        "size_bytes": sz,
                         "empty": False,
+                        "offset": offset_val,
                     })
         meta["stems"] = cleaned_stems
+        meta["total_size_bytes"] = total_sz
 
     meta["daw_state"] = daw_state
     _write_stem_meta_and_state(folder_path, meta)
@@ -3939,7 +4026,7 @@ def api_daw_add_empty_track(payload: DawAddEmptyTrackRequest) -> dict:
     meta = _read_stem_meta_or_404(folder_path)
     label = (payload.label or "Nova Track").strip()[:80] or "Nova Track"
     new_key = f"empty_{uuid.uuid4().hex[:6]}"
-    new_stem = {"key": new_key, "label": label, "filename": "", "size_bytes": 0, "empty": True}
+    new_stem = {"key": new_key, "label": label, "filename": "", "size_bytes": 0, "empty": True, "offset": 0.0}
 
     stems = list(meta.get("stems") or [])
     stems.append(new_stem)
@@ -4020,6 +4107,7 @@ def api_daw_delete_track(payload: DawTrackDeleteRequest) -> dict:
                 p = safe_resolve(folder_path, fn)
                 _remove_file_quiet(p)
                 _remove_file_quiet(folder_path / f".peaks_{fn}.json")
+                _remove_file_quiet(folder_path / f".peaks_{Path(fn).stem}.json")
             except Exception:
                 pass
 
@@ -4108,6 +4196,7 @@ async def api_daw_upload_track(
             try:
                 _remove_file_quiet(safe_resolve(folder_path, old_fn_to_remove))
                 _remove_file_quiet(folder_path / f".peaks_{old_fn_to_remove}.json")
+                _remove_file_quiet(folder_path / f".peaks_{Path(old_fn_to_remove).stem}.json")
             except Exception:
                 pass
 
@@ -4186,7 +4275,10 @@ def _build_reaper_rpp(
         item_guid = str(uuid.uuid4()).upper()
         rel_file = _rpp_escape(tr["file"])
         raw_dur = max(0.5, float(tr.get("duration", 180.0)))
-        length = raw_dur if baked else (raw_dur / item_rate)
+        offset_sec = float(tr.get("offset") or 0.0)
+        item_pos = max(0.0, offset_sec)
+        item_soffs = max(0.0, -offset_sec)
+        length = max(0.25, (raw_dur if baked else (raw_dur / item_rate)) - item_soffs)
         src_type = "MP3" if rel_file.lower().endswith(".mp3") else "WAVE"
         lines.extend(
             [
@@ -4200,7 +4292,7 @@ def _build_reaper_rpp(
                 "    FX 1",
                 f"    TRACKID {{{tr_guid}}}",
                 "    <ITEM",
-                "      POSITION 0",
+                f"      POSITION {item_pos:.6f}",
                 "      SNAPOFFS 0",
                 f"      LENGTH {length:.6f}",
                 "      LOOP 0",
@@ -4211,7 +4303,7 @@ def _build_reaper_rpp(
                 f"      IGUID {{{item_guid}}}",
                 f'      NAME "{name}"',
                 "      VOLPAN 1 0 1 -1",
-                "      SOFFS 0",
+                f"      SOFFS {item_soffs:.6f}",
                 f"      PLAYRATE {item_rate:.6f} 1 {item_pitch:.4f} -1 0 0.0025",
                 "      CHANMODE 0",
                 f"      <SOURCE {src_type}",
@@ -4340,6 +4432,7 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
                 "muted": tr.muted,
                 "solo": tr.solo,
                 "duration": dur,
+                "offset": max(-300.0, min(300.0, float(tr.offset or 0.0))),
             }
         )
 
@@ -4952,6 +5045,8 @@ def api_auth_me() -> dict:
 def api_auth_signup(payload: AuthSignupRequest) -> dict:
     import time
 
+    _check_rate_limit("auth_signup", str(get_settings().get("client_id") or "local"), 6, 600)
+
     email = (payload.email or "").strip().lower()
     password = payload.password or ""
     username = (payload.username or "").strip()[:40]
@@ -5006,6 +5101,8 @@ def api_auth_signup(payload: AuthSignupRequest) -> dict:
 @app.post("/api/auth/login")
 def api_auth_login(payload: AuthLoginRequest) -> dict:
     import time
+
+    _check_rate_limit("auth_login", str(get_settings().get("client_id") or "local"), 10, 300)
 
     email = (payload.email or "").strip().lower()
     password = payload.password or ""
@@ -5151,6 +5248,7 @@ def api_community_chat_list(track_id: str = "", limit: int = 50) -> dict:
 @app.post("/api/community/chat")
 def api_community_chat_create(payload: CommunityChatCreateRequest) -> dict:
     ctx = _require_auth_context()
+    _check_rate_limit("chat_post", ctx["user_id"], 1, 2)
     body = (payload.body or "").strip()[:500]
     if not body:
         raise HTTPException(status_code=400, detail="Digite uma mensagem.")
@@ -5579,6 +5677,7 @@ def api_community_delete(track_id: str) -> dict:
 @app.post("/api/community/share-download")
 def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict:
     ctx = _require_auth_context()
+    _check_rate_limit("share_upload", ctx["user_id"], 6, 600)
     shared_by = str((ctx.get("profile") or {}).get("username") or payload.shared_by or "Músico").strip()[:60]
     try:
         file_path = safe_resolve(get_downloads_dir(), payload.filename)
@@ -5667,6 +5766,7 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
     ctx = _require_auth_context()
+    _check_rate_limit("share_upload", ctx["user_id"], 6, 600)
     shared_by = str((ctx.get("profile") or {}).get("username") or payload.shared_by or "Músico").strip()[:60]
 
     try:

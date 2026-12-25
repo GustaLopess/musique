@@ -227,16 +227,20 @@ def build_dawproject_bytes(
         if is_empty:
             continue
 
+        offset_sec = float(tr.get("offset") or 0.0)
+        clip_pos = max(0.0, offset_sec)
+        clip_start = max(0.0, -offset_sec)
+        clip_dur = max(0.25, dur - clip_start)
         tr_lanes = ET.SubElement(root_lanes, "Lanes", {"track": tr_id, "timeUnit": "seconds"})
         clips = ET.SubElement(tr_lanes, "Clips")
         clip = ET.SubElement(
             clips,
             "Clip",
             {
-                "time": "0.0",
-                "duration": f"{dur:.6f}",
+                "time": f"{clip_pos:.6f}",
+                "duration": f"{clip_dur:.6f}",
                 "contentTimeUnit": "seconds",
-                "playStart": "0.0",
+                "playStart": f"{clip_start:.6f}",
                 "name": name,
             },
         )

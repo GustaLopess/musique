@@ -1,7 +1,7 @@
 {
-  "version": "4.8.0",
-  "tag": "v4.8.0",
-  "notes": "Login opcional (obrigatório para publicar/conversar na Comunidade), segurança RLS por autor/ADM, músicos online agora, chat geral, comentários por sessão, telemetria leve e Painel Web de Relatórios ADM em https://gustalopess.github.io/musique/.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.8.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.8.0/Musique-Setup.exe"
+  "version": "4.9.0",
+  "tag": "v4.9.0",
+  "notes": "Nuvem minimalista (sem barra de storage/online para usuários), perfil em bolinha com inicial, DAW com botões em ícones, fix do Criar Track Vazia, rolagem horizontal de tracks (offset) com exportação, segurança reforçada, Painel ADM completo e auto-atualização automática no celular (PWA).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.0/Musique-Setup.exe"
 }

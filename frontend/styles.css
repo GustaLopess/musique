@@ -3336,6 +3336,154 @@ input[type="range"]:hover::-moz-range-thumb {
   border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
 }
 
+/* ---------- v4.9.0: Avatar circular, Icon Buttons, Offset Drag, Announcement & Minimalist Cards ---------- */
+.btn-icon-sq {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.topbar-account-btn.is-logged-in {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 50%;
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: #fff;
+  border: 2px solid transparent;
+  display: inline-grid;
+  place-items: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.topbar-account-btn.is-logged-in.is-admin {
+  border-color: var(--accent);
+}
+
+.app-announcement {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.app-announcement.type-warning {
+  background: rgba(234, 179, 8, 0.14);
+  border-color: rgba(234, 179, 8, 0.45);
+}
+
+.app-announcement.type-success {
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+}
+
+.community-card-head-min {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.community-card-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.community-pill-tiny {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+.community-pill-tiny.is-ok {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+}
+
+.community-card-meta-min {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-wave-col {
+  position: relative;
+}
+
+.stem-wave {
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.stem-wave.is-dragging {
+  cursor: grabbing;
+}
+
+.track-offset-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #111;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.track-offset-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.track-offset-val {
+  min-width: 38px;
+  text-align: center;
+  cursor: pointer;
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+
+.track-offset-val.is-shifted {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.daw-eq-actions .btn-icon-sq.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 /* ---------- v4.8.0: Auth, Presença Online & Chat da Comunidade ---------- */
 .topbar-account-btn {
   display: inline-flex;

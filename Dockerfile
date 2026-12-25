@@ -19,6 +19,8 @@ RUN pip install --no-cache-dir -r requirements-cloud.txt
 # Copy app source
 COPY backend ./backend
 COPY frontend ./frontend
+COPY docs ./docs
+COPY version.json ./
 
 RUN mkdir -p downloads stems temp
 
