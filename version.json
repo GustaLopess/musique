@@ -1,7 +1,7 @@
 {
-  "version": "5.4.0",
-  "tag": "v5.4.0",
-  "notes": "DAW Pro estilo REAPER v7: Piano Roll interativo completo (arrastar tempo/pitch, redimensionar duração pela borda direita, excluir com botão direito/Del, duplicar Ctrl+D, transpor com setas, agulha animada 60fps e destaque visual das notas tocando), Quantizer real (Q) + Snap à Grade (G), Janela flutuante arrastável de FX e Plugins VST3 (com FX Chain, Bypass e EQ 3 Bandas), Toolbar superior 100% em ícones SVG com tooltips ricos, Jogar Bateria/MIDI direto em faixa WAV na timeline (com offset e repetições), atalhos completos de teclado (?) e nova tipografia séria (Inter + JetBrains Mono).",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.4.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.4.0/Musique-Setup.exe"
+  "version": "5.5.0",
+  "tag": "v5.5.0",
+  "notes": "Zoom Horizontal (100%-800%, Ctrl+Scroll) e Zoom Vertical (62-180px, Alt+Scroll) + tudo redimensionavel (altura individual de cada track, largura da coluna esquerda TCP e altura do Dock inferior), VST3/VSTi real funcionando (banner 1-clique para instalar pedalboard com progresso ao vivo, abrir interface grafica nativa GUI dos plugins, e renderizar MIDI/Bateria direto com Analog Lab V, Kontakt 8, MT-PowerDrumKit, Surge XT, etc.), audio zero ruido (rampas setTargetAtTime, true bypass sem DC offset, cleanup completo de LFO/nos Web Audio), Piano Roll e Bateria destacaveis em janelas flutuantes arrastaveis, visual circular/organico com Knobs rotativos reais, limpeza de codigo morto + cache DOM 60fps, e integracao total Comunidade <-> DAW.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.5.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.5.0/Musique-Setup.exe"
 }

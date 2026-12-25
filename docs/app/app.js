@@ -160,6 +160,8 @@ const state = {
     rafId: null,
     seeking: false,
     timelineZoom: 1.0,
+    trackHeight: 84,
+    tcpWidth: 252,
     gridOffset: 0.0,
     snapEnabled: true,
     gridDiv: 0.25,
@@ -1529,6 +1531,16 @@ function pollJob(jobId) {
     try {
       const job = await apiJson(`/api/jobs/${encodeSegment(jobId)}`);
       updateProgressUI(job);
+      if (job.kind === "vst_install") {
+        const pf = $("fx-win-vst-prog");
+        const pfill = $("fx-win-vst-prog-fill");
+        const stEl = $("fx-win-vst-status");
+        if (pf) pf.classList.remove("hidden");
+        if (pfill) pfill.style.width = `${Math.max(4, Math.min(100, Number(job.progress || 0)))}%`;
+        if (stEl) stEl.textContent = job.message || "Instalando Host VST3...";
+        const mSt = $("vst-host-status");
+        if (mSt) mSt.textContent = job.message || "Instalando Host VST3...";
+      }
       if (job.status === "done") {
         clearTimeout(state.pollTimer);
         state.activeJobId = null;
@@ -1571,6 +1583,9 @@ function pollJob(jobId) {
           maybeNotify("Musique", "Motor de IA instalado!");
         } else if (job.kind === "vst_install") {
           await loadVstStatus();
+          await scanVstPlugins(false);
+          updateFxWinVstHostBanner();
+          window.MusiqueStudioPro?.populateVstiSelects?.();
           showToastCard({ title: "Host VST3 instalado!", message: job.message || "Plugins .vst3 liberados!", type: "success", duration: 6000 });
         } else {
           const dlTitle = job.result?.download?.title || job.message || "Arquivo pronto!";
@@ -1578,6 +1593,12 @@ function pollJob(jobId) {
           maybeNotify("Musique — Download pronto!", dlTitle);
         }
       } else if (job.status === "error" || job.status === "cancelled") {
+        if (job.kind === "vst_install") {
+          const stEl = $("fx-win-vst-status");
+          if (stEl) stEl.textContent = job.message || "Falha ao instalar Host VST3.";
+          $("fx-win-vst-prog")?.classList.add("hidden");
+          showToast(job.message || "Falha ao instalar Host VST3.", "error");
+        }
         clearTimeout(state.pollTimer);
         state.activeJobId = null;
         state.jobStartedAt = 0;
@@ -2069,13 +2090,28 @@ function renderStemsLibrary(items) {
   }
 }
 
+/* Smooth AudioParam helper (eliminates clicks/pops/zipper noise) */
+function smoothParam(param, val, tc = 0.015) {
+  if (!param) return;
+  const ctx = state.mixer.audioCtx;
+  if (ctx && typeof param.setTargetAtTime === "function") {
+    try {
+      param.setTargetAtTime(val, ctx.currentTime, tc);
+      return;
+    } catch {}
+  }
+  try { param.value = val; } catch {}
+}
+
 /* Multitrack Mixer */
 function syncWaveformCanvasSize(track) {
   const canvas = track.canvas;
   if (!canvas) return 0;
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(120, Math.floor(rect.width || 600));
-  const h = window.innerWidth <= 860 ? 58 : 76;
+  const h = window.innerWidth <= 860
+    ? 58
+    : Math.max(46, Math.min(240, Math.floor(rect.height || track.customHeight || state.mixer.trackHeight || 84)));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
@@ -2149,15 +2185,24 @@ function stopMixerAudio() {
     cancelAnimationFrame(state.mixer.rafId);
     state.mixer.rafId = null;
   }
+  // Micro-fade master bus before pausing to avoid waveform cut clicks
+  if (state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 0.0001, 0.004);
   for (const t of state.mixer.tracks) {
-    if (t.audio) t.audio.pause();
+    if (t.audio) {
+      try { t.audio.pause(); } catch {}
+    }
   }
-  stopMetronome();
+  if (state.mixer.masterGain) {
+    setTimeout(() => {
+      if (!state.mixer.playing && state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 1.0, 0.01);
+    }, 30);
+  }
   window.MusiqueStudioPro?.onPlaybackStop?.();
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PLAY;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.add("hidden");
   if ($("master-vu-l")) $("master-vu-l").style.width = "0%";
   if ($("master-vu-r")) $("master-vu-r").style.width = "0%";
+  if ($("reaper-master-vu")) $("reaper-master-vu").style.height = "0%";
 }
 
 function closePitchPreview() {
@@ -2497,7 +2542,7 @@ function applyEqSettings() {
   const enabled = state.mixer.eqEnabled;
   state.mixer.eqNodes.forEach((node, i) => {
     if (node && node.gain) {
-      node.gain.value = enabled ? (state.mixer.eqGains[i] || 0) : 0;
+      smoothParam(node.gain, enabled ? (state.mixer.eqGains[i] || 0) : 0, 0.015);
     }
   });
   document.querySelectorAll("[data-eq-val]").forEach((el) => {
@@ -3566,7 +3611,7 @@ function populateCommunityUploadSelect(kind) {
   if (titleEl) titleEl.value = chosen?.dataset?.label || "";
 }
 
-function openCommunityUploadModal() {
+function openCommunityUploadModal(preselectFolder = null) {
   if (!state.auth.loggedIn || !state.auth.user) {
     openAuthModal("Faça login (ou crie sua conta) para publicar na Comunidade.");
     return;
@@ -3577,8 +3622,16 @@ function openCommunityUploadModal() {
   if (authorEl) {
     authorEl.value = state.auth.user.username || "Músico";
   }
-  const preferKind = (state.library.stems || []).length ? "stems" : "mp3";
+  const preferKind = preselectFolder ? "stems" : ((state.library.stems || []).length ? "stems" : "mp3");
   populateCommunityUploadSelect(preferKind);
+  if (preselectFolder && $("comm-upload-select")) {
+    const sel = $("comm-upload-select");
+    if ([...sel.options].some((o) => o.value === preselectFolder)) {
+      sel.value = preselectFolder;
+      const opt = sel.options[sel.selectedIndex];
+      if ($("comm-upload-title")) $("comm-upload-title").value = opt?.dataset?.label || "";
+    }
+  }
   modal.classList.remove("hidden");
 }
 
@@ -3950,6 +4003,7 @@ function closeMixer() {
   stopMixerAudio();
   closePitchPreview();
   clearLoop();
+  closeTrackFxWindow();
   for (const t of state.mixer.tracks) {
     if (t.audio) {
       try {
@@ -3958,7 +4012,16 @@ function closeMixer() {
         t.audio.load();
       } catch {}
     }
-    for (const node of [t.gainNode, t.panNode, t.analyser, ...(t.eqNodes || [])]) {
+    // Properly stop LFO oscillator & disconnect every Web Audio node (prevents audio leaks/glitches)
+    if (t.fxNodes) {
+      try { t.fxNodes.chorusLfo?.stop?.(); } catch {}
+      Object.values(t.fxNodes).forEach((nd) => {
+        if (nd && typeof nd.disconnect === "function") {
+          try { nd.disconnect(); } catch {}
+        }
+      });
+    }
+    for (const node of [t.srcNode, t.gainNode, t.panNode, t.analyser, ...(t.eqNodes || [])]) {
       if (node && typeof node.disconnect === "function") {
         try { node.disconnect(); } catch {}
       }
@@ -3969,6 +4032,7 @@ function closeMixer() {
   state.mixer.folder = null;
   state.mixer.markers = [];
   state.mixer.currentTime = 0;
+  tlDomCache = null;
   renderDawMarkers();
   $("mixer-tracks").innerHTML = "";
   if ($("mixer-bpm")) $("mixer-bpm").classList.add("hidden");
@@ -3982,6 +4046,8 @@ function closeMixer() {
   syncDawFloatingBar();
 }
 
+let tlDomCache = null;
+
 function applyMixerVolumes() {
   const anySolo = state.mixer.tracks.some((t) => t.solo);
   const master = Math.max(0, Math.min(1, state.mixer.master ?? 1.0));
@@ -3989,13 +4055,13 @@ function applyMixerVolumes() {
     const audible = anySolo ? t.solo && !t.muted : !t.muted;
     const effectiveVol = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
     if (t.gainNode) {
-      t.gainNode.gain.value = effectiveVol;
+      smoothParam(t.gainNode.gain, effectiveVol, 0.015);
       if (t.audio) t.audio.volume = 1.0;
     } else if (t.audio) {
       t.audio.volume = effectiveVol;
     }
     if (t.panNode) {
-      t.panNode.pan.value = Math.max(-1, Math.min(1, t.pan || 0));
+      smoothParam(t.panNode.pan, Math.max(-1, Math.min(1, t.pan || 0)), 0.015);
     }
     if (t.dbEl) {
       t.dbEl.textContent = t.empty ? "Vazia" : (audible ? volumeToDb(effectiveVol) : "-∞ dB");
@@ -4055,11 +4121,19 @@ function seekMixerTo(seconds) {
   const dur = getMasterDuration();
   const target = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
   state.mixer.currentTime = target;
+  if (state.mixer.masterGain && state.mixer.playing) {
+    smoothParam(state.mixer.masterGain.gain, 0.0001, 0.003);
+  }
   if (state.mixer.playing) {
     state.mixer.playOriginTime = target;
     state.mixer.playOriginPerf = performance.now();
   }
   syncTracksToGlobalTime(target, state.mixer.playing);
+  if (state.mixer.masterGain && state.mixer.playing) {
+    setTimeout(() => {
+      if (state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 1.0, 0.012);
+    }, 18);
+  }
   $("seek-bar").value = String(target);
   syncRangeFill($("seek-bar"));
   $("time-current").textContent = formatTimeDaw(target);
@@ -4069,13 +4143,31 @@ function seekMixerTo(seconds) {
   }
 }
 
+function getTlDomCache() {
+  if (!tlDomCache) {
+    tlDomCache = {
+      seekBar: $("seek-bar"),
+      timeTotal: $("time-total"),
+      timeCurrent: $("time-current"),
+      playhead: $("daw-playhead"),
+      gPlayhead: $("daw-global-playhead"),
+      barBeat: $("daw-lcd-barbeat"),
+      status: $("daw-play-status"),
+      vuL: $("master-vu-l"),
+      vuR: $("master-vu-r"),
+      reaperVu: $("reaper-master-vu"),
+    };
+  }
+  return tlDomCache;
+}
+
 function updateMixerTimeline() {
   if (!state.mixer.tracks.length) return;
-  const masterTrack = getMasterAudioTrack();
+  const dom = getTlDomCache();
   const duration = getMasterDuration();
   if (duration > 0) {
-    $("seek-bar").max = String(duration);
-    $("time-total").textContent = formatTimeDaw(duration);
+    if (dom.seekBar) dom.seekBar.max = String(duration);
+    if (dom.timeTotal) dom.timeTotal.textContent = formatTimeDaw(duration);
   }
   let cur = state.mixer.playing ? getCurrentMixerTime() : Number(state.mixer.currentTime || 0);
   if (state.mixer.playing && duration > 0 && cur >= duration) {
@@ -4096,38 +4188,27 @@ function updateMixerTimeline() {
     seekMixerTo(state.mixer.loopA);
   }
   if (!state.mixer.seeking) {
-    $("seek-bar").value = String(cur);
-    syncRangeFill($("seek-bar"));
-    $("time-current").textContent = formatTimeDaw(cur);
+    if (dom.seekBar) { dom.seekBar.value = String(cur); syncRangeFill(dom.seekBar); }
+    if (dom.timeCurrent) dom.timeCurrent.textContent = formatTimeDaw(cur);
   }
 
   const ratio = duration > 0 ? cur / duration : 0;
-  const playhead = $("daw-playhead");
-  if (playhead) {
-    playhead.style.left = `${(ratio * 100).toFixed(2)}%`;
+  if (dom.playhead) dom.playhead.style.left = `${(ratio * 100).toFixed(2)}%`;
+  if (dom.gPlayhead && window.innerWidth > 640) {
+    const headW = state.mixer.tcpWidth || (window.innerWidth <= 980 ? 200 : 252);
+    dom.gPlayhead.style.display = "block";
+    dom.gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
   }
-  const gPlayhead = $("daw-global-playhead");
-  if (gPlayhead && window.innerWidth > 640) {
-    const headW = window.innerWidth <= 980 ? 200 : 248;
-    gPlayhead.style.display = "block";
-    gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
-  }
-  const barBeatEl = $("daw-lcd-barbeat");
-  if (barBeatEl) {
+  if (dom.barBeat) {
     const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
     const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
-    const beatSec = 60 / bpm;
     const rel = Math.max(0, cur - gridOff);
-    const totalBeats = rel / beatSec;
-    const bar = Math.floor(totalBeats / 4) + 1;
-    const beat = Math.floor(totalBeats % 4) + 1;
-    const sub = Math.floor((totalBeats - Math.floor(totalBeats)) * 100);
-    barBeatEl.textContent = `${bar}.${beat}.${String(sub).padStart(2, "0")}`;
+    const totalBeats = rel / (60 / bpm);
+    dom.barBeat.textContent = `${Math.floor(totalBeats / 4) + 1}.${Math.floor(totalBeats % 4) + 1}.${String(Math.floor((totalBeats - Math.floor(totalBeats)) * 100)).padStart(2, "0")}`;
   }
-  const statusEl = $("daw-play-status");
-  if (statusEl) {
-    statusEl.textContent = state.mixer.playing ? "[Tocando]" : "[Parado]";
-    statusEl.classList.toggle("is-playing", Boolean(state.mixer.playing));
+  if (dom.status) {
+    dom.status.textContent = state.mixer.playing ? "[Tocando]" : "[Parado]";
+    dom.status.classList.toggle("is-playing", Boolean(state.mixer.playing));
   }
 
   if (state.mixer.playing && state.mixer.masterAnalyserL && state.mixer.masterAnalyserR) {
@@ -4142,9 +4223,9 @@ function updateMixerTimeline() {
       if (aL > pL) pL = aL;
       if (aR > pR) pR = aR;
     }
-    if ($("master-vu-l")) $("master-vu-l").style.width = `${Math.min(100, Math.round(pL * 180))}%`;
-    if ($("master-vu-r")) $("master-vu-r").style.width = `${Math.min(100, Math.round(pR * 180))}%`;
-    if ($("reaper-master-vu")) $("reaper-master-vu").style.height = `${Math.min(100, Math.round(Math.max(pL, pR) * 180))}%`;
+    if (dom.vuL) dom.vuL.style.width = `${Math.min(100, Math.round(pL * 180))}%`;
+    if (dom.vuR) dom.vuR.style.width = `${Math.min(100, Math.round(pR * 180))}%`;
+    if (dom.reaperVu) dom.reaperVu.style.height = `${Math.min(100, Math.round(Math.max(pL, pR) * 180))}%`;
   }
   for (const t of state.mixer.tracks) {
     drawWaveform(t, ratio);
@@ -4705,6 +4786,7 @@ function openMixer(stemMeta) {
       (savedTr && savedTr.fx && typeof savedTr.fx === "object") ? savedTr.fx : {}
     );
 
+    let srcNode = null;
     let gainNode = null;
     let panNode = null;
     let analyser = null;
@@ -4715,7 +4797,7 @@ function openMixer(stemMeta) {
     const ctx = ensureAudioContext();
     if (!isEmptyTrack && audio && ctx && typeof ctx.createMediaElementSource === "function") {
       try {
-        const src = ctx.createMediaElementSource(audio);
+        srcNode = ctx.createMediaElementSource(audio);
         gainNode = ctx.createGain();
         eqLow = ctx.createBiquadFilter();
         eqLow.type = "lowshelf"; eqLow.frequency.value = 100; eqLow.gain.value = initEq[0];
@@ -4727,7 +4809,7 @@ function openMixer(stemMeta) {
         analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
 
-        src.connect(gainNode);
+        srcNode.connect(gainNode);
         gainNode.connect(eqLow);
         eqLow.connect(eqMid);
         eqMid.connect(eqHigh);
@@ -4751,7 +4833,7 @@ function openMixer(stemMeta) {
           const delayNode = ctx.createDelay(1.0);
           delayNode.delayTime.value = 0.28;
           const delayFeedback = ctx.createGain();
-          delayFeedback.gain.value = 0.34;
+          delayFeedback.gain.value = Number(initFx.delay || 0) > 0.01 ? 0.34 : 0;
           const delayWet = ctx.createGain();
           delayWet.gain.value = Math.max(0, Math.min(0.65, Number(initFx.delay || 0)));
 
@@ -4797,7 +4879,7 @@ function openMixer(stemMeta) {
           chorusWet.connect(lpFilter);
           fxSum.connect(lpFilter);
 
-          fxNodes = { driveNode, compNode, delayNode, delayWet, reverbWet, lpFilter, chorusDepth, chorusWet };
+          fxNodes = { driveNode, compNode, delayNode, delayFeedback, delayWet, convolver, reverbWet, lpFilter, chorusDelay, chorusLfo, chorusDepth, chorusWet };
           lastNode = lpFilter;
         } catch {
           fxNodes = null;
@@ -4870,6 +4952,7 @@ function openMixer(stemMeta) {
       fxBypass: false,
       fxNodes,
       fxBtn,
+      srcNode,
       gainNode,
       panNode,
       analyser,
@@ -5299,7 +5382,48 @@ function openMixer(stemMeta) {
       waveCol.appendChild(offsetBadge);
     }
 
-    strip.append(headCol, waveCol);
+    const panKnob = createRotaryKnob({
+      min: -1, max: 1, value: initPan, defaultValue: 0, small: true, title: "Pan Stereo (arraste vertical • duplo clique centraliza)",
+      onChange: (nv) => {
+        track.pan = nv;
+        panSlider.value = String(nv);
+        panText.textContent = Math.abs(nv) < 0.04 ? "C" : (nv < 0 ? `L${Math.round(-nv * 100)}` : `R${Math.round(nv * 100)}`);
+        applyMixerVolumes();
+      },
+    });
+    panWrap.replaceChildren(panKnob.el, panText);
+
+    const resizeHandle = document.createElement("div");
+    resizeHandle.className = "track-resize-handle";
+    resizeHandle.title = "Arraste para aumentar/diminuir a altura desta faixa";
+    let rState = null;
+    resizeHandle.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      rState = { id: e.pointerId, startY: e.clientY, startH: strip.getBoundingClientRect().height || state.mixer.trackHeight || 84 };
+      resizeHandle.classList.add("is-resizing");
+      resizeHandle.setPointerCapture?.(e.pointerId);
+    });
+    resizeHandle.addEventListener("pointermove", (e) => {
+      if (!rState || e.pointerId !== rState.id) return;
+      const nextH = Math.max(58, Math.min(240, Math.round(rState.startH + (e.clientY - rState.startY))));
+      track.customHeight = nextH;
+      strip.style.height = `${nextH}px`;
+      strip.style.minHeight = `${nextH}px`;
+      if (!track.empty && track.audio) {
+        syncWaveformCanvasSize(track);
+        const dur = getMasterDuration();
+        drawWaveform(track, dur > 0 ? getCurrentMixerTime() / dur : 0, true);
+      }
+    });
+    const endResize = (e) => {
+      if (!rState || (e && e.pointerId !== rState.id)) return;
+      rState = null;
+      resizeHandle.classList.remove("is-resizing");
+    };
+    resizeHandle.addEventListener("pointerup", endResize);
+    resizeHandle.addEventListener("pointercancel", endResize);
+
+    strip.append(headCol, waveCol, resizeHandle);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
     if (!isEmptyTrack && !isVirtualTrack) loadTrackPeaks(stemMeta.folder, track);
@@ -5364,6 +5488,7 @@ function toggleMixerPlay() {
   // Gently pause ambient music when listening to the mixer so they don't clash
   if (ambient.playing) stopAmbient(false);
   ensureAudioContext();
+  if (state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 1.0, 0.01);
   state.mixer.playing = true;
   state.mixer.playOriginTime = target;
   state.mixer.playOriginPerf = performance.now();
@@ -5574,6 +5699,7 @@ function bindEvents() {
     if (e.key === "Escape") {
       if ($("daw-fx-window")) $("daw-fx-window").classList.add("hidden");
       if ($("modal-shortcuts")) $("modal-shortcuts").classList.add("hidden");
+      window.MusiqueStudioPro?.dockAllDetached?.();
       if ($("changelog-modal")) $("changelog-modal").classList.add("hidden");
       if ($("update-alert-modal")) $("update-alert-modal").classList.add("hidden");
       if ($("daw-export-modal")) $("daw-export-modal").classList.add("hidden");
@@ -5693,9 +5819,16 @@ function bindEvents() {
   if ($("btn-daw-cloud-toggle")) $("btn-daw-cloud-toggle").addEventListener("click", () => window.MusiqueStudioPro?.toggleCloudDrawer?.());
   if ($("btn-daw-cloud-close")) $("btn-daw-cloud-close").addEventListener("click", () => $("daw-cloud-drawer")?.classList.add("hidden"));
   if ($("btn-daw-cloud-open-tab")) $("btn-daw-cloud-open-tab").addEventListener("click", () => switchTab("community"));
-  if ($("btn-daw-cloud-share")) $("btn-daw-cloud-share").addEventListener("click", openCommunityUploadModal);
-  if ($("btn-tl-zoom-in")) $("btn-tl-zoom-in").addEventListener("click", () => adjustTimelineZoom(0.25));
-  if ($("btn-tl-zoom-out")) $("btn-tl-zoom-out").addEventListener("click", () => adjustTimelineZoom(-0.25));
+  if ($("btn-daw-cloud-share")) {
+    $("btn-daw-cloud-share").addEventListener("click", async () => {
+      if (state.mixer.folder) await saveDawStateToServer(true);
+      openCommunityUploadModal(state.mixer.folder || null);
+    });
+  }
+  if ($("btn-tl-zoom-in")) $("btn-tl-zoom-in").addEventListener("click", () => adjustTimelineZoom(0.4));
+  if ($("btn-tl-zoom-out")) $("btn-tl-zoom-out").addEventListener("click", () => adjustTimelineZoom(-0.4));
+  if ($("btn-tl-vzoom-in")) $("btn-tl-vzoom-in").addEventListener("click", () => adjustVerticalZoom(16));
+  if ($("btn-tl-vzoom-out")) $("btn-tl-vzoom-out").addEventListener("click", () => adjustVerticalZoom(-16));
   if ($("btn-hub-open-studio")) $("btn-hub-open-studio").addEventListener("click", () => switchTab("daw"));
   if ($("btn-hub-mod-studio")) $("btn-hub-mod-studio").addEventListener("click", () => switchTab("daw"));
   if ($("btn-hub-mod-stems")) {
@@ -7355,19 +7488,63 @@ function getSharedReverbImpulse(ctx, seconds = 1.5, decay = 2.4) {
 }
 
 function makeDriveCurve(amount) {
-  const k = Math.max(0, Number(amount || 0)) * 90;
-  const samples = 256;
+  const amt = Math.max(0, Number(amount || 0));
+  if (amt < 0.01) return null; // True bypass: zero DC offset / zero harmonic noise
+  const k = amt * 90;
+  const samples = 4097; // Odd count -> exact 0.0 at center!
   const curve = new Float32Array(samples);
-  if (k < 0.01) {
-    for (let i = 0; i < samples; i++) curve[i] = (i * 2) / samples - 1;
-    return curve;
-  }
   const deg = Math.PI / 180;
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / samples - 1;
+    const x = (i * 2) / (samples - 1) - 1;
     curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x));
   }
   return curve;
+}
+
+function createRotaryKnob({ min = 0, max = 1, value = 0, defaultValue = 0, small = false, title = "", onChange = () => {} }) {
+  let cur = Math.max(min, Math.min(max, Number(value) || 0));
+  const el = document.createElement("div");
+  el.className = `studio-knob${small ? " sm" : ""}`;
+  if (title) el.title = title;
+  const cap = document.createElement("div");
+  cap.className = "studio-knob-cap";
+  el.appendChild(cap);
+
+  const updateVisual = () => {
+    const pct = (cur - min) / Math.max(0.0001, max - min);
+    el.style.setProperty("--knob-pct", String(Math.round(pct * 100)));
+    el.style.setProperty("--knob-deg", `${(-135 + pct * 270).toFixed(1)}deg`);
+  };
+  updateVisual();
+
+  let drag = null;
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    drag = { id: e.pointerId, startY: e.clientY, startVal: cur };
+    el.setPointerCapture?.(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const range = max - min;
+    const sens = e.shiftKey ? 0.002 : 0.0065;
+    cur = Math.max(min, Math.min(max, drag.startVal + (drag.startY - e.clientY) * range * sens));
+    updateVisual();
+    onChange(cur);
+  });
+  const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  el.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    cur = defaultValue;
+    updateVisual();
+    onChange(cur);
+  });
+  return {
+    el,
+    setValue(v) { cur = Math.max(min, Math.min(max, Number(v) || 0)); updateVisual(); },
+  };
 }
 
 function applyTrackFx(track) {
@@ -7378,24 +7555,26 @@ function applyTrackFx(track) {
     try {
       track.fxNodes.driveNode.curve = makeDriveCurve(bypass ? 0 : (fx.drive || 0));
       const compAmt = bypass ? 0 : Math.max(0, Math.min(1, Number(fx.comp || 0)));
-      track.fxNodes.compNode.threshold.value = -compAmt * 30;
-      track.fxNodes.compNode.ratio.value = 1 + compAmt * 11;
-      track.fxNodes.delayWet.gain.value = bypass ? 0 : Math.max(0, Math.min(0.65, Number(fx.delay || 0)));
-      track.fxNodes.reverbWet.gain.value = bypass ? 0 : Math.max(0, Math.min(0.65, Number(fx.reverb || 0)));
+      smoothParam(track.fxNodes.compNode.threshold, -compAmt * 30, 0.02);
+      smoothParam(track.fxNodes.compNode.ratio, 1 + compAmt * 11, 0.02);
+      const dly = bypass ? 0 : Math.max(0, Math.min(0.65, Number(fx.delay || 0)));
+      smoothParam(track.fxNodes.delayWet.gain, dly, 0.02);
+      if (track.fxNodes.delayFeedback) smoothParam(track.fxNodes.delayFeedback.gain, dly > 0.01 ? 0.34 : 0, 0.025);
+      smoothParam(track.fxNodes.reverbWet.gain, bypass ? 0 : Math.max(0, Math.min(0.65, Number(fx.reverb || 0))), 0.025);
       if (track.fxNodes.lpFilter) {
         const fNorm = bypass ? 1 : Math.max(0.05, Math.min(1, Number(fx.filter ?? 1)));
-        track.fxNodes.lpFilter.frequency.value = 300 * Math.pow(20000 / 300, fNorm);
+        smoothParam(track.fxNodes.lpFilter.frequency, 300 * Math.pow(20000 / 300, fNorm), 0.02);
       }
       if (track.fxNodes.chorusWet && track.fxNodes.chorusDepth) {
         const ch = bypass ? 0 : Math.max(0, Math.min(0.6, Number(fx.chorus || 0)));
-        track.fxNodes.chorusWet.gain.value = ch;
-        track.fxNodes.chorusDepth.gain.value = 0.004 * ch;
+        smoothParam(track.fxNodes.chorusWet.gain, ch, 0.02);
+        smoothParam(track.fxNodes.chorusDepth.gain, 0.004 * ch, 0.02);
       }
     } catch {}
   }
   if (track.eqNodes && track.eqNodes.length === 3) {
     for (let i = 0; i < 3; i++) {
-      if (track.eqNodes[i]) track.eqNodes[i].gain.value = bypass ? 0 : Number(track.eqGains?.[i] || 0);
+      if (track.eqNodes[i]) smoothParam(track.eqNodes[i].gain, bypass ? 0 : Number(track.eqGains?.[i] || 0), 0.015);
     }
   }
   if (track.fxBtn) {
@@ -7528,34 +7707,28 @@ function renderFxWinControls() {
   }
 
   rtWrap.innerHTML = "";
-  const slidersRef = {};
+  rtWrap.classList.add("knobs-grid");
+  const knobsRef = {};
   for (const def of fxDefs) {
-    const val = Number(tr.fx?.[def.key] ?? (def.key === "filter" ? 1 : 0));
-    const box = document.createElement("div"); box.className = "fw-param"; box.dataset.fwFx = def.key;
-    const head = document.createElement("div"); head.className = "fw-param-head";
-    const nm = document.createElement("span"); nm.textContent = def.label;
+    const defReset = def.key === "filter" ? 1 : 0;
+    const val = Number(tr.fx?.[def.key] ?? defReset);
+    const wrap = document.createElement("div"); wrap.className = "studio-knob-wrap"; wrap.dataset.fwFx = def.key;
     const vl = document.createElement("strong"); vl.className = "fw-val";
     vl.textContent = `${Math.round(val * def.scale)}${def.unit}`;
-    head.append(nm, vl);
-    const sl = document.createElement("input");
-    sl.type = "range"; sl.min = "0"; sl.max = String(def.max); sl.step = "0.01"; sl.value = String(val);
-    sl.addEventListener("input", () => {
-      const nv = Number(sl.value);
-      tr.fx[def.key] = nv;
-      vl.textContent = `${Math.round(nv * def.scale)}${def.unit}`;
-      applyTrackFx(tr);
-      renderFxChainList();
-      syncRangeFill(sl);
+    const knob = createRotaryKnob({
+      min: 0, max: def.max, value: val, defaultValue: defReset,
+      title: `${def.label} (arraste vertical • duplo clique zera)`,
+      onChange: (nv) => {
+        tr.fx[def.key] = nv;
+        vl.textContent = `${Math.round(nv * def.scale)}${def.unit}`;
+        applyTrackFx(tr);
+        renderFxChainList();
+      },
     });
-    sl.addEventListener("dblclick", () => {
-      const rv = def.key === "filter" ? 1 : 0;
-      sl.value = String(rv); tr.fx[def.key] = rv;
-      vl.textContent = `${Math.round(rv * def.scale)}${def.unit}`;
-      applyTrackFx(tr); renderFxChainList(); syncRangeFill(sl);
-    });
-    slidersRef[def.key] = { sl, vl, def };
-    box.append(head, sl);
-    rtWrap.appendChild(box);
+    const nm = document.createElement("span"); nm.className = "fw-knob-label"; nm.textContent = def.label;
+    knobsRef[def.key] = { knob, vl, def };
+    wrap.append(knob.el, nm, vl);
+    rtWrap.appendChild(wrap);
   }
 
   presetsWrap.innerHTML = "";
@@ -7566,11 +7739,10 @@ function renderFxWinControls() {
     pb.textContent = pName;
     pb.addEventListener("click", () => {
       tr.fx = Object.assign({}, vals);
-      Object.entries(slidersRef).forEach(([k, { sl, vl, def }]) => {
+      Object.entries(knobsRef).forEach(([k, { knob, vl, def }]) => {
         const v = Number(tr.fx[k] ?? 0);
-        sl.value = String(v);
+        knob.setValue(v);
         vl.textContent = `${Math.round(v * def.scale)}${def.unit}`;
-        syncRangeFill(sl);
       });
       applyTrackFx(tr);
       renderFxChainList();
@@ -7596,6 +7768,16 @@ function resetTrackFxAndEq(tr) {
   saveDawStateToServer(true);
 }
 
+function updateFxWinVstHostBanner() {
+  const box = $("fx-win-vst-install-box");
+  if (!box) return;
+  const needInstall = !state.vstHostInstalled && window.__MUSIQUE_WEB_MODE__ !== true;
+  box.classList.toggle("hidden", !needInstall);
+  if (needInstall && $("fx-win-vst-status")) {
+    $("fx-win-vst-status").textContent = "Host VST3 não instalado (clique para ativar seus plugins)";
+  }
+}
+
 function openTrackFxWindow(track, initialTab = "rt") {
   if (!track) return;
   const win = $("daw-fx-window");
@@ -7610,6 +7792,7 @@ function openTrackFxWindow(track, initialTab = "rt") {
   $("fx-win-pane-rt")?.classList.toggle("hidden", initialTab === "vst");
   $("fx-win-pane-vst")?.classList.toggle("hidden", initialTab !== "vst");
   populateFxWinVstSelect();
+  updateFxWinVstHostBanner();
   if (initialTab === "eq") {
     const eqEl = $("fx-win-eq-grid");
     eqEl?.classList.add("fw-highlight");
@@ -7679,12 +7862,50 @@ function initFloatingFxWindow() {
   });
   $("btn-fx-win-reset")?.addEventListener("click", () => resetTrackFxAndEq(currentFxWindowTrack));
   $("btn-fx-win-vst-mgr")?.addEventListener("click", openVstManagerModal);
+  $("btn-fx-win-vst-install")?.addEventListener("click", installVstHost);
+
+  $("btn-fx-win-vst-editor")?.addEventListener("click", async () => {
+    const p = $("fx-win-vst-select")?.value;
+    if (!p) { showToast("Escolha um plugin .vst3 primeiro.", "info"); return; }
+    if (!state.vstHostInstalled) {
+      updateFxWinVstHostBanner();
+      showToast("Instale o Host VST3 primeiro (botão acima).", "info");
+      return;
+    }
+    const btn = $("btn-fx-win-vst-editor");
+    btn.disabled = true; btn.textContent = "Aberto...";
+    try {
+      const data = await apiJson("/api/daw/vst/open-editor", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: p }),
+      });
+      currentFxVstPath = data.path;
+      currentFxVstParams = {};
+      (data.parameters || []).forEach((prm) => {
+        currentFxVstParams[prm.name] = prm.is_boolean ? Boolean(prm.raw_value) : Number(prm.raw_value || 0);
+      });
+      const kindBadge = $("fx-win-vst-kind");
+      if (kindBadge) {
+        kindBadge.classList.remove("hidden");
+        kindBadge.textContent = data.is_instrument ? "Instrumento VSTi" : "Efeito VST3";
+      }
+      showToast(`Parâmetros de ${data.name} atualizados!`);
+    } catch (err) {
+      showToast(err.message || "Falha ao abrir interface VST3.", "error");
+    } finally {
+      btn.disabled = false; btn.textContent = "Abrir Interface";
+    }
+  });
 
   $("btn-fx-win-vst-load")?.addEventListener("click", async () => {
     const p = $("fx-win-vst-select")?.value;
     const btn = $("btn-fx-win-vst-load");
     const paramsGrid = $("fx-win-vst-params");
     if (!p) { showToast("Escolha um plugin .vst3 primeiro.", "info"); return; }
+    if (!state.vstHostInstalled) {
+      updateFxWinVstHostBanner();
+      showToast("Clique em 'Instalar Host VST3' acima para ativar plugins .vst3.", "info");
+      return;
+    }
     btn.disabled = true; btn.textContent = "...";
     try {
       const data = await apiJson("/api/daw/vst/inspect", {
@@ -7692,6 +7913,11 @@ function initFloatingFxWindow() {
       });
       currentFxVstPath = data.path;
       currentFxVstParams = {};
+      const kindBadge = $("fx-win-vst-kind");
+      if (kindBadge) {
+        kindBadge.classList.remove("hidden");
+        kindBadge.textContent = data.is_instrument ? "Instrumento VSTi" : "Efeito VST3";
+      }
       paramsGrid.innerHTML = "";
       paramsGrid.classList.remove("hidden");
       const list = data.parameters || [];
@@ -7779,6 +8005,68 @@ function initFloatingFxWindow() {
   $("modal-shortcuts")?.addEventListener("click", (e) => {
     if (e.target === $("modal-shortcuts")) $("modal-shortcuts").classList.add("hidden");
   });
+
+  // TCP width resizer & Dock height resizer & Wheel Zoom (Ctrl=H, Alt=V)
+  const tcpRes = $("daw-tcp-resizer");
+  const panel = $("mixer-panel");
+  if (tcpRes && panel) {
+    let tDrag = null;
+    tcpRes.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      tDrag = { id: e.pointerId, startX: e.clientX, startW: state.mixer.tcpWidth || 252 };
+      tcpRes.classList.add("is-resizing");
+      tcpRes.setPointerCapture?.(e.pointerId);
+    });
+    tcpRes.addEventListener("pointermove", (e) => {
+      if (!tDrag || e.pointerId !== tDrag.id) return;
+      const nw = Math.max(190, Math.min(380, Math.round(tDrag.startW + (e.clientX - tDrag.startX))));
+      state.mixer.tcpWidth = nw;
+      panel.style.setProperty("--tcp-width", `${nw}px`);
+    });
+    const endT = (e) => {
+      if (!tDrag || (e && e.pointerId !== tDrag.id)) return;
+      tDrag = null;
+      tcpRes.classList.remove("is-resizing");
+    };
+    tcpRes.addEventListener("pointerup", endT);
+    tcpRes.addEventListener("pointercancel", endT);
+  }
+
+  const dockRes = $("daw-dock-resizer");
+  const dock = $("daw-studio-dock");
+  if (dockRes && dock) {
+    let dDrag = null;
+    dockRes.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      dDrag = { id: e.pointerId, startY: e.clientY, startH: dock.getBoundingClientRect().height || 232 };
+      dockRes.classList.add("is-resizing");
+      dockRes.setPointerCapture?.(e.pointerId);
+    });
+    dockRes.addEventListener("pointermove", (e) => {
+      if (!dDrag || e.pointerId !== dDrag.id) return;
+      const nh = Math.max(140, Math.min(Math.round(window.innerHeight * 0.72), Math.round(dDrag.startH + (dDrag.startY - e.clientY))));
+      dock.style.flex = `0 0 ${nh}px`;
+      dock.classList.remove("is-collapsed");
+      $("daw-dock-body")?.classList.remove("hidden");
+    });
+    const endD = (e) => {
+      if (!dDrag || (e && e.pointerId !== dDrag.id)) return;
+      dDrag = null;
+      dockRes.classList.remove("is-resizing");
+    };
+    dockRes.addEventListener("pointerup", endD);
+    dockRes.addEventListener("pointercancel", endD);
+  }
+
+  $("daw-timeline-scroll")?.addEventListener("wheel", (e) => {
+    if (e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      adjustTimelineZoom(e.deltaY < 0 ? 0.4 : -0.4);
+    } else if (e.altKey || (e.ctrlKey && e.shiftKey)) {
+      e.preventDefault();
+      adjustVerticalZoom(e.deltaY < 0 ? 14 : -14);
+    }
+  }, { passive: false });
 }
 
 const FX_PRESETS = {
@@ -7788,256 +8076,6 @@ const FX_PRESETS = {
   Baixo: { drive: 0.22, comp: 0.6, delay: 0, reverb: 0.05, filter: 0.62, chorus: 0 },
   Sala: { drive: 0, comp: 0.2, delay: 0.18, reverb: 0.45, filter: 0.9, chorus: 0.15 },
 };
-
-function populateTrackVstSelect(drawerEl) {
-  const sel = drawerEl?.querySelector(".vst-plugin-select");
-  if (!sel) return;
-  const cur = sel.value;
-  sel.innerHTML = '<option value="">Selecionar plugin .vst3...</option>';
-  for (const p of state.vstPlugins || []) {
-    const opt = document.createElement("option");
-    opt.value = p.path;
-    opt.textContent = p.name;
-    sel.appendChild(opt);
-  }
-  if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
-}
-
-function buildTrackFxDrawer(track, folder, fxBtn) {
-  const drawer = document.createElement("div");
-  drawer.className = "track-fx-drawer hidden";
-
-  const tabs = document.createElement("div");
-  tabs.className = "fx-tabs";
-  const tabRt = document.createElement("button");
-  tabRt.type = "button";
-  tabRt.className = "fx-tab-btn active";
-  tabRt.textContent = "FX Tempo Real";
-  const tabVst = document.createElement("button");
-  tabVst.type = "button";
-  tabVst.className = "fx-tab-btn";
-  tabVst.textContent = "VST3 (PC)";
-  tabs.append(tabRt, tabVst);
-
-  // Pane 1: Real-time FX
-  const paneRt = document.createElement("div");
-  const presetsRow = document.createElement("div");
-  presetsRow.className = "fx-presets";
-  const grid = document.createElement("div");
-  grid.className = "fx-grid";
-
-  const fxDefs = [
-    { key: "drive", label: "Drive", max: 1, scale: 100, unit: "%" },
-    { key: "comp", label: "Comp", max: 1, scale: 100, unit: "%" },
-    { key: "delay", label: "Delay", max: 0.6, scale: 100, unit: "%" },
-    { key: "reverb", label: "Reverb", max: 0.6, scale: 100, unit: "%" },
-    { key: "chorus", label: "Chorus", max: 0.6, scale: 100, unit: "%" },
-    { key: "filter", label: "Filtro LP", max: 1, scale: 100, unit: "%" },
-  ];
-  const fxSliders = {};
-  for (const def of fxDefs) {
-    const item = document.createElement("div");
-    item.className = "fx-knob-item";
-    const sm = document.createElement("small");
-    const initVal = Number(track.fx?.[def.key] || 0);
-    sm.textContent = `${def.label}: ${Math.round(initVal * def.scale)}${def.unit}`;
-    const sl = document.createElement("input");
-    sl.type = "range";
-    sl.min = "0";
-    sl.max = String(def.max);
-    sl.step = "0.01";
-    sl.value = String(initVal);
-    sl.addEventListener("input", () => {
-      track.fx[def.key] = Number(sl.value);
-      sm.textContent = `${def.label}: ${Math.round(Number(sl.value) * def.scale)}${def.unit}`;
-      applyTrackFx(track);
-      syncRangeFill(sl);
-    });
-    fxSliders[def.key] = { sl, sm, def };
-    item.append(sm, sl);
-    grid.appendChild(item);
-  }
-
-  Object.entries(FX_PRESETS).forEach(([pName, vals]) => {
-    const pb = document.createElement("button");
-    pb.type = "button";
-    pb.className = "fx-preset-btn";
-    pb.textContent = pName;
-    pb.addEventListener("click", () => {
-      track.fx = Object.assign({}, vals);
-      Object.entries(fxSliders).forEach(([k, { sl, sm, def }]) => {
-        const v = Number(track.fx[k] || 0);
-        sl.value = String(v);
-        sm.textContent = `${def.label}: ${Math.round(v * def.scale)}${def.unit}`;
-        syncRangeFill(sl);
-      });
-      applyTrackFx(track);
-    });
-    presetsRow.appendChild(pb);
-  });
-  paneRt.append(presetsRow, grid);
-
-  // Pane 2: Native VST3 (Windows PC via pedalboard)
-  const paneVst = document.createElement("div");
-  paneVst.className = "hidden";
-  const vstRow = document.createElement("div");
-  vstRow.className = "vst-controls-row";
-  const vstSel = document.createElement("select");
-  vstSel.className = "compact-select vst-plugin-select";
-  vstSel.style.flex = "1";
-  const btnLoadVst = document.createElement("button");
-  btnLoadVst.type = "button";
-  btnLoadVst.className = "btn btn-secondary btn-xs";
-  btnLoadVst.textContent = "Carregar";
-  vstRow.append(vstSel, btnLoadVst);
-
-  const paramsGrid = document.createElement("div");
-  paramsGrid.className = "vst-params-grid hidden";
-  const vstActions = document.createElement("div");
-  vstActions.className = "vst-controls-row";
-  vstActions.style.marginTop = "6px";
-  const btnApplyVst = document.createElement("button");
-  btnApplyVst.type = "button";
-  btnApplyVst.className = "btn btn-primary btn-xs";
-  btnApplyVst.textContent = "Aplicar na Faixa";
-  const btnRevertVst = document.createElement("button");
-  btnRevertVst.type = "button";
-  btnRevertVst.className = "btn btn-ghost btn-xs";
-  btnRevertVst.textContent = "Reverter";
-  const btnMgr = document.createElement("button");
-  btnMgr.type = "button";
-  btnMgr.className = "btn btn-ghost btn-xs";
-  btnMgr.textContent = "Gerenciar";
-  btnMgr.addEventListener("click", openVstManagerModal);
-  vstActions.append(btnApplyVst, btnRevertVst, btnMgr);
-
-  let loadedVstParams = {};
-  let loadedVstPath = "";
-
-  btnLoadVst.addEventListener("click", async () => {
-    const p = vstSel.value;
-    if (!p) { showToast("Escolha um plugin .vst3 primeiro.", "info"); return; }
-    btnLoadVst.disabled = true;
-    btnLoadVst.textContent = "...";
-    try {
-      const data = await apiJson("/api/daw/vst/inspect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: p }),
-      });
-      loadedVstPath = data.path;
-      loadedVstParams = {};
-      paramsGrid.innerHTML = "";
-      paramsGrid.classList.remove("hidden");
-      const list = data.parameters || [];
-      if (!list.length) {
-        paramsGrid.innerHTML = '<small class="muted">Sem parâmetros ajustáveis expostos.</small>';
-      } else {
-        for (const prm of list) {
-          loadedVstParams[prm.name] = prm.is_boolean ? Boolean(prm.raw_value) : Number(prm.raw_value || 0);
-          const row = document.createElement("div");
-          row.className = "vst-param-item";
-          const lbl = document.createElement("span");
-          lbl.textContent = `${prm.label}: ${prm.value}`;
-          if (prm.is_boolean) {
-            const chk = document.createElement("input");
-            chk.type = "checkbox";
-            chk.checked = Boolean(prm.raw_value);
-            chk.addEventListener("change", () => {
-              loadedVstParams[prm.name] = chk.checked;
-              lbl.textContent = `${prm.label}: ${chk.checked ? "On" : "Off"}`;
-            });
-            row.append(lbl, chk);
-          } else {
-            const inp = document.createElement("input");
-            inp.type = "range";
-            inp.min = String(prm.min_value ?? 0);
-            inp.max = String(prm.max_value ?? 1);
-            inp.step = "0.01";
-            inp.value = String(prm.raw_value ?? 0);
-            inp.addEventListener("input", () => {
-              loadedVstParams[prm.name] = Number(inp.value);
-              lbl.textContent = `${prm.label}: ${Number(inp.value).toFixed(2)}`;
-            });
-            row.append(lbl, inp);
-          }
-          paramsGrid.appendChild(row);
-        }
-      }
-      showToast(`Plugin ${data.name} carregado!`);
-    } catch (err) {
-      showToast(err.message || "Falha ao inspecionar VST3.", "error");
-    } finally {
-      btnLoadVst.disabled = false;
-      btnLoadVst.textContent = "Carregar";
-    }
-  });
-
-  btnApplyVst.addEventListener("click", async () => {
-    if (track.empty || !track.filename) {
-      showToast("Carregue um áudio nesta faixa antes de aplicar VST3.", "info");
-      return;
-    }
-    const p = loadedVstPath || vstSel.value;
-    if (!p) { showToast("Selecione e carregue um plugin VST3.", "info"); return; }
-    btnApplyVst.disabled = true;
-    btnApplyVst.textContent = "Renderizando...";
-    try {
-      await apiJson("/api/daw/vst/render-track", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder, filename: track.filename, plugin_path: p, params: loadedVstParams, dry_wet: 1.0 }),
-      });
-      if (track.audio) {
-        const base = `/api/files/stem/${encodeSegment(folder)}/${encodeSegment(track.filename)}`;
-        track.audio.src = `${base}?t=${Date.now()}`;
-        track.audio.load();
-      }
-      loadTrackPeaks(folder, track);
-      showToast("VST3 aplicado na faixa! Backup original preservado.");
-    } catch (err) {
-      showToast(err.message || "Erro ao aplicar VST3.", "error");
-    } finally {
-      btnApplyVst.disabled = false;
-      btnApplyVst.textContent = "Aplicar na Faixa";
-    }
-  });
-
-  btnRevertVst.addEventListener("click", async () => {
-    if (track.empty || !track.filename) return;
-    try {
-      await apiJson("/api/daw/vst/revert-track", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder, filename: track.filename }),
-      });
-      if (track.audio) {
-        const base = `/api/files/stem/${encodeSegment(folder)}/${encodeSegment(track.filename)}`;
-        track.audio.src = `${base}?t=${Date.now()}`;
-        track.audio.load();
-      }
-      loadTrackPeaks(folder, track);
-      showToast("Faixa revertida para o áudio original!");
-    } catch (err) {
-      showToast(err.message || "Nenhum original encontrado.", "info");
-    }
-  });
-
-  paneVst.append(vstRow, paramsGrid, vstActions);
-
-  tabRt.addEventListener("click", () => {
-    tabRt.classList.add("active"); tabVst.classList.remove("active");
-    paneRt.classList.remove("hidden"); paneVst.classList.add("hidden");
-  });
-  tabVst.addEventListener("click", () => {
-    tabVst.classList.add("active"); tabRt.classList.remove("active");
-    paneVst.classList.remove("hidden"); paneRt.classList.add("hidden");
-    populateTrackVstSelect(drawer);
-  });
-
-  drawer.append(tabs, paneRt, paneVst);
-  return drawer;
-}
 
 function renderHub() {
   const aiBadge = $("hub-ai-badge");
@@ -8093,45 +8131,6 @@ async function createNewDawProject() {
     showToast(`Projeto "${rawName.trim()}" criado!`);
   } catch (err) {
     showToast(err.message || "Erro ao criar projeto.", "error");
-  }
-}
-
-function playMetronomeClick(accent) {
-  const ctx = ensureAudioContext();
-  if (!ctx) return;
-  const osc = ctx.createOscillator();
-  const g = ctx.createGain();
-  osc.type = "triangle";
-  osc.frequency.value = accent ? 1000 : 720;
-  g.gain.setValueAtTime(accent ? 0.16 : 0.09, ctx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
-  osc.connect(g);
-  g.connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + 0.06);
-}
-
-function startMetronome() {
-  stopMetronome();
-  state.mixer.metronomeBeat = 0;
-  const bpm = Math.max(40, Math.min(240, Number(state.mixer.targetBpm || 120)));
-  const intervalMs = Math.max(200, Math.round(60000 / bpm));
-  playMetronomeClick(true);
-  state.mixer.metronomeBeat = 1;
-  state.mixer.metronomeTimer = setInterval(() => {
-    if (!state.mixer.metronomeEnabled || (!state.mixer.playing && !state.mixer.recording)) {
-      stopMetronome();
-      return;
-    }
-    playMetronomeClick(state.mixer.metronomeBeat % 4 === 0);
-    state.mixer.metronomeBeat = (state.mixer.metronomeBeat + 1) % 4;
-  }, intervalMs);
-}
-
-function stopMetronome() {
-  if (state.mixer.metronomeTimer) {
-    clearInterval(state.mixer.metronomeTimer);
-    state.mixer.metronomeTimer = null;
   }
 }
 
@@ -8201,7 +8200,6 @@ async function toggleDawRecording() {
     state.mixer.recording = true;
     if (btn) { btn.classList.add("is-recording"); btn.setAttribute("aria-pressed", "true"); }
     rec.start();
-    if (state.mixer.metronomeEnabled) startMetronome();
     if (state.mixer.tracks.some((t) => !t.empty && t.audio) && !state.mixer.playing) {
       toggleMixerPlay();
     }
@@ -8277,8 +8275,9 @@ async function scanVstPlugins(notify = false) {
     renderVstModalMeta();
     renderVstPluginsList();
     renderHub();
-    document.querySelectorAll(".track-fx-drawer").forEach(populateTrackVstSelect);
     populateFxWinVstSelect();
+    updateFxWinVstHostBanner();
+    window.MusiqueStudioPro?.populateVstiSelects?.();
     if (notify) showToast(`${state.vstPlugins.length} plugin(s) VST3 encontrado(s)!`);
   } catch (err) {
     if (notify) showToast(err.message || "Falha ao escanear VST3.", "error");
@@ -8311,10 +8310,13 @@ async function installVstHost() {
   try {
     const { job_id } = await apiJson("/api/daw/vst/install-host", { method: "POST" });
     if (job_id) {
-      $("modal-vst-manager")?.classList.add("hidden");
       state.activeJobId = job_id;
       setBusy(true);
       pollJob(job_id);
+      const pf = $("fx-win-vst-prog");
+      if (pf) pf.classList.remove("hidden");
+      if ($("vst-host-status")) $("vst-host-status").textContent = "Instalando Host VST3 (pedalboard)...";
+      if ($("fx-win-vst-status")) $("fx-win-vst-status").textContent = "Instalando Host VST3 (pedalboard)...";
       showToast("Instalando Host VST3 (pedalboard)...", "info");
     }
   } catch (err) {
@@ -8385,19 +8387,38 @@ function setGridOffset(seconds) {
   saveDawStateToServer(true);
 }
 
-function adjustTimelineZoom(delta) {
-  state.mixer.timelineZoom = Math.max(1.0, Math.min(4.0, Math.round(((state.mixer.timelineZoom || 1.0) + delta) * 100) / 100));
-  const inner = $("daw-timeline-inner");
-  if (inner) inner.style.setProperty("--tl-width", `${Math.round(state.mixer.timelineZoom * 100)}%`);
-  if ($("tl-zoom-label")) $("tl-zoom-label").textContent = `${Math.round(state.mixer.timelineZoom * 100)}%`;
+function refreshAllTrackWaveforms() {
   const dur = getMasterDuration();
-  if (dur > 0) buildDawRuler(dur);
   const cur = getCurrentMixerTime();
   const ratio = dur > 0 ? cur / dur : 0;
   for (const t of state.mixer.tracks) {
     if (!t.empty && t.audio) { syncWaveformCanvasSize(t); drawWaveform(t, ratio, true); }
     if (t.previewEl) positionVirtualClip(t, dur);
   }
+}
+
+function adjustTimelineZoom(delta) {
+  state.mixer.timelineZoom = Math.max(1.0, Math.min(8.0, Math.round(((state.mixer.timelineZoom || 1.0) + delta) * 100) / 100));
+  const inner = $("daw-timeline-inner");
+  if (inner) inner.style.setProperty("--tl-width", `${Math.round(state.mixer.timelineZoom * 100)}%`);
+  if ($("tl-zoom-label")) $("tl-zoom-label").textContent = `${Math.round(state.mixer.timelineZoom * 100)}%`;
+  const dur = getMasterDuration();
+  if (dur > 0) buildDawRuler(dur);
+  refreshAllTrackWaveforms();
+}
+
+function adjustVerticalZoom(deltaPx) {
+  state.mixer.trackHeight = Math.max(62, Math.min(180, Math.round((state.mixer.trackHeight || 84) + deltaPx)));
+  const panel = $("mixer-panel");
+  if (panel) panel.style.setProperty("--track-h", `${state.mixer.trackHeight}px`);
+  if ($("tl-vzoom-label")) $("tl-vzoom-label").textContent = `${state.mixer.trackHeight}px`;
+  for (const t of state.mixer.tracks) {
+    if (!t.customHeight && t.stripEl) {
+      t.stripEl.style.height = `${state.mixer.trackHeight}px`;
+      t.stripEl.style.minHeight = `${state.mixer.trackHeight}px`;
+    }
+  }
+  requestAnimationFrame(refreshAllTrackWaveforms);
 }
 
 window.__MUSIQUE_APP__ = {
@@ -8421,6 +8442,8 @@ window.__MUSIQUE_APP__ = {
   getMasterDuration,
   getCurrentMixerTime,
   openShortcutsModal,
+  openTrackComments,
+  getVstPlugins: () => [...(state.vstPlugins || [])],
   switchTab,
   apiJson,
   showToast,

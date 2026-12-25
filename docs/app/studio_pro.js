@@ -309,7 +309,8 @@
       out.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 1.65);
       oscs.push(o1, o2);
     }
-    const stopAt = t0 + dur * 1.7 + 0.05;
+    const stopAt = t0 + dur * 1.7 + 0.06;
+    out.gain.setValueAtTime(0.0001, stopAt - 0.015);
     oscs.forEach((o) => { o.start(t0); o.stop(stopAt); });
   }
 
@@ -328,33 +329,33 @@
     if (key === "kick") {
       const o = ctx.createOscillator(); const g = ctx.createGain();
       o.type = "sine"; o.frequency.setValueAtTime(145, t0); o.frequency.exponentialRampToValueAtTime(40, t0 + 0.14);
-      g.gain.setValueAtTime(0.72 * gs, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
-      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.3);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.72 * gs, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.31);
     } else if (key === "snare") {
       const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, 0.2);
       const flt = ctx.createBiquadFilter(); flt.type = "highpass"; flt.frequency.value = 1200;
-      const g = ctx.createGain(); g.gain.setValueAtTime(0.3 * gs, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
-      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.3 * gs, t0 + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0); n.stop(t0 + 0.19);
       const o = ctx.createOscillator(); const og = ctx.createGain();
       o.type = "triangle"; o.frequency.setValueAtTime(190, t0); o.frequency.exponentialRampToValueAtTime(110, t0 + 0.08);
-      og.gain.setValueAtTime(0.26 * gs, t0); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
-      o.connect(og); og.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.12);
+      og.gain.setValueAtTime(0.0001, t0); og.gain.linearRampToValueAtTime(0.26 * gs, t0 + 0.003); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+      o.connect(og); og.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.13);
     } else if (key === "clap") {
       const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, 0.18);
       const flt = ctx.createBiquadFilter(); flt.type = "bandpass"; flt.frequency.value = 1800; flt.Q.value = 1.6;
-      const g = ctx.createGain(); g.gain.setValueAtTime(0.32 * gs, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
-      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.32 * gs, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0); n.stop(t0 + 0.18);
     } else if (key === "ch" || key === "oh") {
       const dur = key === "oh" ? 0.24 : 0.06;
       const n = ctx.createBufferSource(); n.buffer = makeNoiseBuffer(ctx, dur);
       const flt = ctx.createBiquadFilter(); flt.type = "highpass"; flt.frequency.value = 6500;
-      const g = ctx.createGain(); g.gain.setValueAtTime(0.16 * gs, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.16 * gs, t0 + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      n.connect(flt); flt.connect(g); g.connect(ctx.destination); n.start(t0); n.stop(t0 + dur + 0.02);
     } else {
       const o = ctx.createOscillator(); const g = ctx.createGain();
       o.type = "sine"; o.frequency.setValueAtTime(620, t0); o.frequency.exponentialRampToValueAtTime(340, t0 + 0.07);
-      g.gain.setValueAtTime(0.2 * gs, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
-      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.1);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.2 * gs, t0 + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.12);
     }
   }
 
@@ -503,10 +504,12 @@
     const g = ctx.createGain();
     osc.type = "triangle";
     osc.frequency.value = accent ? 1050 : 720;
-    g.gain.setValueAtTime(accent ? 0.16 : 0.08, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.045);
+    const t0 = ctx.currentTime;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(accent ? 0.16 : 0.08, t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.048);
     osc.connect(g); g.connect(ctx.destination);
-    osc.start(); osc.stop(ctx.currentTime + 0.055);
+    osc.start(t0); osc.stop(t0 + 0.06);
   }
 
   function updatePlayheadVisuals(relSongSec) {
@@ -1117,11 +1120,48 @@
     }
   }
 
-  /* ==================== BOUNCE DRUMS / MIDI TO AUDIO TRACK (WITH OFFSET) ==================== */
+  /* ==================== VSTi HELPERS & BOUNCE DRUMS / MIDI TO AUDIO TRACK (WITH OFFSET) ==================== */
+  function populateVstiSelects() {
+    const plugins = app().getVstPlugins ? app().getVstPlugins() : (app().state?.vstPlugins || []);
+    [
+      ["pr-vsti-select", "Synth Interno"],
+      ["drum-vsti-select", "808 Interno"],
+    ].forEach(([selId, defLabel]) => {
+      const sel = $(selId);
+      if (!sel) return;
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">${defLabel}</option>`;
+      plugins.forEach((p) => {
+        const opt = document.createElement("option");
+        opt.value = p.path;
+        opt.textContent = p.name;
+        sel.appendChild(opt);
+      });
+      if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    });
+  }
+
+  async function openVstiGui(selectId) {
+    const sel = $(selectId);
+    const p = sel?.value;
+    if (!p) { app().showToast?.("Selecione um plugin VSTi (.vst3) na lista ao lado primeiro.", "info"); return; }
+    try {
+      app().showToast?.("Abrindo interface nativa do VSTi... Feche a janela do plugin para aplicar.", "info");
+      const data = await app().apiJson("/api/daw/vst/open-editor", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: p }),
+      });
+      app().showToast?.(`VSTi ${data.name} fechado e pronto para renderizar!`);
+    } catch (err) {
+      app().showToast?.(err.message || "Falha ao abrir interface VSTi.", "error");
+    }
+  }
+
   async function renderSelectedVirtualToWav(kind) {
     const tr = getSelectedTrack(kind);
     if (!tr || !app().state?.mixer?.folder) { app().showToast?.("Selecione uma faixa primeiro.", "info"); return; }
     const loopSel = $(kind === "drums" ? "drum-bounce-loops" : "midi-bounce-loops");
+    const vstiSel = $(kind === "drums" ? "drum-vsti-select" : "pr-vsti-select");
+    const vstiPath = vstiSel?.value || "";
     const loopMode = loopSel?.value || "4";
     const bpm = getBpm();
     const beatSec = 60 / bpm;
@@ -1136,45 +1176,72 @@
       const songDur = Math.max(oneLoopSec, Number(app().getMasterDuration?.() || oneLoopSec * 4));
       loopCount = Math.max(1, Math.min(64, Math.ceil(songDur / oneLoopSec)));
     }
-    const dur = Math.min(360, oneLoopSec * loopCount + 0.6);
-    const sr = Math.min(48000, pro.projectConfig.sample_rate || 44100);
-    const off = new OfflineAudioContext(2, Math.ceil(sr * dur), sr);
-
-    if (kind === "midi") {
-      const notes = ensureTrackNotes(tr);
-      if (!notes.length) { app().showToast?.("Crie pelo menos uma nota antes de jogar na faixa.", "info"); return; }
-      const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
-      for (let lp = 0; lp < loopCount; lp++) {
-        const baseT = lp * totalBeats * beatSec;
-        for (const n of notes) {
-          const t0 = baseT + Number(n.start || 0) * beatSec;
-          if (t0 >= dur) continue;
-          const vel = Math.max(0.05, Math.min(1, Number(n.velocity ?? 0.85)));
-          playSynthNote(off, n.midi, tr.instrument || "piano", t0, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.42 * vel);
-        }
-      }
-    } else {
-      const swing = Math.max(0, Math.min(0.45, Number(tr.swing || 0)));
-      for (let lp = 0; lp < loopCount; lp++) {
-        const baseT = lp * oneLoopSec;
-        for (let s = 0; s < stepsCount; s++) {
-          const t0 = baseT + s * stepSec + (s % 2 === 1 ? swing * stepSec : 0);
-          if (t0 >= dur) continue;
-          DRUM_ROWS.forEach((r) => {
-            const val = Number(tr.pattern?.[r.key]?.[s] || 0);
-            if (val > 0) playDrumHit(off, r.key, t0, val >= 2 ? 1.32 : 0.92);
-          });
-        }
-      }
-    }
+    const targetOffset = Math.max(0, Number(tr.offset || 0)) > 0.01
+      ? Number(tr.offset || 0)
+      : Math.max(0, Number(app().getCurrentMixerTime?.() || 0));
 
     const btn = $(kind === "drums" ? "btn-drum-render" : "btn-midi-render");
     if (btn) btn.disabled = true;
     try {
+      // Real VSTi rendering on PC via pedalboard!
+      if (vstiPath) {
+        const payload = {
+          folder: app().state.mixer.folder,
+          plugin_path: vstiPath,
+          bpm,
+          bars: Math.max(1, Number(tr.bars || 1)),
+          loop_count: loopCount,
+          label: `${tr.label} (VSTi)`,
+          offset: targetOffset,
+          sample_rate: Math.min(48000, pro.projectConfig.sample_rate || 44100),
+          notes: kind === "midi" ? ensureTrackNotes(tr) : null,
+          drum_pattern: kind === "drums" ? (tr.pattern || {}) : null,
+          drum_steps: stepsCount,
+          swing: Number(tr.swing || 0),
+        };
+        app().showToast?.("Renderizando com plugin VSTi real...", "info");
+        const data = await app().apiJson("/api/daw/vst/render-midi", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+        });
+        await app().loadLibrary?.();
+        if (data.stems) app().openMixer?.(data.stems);
+        app().showToast?.(`"${data.track?.label || tr.label}" renderizada via VSTi e jogada na timeline!`);
+        return;
+      }
+
+      const dur = Math.min(360, oneLoopSec * loopCount + 0.6);
+      const sr = Math.min(48000, pro.projectConfig.sample_rate || 44100);
+      const off = new OfflineAudioContext(2, Math.ceil(sr * dur), sr);
+
+      if (kind === "midi") {
+        const notes = ensureTrackNotes(tr);
+        if (!notes.length) { app().showToast?.("Crie pelo menos uma nota antes de jogar na faixa.", "info"); return; }
+        const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
+        for (let lp = 0; lp < loopCount; lp++) {
+          const baseT = lp * totalBeats * beatSec;
+          for (const n of notes) {
+            const t0 = baseT + Number(n.start || 0) * beatSec;
+            if (t0 >= dur) continue;
+            const vel = Math.max(0.05, Math.min(1, Number(n.velocity ?? 0.85)));
+            playSynthNote(off, n.midi, tr.instrument || "piano", t0, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.42 * vel);
+          }
+        }
+      } else {
+        const swing = Math.max(0, Math.min(0.45, Number(tr.swing || 0)));
+        for (let lp = 0; lp < loopCount; lp++) {
+          const baseT = lp * oneLoopSec;
+          for (let s = 0; s < stepsCount; s++) {
+            const t0 = baseT + s * stepSec + (s % 2 === 1 ? swing * stepSec : 0);
+            if (t0 >= dur) continue;
+            DRUM_ROWS.forEach((r) => {
+              const val = Number(tr.pattern?.[r.key]?.[s] || 0);
+              if (val > 0) playDrumHit(off, r.key, t0, val >= 2 ? 1.32 : 0.92);
+            });
+          }
+        }
+      }
+
       const wav = encodeAudioBufferToWavBlob(await off.startRendering());
-      const targetOffset = Math.max(0, Number(tr.offset || 0)) > 0.01
-        ? Number(tr.offset || 0)
-        : Math.max(0, Number(app().getCurrentMixerTime?.() || 0));
       const fd = new FormData();
       fd.append("folder", app().state.mixer.folder);
       fd.append("label", `${tr.label} (Áudio)`);
@@ -1274,39 +1341,132 @@
     }
   }
 
-  /* ==================== CLOUD DRAWER, CONSOLE MIXER, CHORDS, TUNER, MIDI & CATALOG ==================== */
+  /* ==================== CLOUD DRAWER (SEARCH + PUBLISHED BADGE + COMMENTS) ==================== */
+  let cachedCloudTracks = [];
+
+  function renderCloudDrawerItems(query = "") {
+    const list = $("daw-cloud-drawer-list");
+    if (!list) return;
+    const q = String(query || "").trim().toLowerCase();
+    const curTitle = String($("mixer-title")?.textContent || "").trim().toLowerCase();
+    const curMatch = cachedCloudTracks.find((t) => String(t.title || "").trim().toLowerCase() === curTitle) || null;
+    const badge = $("daw-cloud-current-badge");
+    const commBtn = $("btn-daw-cloud-comments");
+    if (badge) {
+      if (curMatch) {
+        badge.classList.remove("hidden");
+        badge.textContent = "✓ Publicado na Comunidade";
+      } else {
+        badge.classList.add("hidden");
+      }
+    }
+    if (commBtn) {
+      commBtn.classList.toggle("hidden", !curMatch);
+      commBtn.onclick = () => { if (curMatch) app().openTrackComments?.(curMatch); };
+    }
+
+    const rows = cachedCloudTracks
+      .filter((t) => !q || String(t.title || "").toLowerCase().includes(q) || String(t.shared_by || "").toLowerCase().includes(q))
+      .slice(0, 16);
+    if (!rows.length) { list.innerHTML = '<small class="muted-sm">Nenhuma sessão encontrada.</small>'; return; }
+    list.innerHTML = "";
+    rows.forEach((tr) => {
+      const chip = document.createElement("div"); chip.className = "daw-cloud-chip";
+      const st = document.createElement("strong"); st.textContent = tr.title || "Sem título";
+      const sm = document.createElement("small"); sm.className = "muted-sm";
+      sm.textContent = `por ${tr.shared_by || "Anônimo"}${tr.bpm ? ` • ${Math.round(tr.bpm)} BPM` : ""}`;
+      const row = document.createElement("div"); row.style.display = "flex"; row.style.gap = "5px";
+      const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn btn-secondary btn-xs";
+      btn.textContent = tr.installed ? "Abrir" : "Baixar & Abrir";
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await app().apiJson(`/api/community/import/${encodeURIComponent(tr.id)}`, { method: "POST" });
+          await app().loadLibrary?.();
+          if (res.stems) app().openMixer?.(res.stems);
+          $("daw-cloud-drawer")?.classList.add("hidden");
+          app().showToast?.(`"${tr.title}" aberta no Studio!`);
+        } catch (e) { app().showToast?.(e.message || "Erro ao abrir da nuvem.", "error"); }
+      });
+      const cBtn = document.createElement("button"); cBtn.type = "button"; cBtn.className = "btn btn-ghost btn-xs";
+      cBtn.textContent = "💬"; cBtn.title = "Comentários desta sessão";
+      cBtn.addEventListener("click", () => app().openTrackComments?.(tr));
+      row.append(btn, cBtn);
+      chip.append(st, sm, row);
+      list.appendChild(chip);
+    });
+  }
+
   async function toggleCloudDrawer() {
     const dr = $("daw-cloud-drawer");
     if (!dr) return;
     dr.classList.toggle("hidden");
     if (dr.classList.contains("hidden")) return;
-    const list = $("daw-cloud-drawer-list");
-    if (!list) return;
     try {
       const d = await app().apiJson("/api/community/tracks");
-      const rows = (d.tracks || []).slice(0, 12);
-      if (!rows.length) { list.innerHTML = '<small class="muted-sm">Nenhuma sessão na nuvem ainda.</small>'; return; }
-      list.innerHTML = "";
-      rows.forEach((tr) => {
-        const chip = document.createElement("div"); chip.className = "daw-cloud-chip";
-        const st = document.createElement("strong"); st.textContent = tr.title || "Sem título";
-        const sm = document.createElement("small"); sm.className = "muted-sm";
-        sm.textContent = `por ${tr.shared_by || "Anônimo"}${tr.bpm ? ` • ${Math.round(tr.bpm)} BPM` : ""}`;
-        const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn btn-secondary btn-xs";
-        btn.textContent = tr.installed ? "Abrir Sessão" : "Baixar & Abrir";
-        btn.addEventListener("click", async () => {
-          try {
-            const res = await app().apiJson(`/api/community/import/${encodeURIComponent(tr.id)}`, { method: "POST" });
-            await app().loadLibrary?.();
-            if (res.stems) app().openMixer?.(res.stems);
-            dr.classList.add("hidden");
-            app().showToast?.(`"${tr.title}" aberta no Studio!`);
-          } catch (e) { app().showToast?.(e.message || "Erro ao abrir da nuvem.", "error"); }
-        });
-        chip.append(st, sm, btn);
-        list.appendChild(chip);
+      cachedCloudTracks = Array.isArray(d.tracks) ? d.tracks : [];
+      renderCloudDrawerItems($("daw-cloud-search")?.value || "");
+    } catch {
+      const list = $("daw-cloud-drawer-list");
+      if (list) list.innerHTML = '<small class="muted-sm">Falha ao carregar nuvem.</small>';
+    }
+  }
+
+  /* ==================== DETACHABLE FLOATING WINDOWS (PIANO ROLL & DRUMS) ==================== */
+  function toggleDetachPane(paneId) {
+    const pane = $(paneId);
+    if (!pane) return;
+    const willDetach = !pane.classList.contains("daw-detached-win");
+    if (willDetach) {
+      pane.classList.remove("hidden");
+      pane.classList.add("daw-detached-win");
+      openDockTab("console"); // keep Mixer visible underneath!
+      if (paneId === "dock-pane-pianoroll") {
+        renderPianoRoll();
+        if (!pro.prScrolledOnce) scrollPianoRollToC4();
+      } else if (paneId === "dock-pane-drums") {
+        renderDrumGrid();
+      }
+    } else {
+      pane.classList.remove("daw-detached-win");
+      pane.style.left = ""; pane.style.top = "";
+      openDockTab(paneId === "dock-pane-pianoroll" ? "pianoroll" : "drums");
+    }
+  }
+
+  function dockAllDetached() {
+    ["dock-pane-pianoroll", "dock-pane-drums"].forEach((id) => {
+      const el = $(id);
+      if (el && el.classList.contains("daw-detached-win")) {
+        el.classList.remove("daw-detached-win");
+        el.style.left = ""; el.style.top = "";
+        if (pro.activeDockTab !== (id === "dock-pane-pianoroll" ? "pianoroll" : "drums")) {
+          el.classList.add("hidden");
+        }
+      }
+    });
+  }
+
+  function initDetachedWindowDragging() {
+    document.querySelectorAll(".daw-detach-hdr").forEach((hdr) => {
+      const paneId = hdr.dataset.dragPane;
+      const pane = $(paneId);
+      if (!pane) return;
+      let drag = null;
+      hdr.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button") || !pane.classList.contains("daw-detached-win")) return;
+        const r = pane.getBoundingClientRect();
+        drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+        hdr.setPointerCapture?.(e.pointerId);
       });
-    } catch { list.innerHTML = '<small class="muted-sm">Falha ao carregar nuvem.</small>'; }
+      hdr.addEventListener("pointermove", (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        pane.style.left = `${Math.max(8, Math.min(window.innerWidth - 180, e.clientX - drag.dx))}px`;
+        pane.style.top = `${Math.max(8, Math.min(window.innerHeight - 80, e.clientY - drag.dy))}px`;
+      });
+      const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+      hdr.addEventListener("pointerup", end);
+      hdr.addEventListener("pointercancel", end);
+    });
   }
 
   function updateLcd() {
@@ -1566,7 +1726,14 @@
       if (pro.activeDockTab === "pianoroll" && !pro.prScrolledOnce) scrollPianoRollToC4();
     };
     $("btn-dock-expand")?.addEventListener("click", toggleExpand);
-    $("btn-pr-popout")?.addEventListener("click", toggleExpand);
+    $("btn-pr-popout")?.addEventListener("click", () => toggleDetachPane("dock-pane-pianoroll"));
+    $("btn-pr-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-pianoroll"));
+    $("btn-drum-popout")?.addEventListener("click", () => toggleDetachPane("dock-pane-drums"));
+    $("btn-drum-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-drums"));
+    $("btn-pr-vsti-gui")?.addEventListener("click", () => openVstiGui("pr-vsti-select"));
+    $("btn-drum-vsti-gui")?.addEventListener("click", () => openVstiGui("drum-vsti-select"));
+    $("daw-cloud-search")?.addEventListener("input", (e) => renderCloudDrawerItems(e.target.value));
+    initDetachedWindowDragging();
     $("btn-dock-collapse")?.addEventListener("click", () => {
       const dock = $("daw-studio-dock");
       const body = $("daw-dock-body");
@@ -1727,6 +1894,7 @@
     });
 
     bindPianoRollCanvas();
+    populateVstiSelects();
     loadAudioDevices(false);
     initWebMidi(false);
     updateLcd();
@@ -1737,6 +1905,7 @@
       if (meta?.project_config) pro.projectConfig = Object.assign({}, pro.projectConfig, meta.project_config);
       else if (meta?.daw_state?.project_config) pro.projectConfig = Object.assign({}, pro.projectConfig, meta.daw_state.project_config);
       updateLcd();
+      populateVstiSelects();
       renderConsoleMixer();
       renderChordHelper();
       openDockTab("console");
@@ -1749,6 +1918,8 @@
     onPlaybackStop,
     selectVirtualTrack,
     openDockTab,
+    dockAllDetached,
+    populateVstiSelects,
     addMidiTrack: () => addVirtualTrack("midi"),
     addDrumTrack: () => addVirtualTrack("drums"),
     quantizeNow: quantizeSelectedOrAll,

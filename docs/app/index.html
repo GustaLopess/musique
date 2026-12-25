@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.4.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.4.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.4.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.4.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.5.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.5.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.5.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.5.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.4.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.5.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -582,13 +582,22 @@
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
                 </button>
                 <span class="daw-tb-sep" aria-hidden="true"></span>
-                <span class="tl-zoom-ctrl">
-                  <button type="button" id="btn-tl-zoom-out" class="daw-icon-btn daw-icon-btn-sm" data-tip="Diminuir zoom da timeline • -" aria-label="Diminuir zoom">
+                <span class="tl-zoom-ctrl" data-tip="Zoom Horizontal • Ctrl+Scroll">
+                  <button type="button" id="btn-tl-zoom-out" class="daw-icon-btn daw-icon-btn-sm" data-tip="Diminuir zoom horizontal • -" aria-label="Diminuir zoom horizontal">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
                   </button>
                   <small id="tl-zoom-label">100%</small>
-                  <button type="button" id="btn-tl-zoom-in" class="daw-icon-btn daw-icon-btn-sm" data-tip="Aumentar zoom da timeline • +" aria-label="Aumentar zoom">
+                  <button type="button" id="btn-tl-zoom-in" class="daw-icon-btn daw-icon-btn-sm" data-tip="Aumentar zoom horizontal • +" aria-label="Aumentar zoom horizontal">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                </span>
+                <span class="tl-zoom-ctrl" data-tip="Zoom Vertical (altura das faixas) • Alt+Scroll">
+                  <button type="button" id="btn-tl-vzoom-out" class="daw-icon-btn daw-icon-btn-sm" data-tip="Diminuir altura das faixas" aria-label="Diminuir altura das faixas">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 15 12 20 17 15"/><line x1="5" y1="7" x2="19" y2="7"/></svg>
+                  </button>
+                  <small id="tl-vzoom-label">84px</small>
+                  <button type="button" id="btn-tl-vzoom-in" class="daw-icon-btn daw-icon-btn-sm" data-tip="Esticar altura das faixas" aria-label="Aumentar altura das faixas">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 9 12 4 17 9"/><line x1="5" y1="17" x2="19" y2="17"/></svg>
                   </button>
                 </span>
                 <button type="button" id="btn-daw-shortcuts" class="daw-icon-btn" data-tip="Atalhos de teclado • ?" aria-label="Atalhos de teclado">
@@ -627,10 +636,15 @@
 
             <div id="daw-cloud-drawer" class="daw-cloud-drawer hidden">
               <div class="daw-cloud-drawer-head">
-                <strong>Nuvem do Projeto &amp; Comunidade</strong>
+                <div class="daw-cloud-head-left">
+                  <strong>Nuvem &amp; Comunidade</strong>
+                  <span id="daw-cloud-current-badge" class="badge hidden"></span>
+                </div>
                 <div class="btn-row-wrap">
+                  <input type="text" id="daw-cloud-search" class="daw-cloud-search" placeholder="Filtrar sessões..." autocomplete="off" />
+                  <button type="button" id="btn-daw-cloud-comments" class="btn btn-ghost btn-xs hidden">Comentários</button>
                   <button type="button" id="btn-daw-cloud-share" class="btn btn-primary btn-xs">Publicar este Projeto</button>
-                  <button type="button" id="btn-daw-cloud-open-tab" class="btn btn-secondary btn-xs">Abrir Nuvem Completa</button>
+                  <button type="button" id="btn-daw-cloud-open-tab" class="btn btn-secondary btn-xs">Nuvem Completa</button>
                   <button type="button" id="btn-daw-cloud-close" class="btn btn-ghost btn-xs">&times;</button>
                 </div>
               </div>
@@ -659,7 +673,10 @@
               <div class="daw-timeline-scroll" id="daw-timeline-scroll">
                 <div class="daw-timeline-canvas-inner" id="daw-timeline-inner">
                   <div class="daw-timeline-head">
-                    <div class="daw-track-head-label"><span>FAIXAS (M • S • E • FX)</span></div>
+                    <div class="daw-track-head-label">
+                      <span>FAIXAS (M • S • E • FX)</span>
+                      <div id="daw-tcp-resizer" class="daw-tcp-resizer" title="Arraste para redimensionar a largura das faixas"></div>
+                    </div>
                     <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
                   </div>
                   <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
@@ -737,6 +754,9 @@
               </div>
             </div>
 
+            <!-- Alça de redimensionamento vertical do Dock -->
+            <div id="daw-dock-resizer" class="daw-dock-resizer" title="Arraste para esticar ou recolher o painel inferior"></div>
+
             <!-- ZONA 4: Dock Inferior (Mixer / Piano Roll Interativo / Bateria / Ferramentas) -->
             <div id="daw-studio-dock" class="daw-studio-dock">
               <div class="dock-head">
@@ -763,8 +783,18 @@
                 </div>
 
                 <div id="dock-pane-pianoroll" class="dock-pane hidden">
+                  <div class="daw-detach-hdr" data-drag-pane="dock-pane-pianoroll">
+                    <strong>Piano Roll (MIDI)</strong>
+                    <button type="button" id="btn-pr-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar de volta ao painel inferior" aria-label="Acoplar Piano Roll">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    </button>
+                  </div>
                   <div class="dock-toolbar pr-toolbar">
                     <select id="midi-instrument" class="compact-select" data-tip="Instrumento MIDI"><option value="piano">Grand Piano</option><option value="rhodes">Electric Rhodes</option><option value="lead">Synth Lead</option><option value="bass">Sub Bass</option><option value="pad">Warm Pad</option></select>
+                    <select id="pr-vsti-select" class="compact-select" data-tip="Usar Plugin VSTi instalado (PC)"><option value="">Synth Interno</option></select>
+                    <button type="button" id="btn-pr-vsti-gui" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Abrir tela nativa do plugin VSTi" aria-label="Abrir interface VSTi">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="3" y1="9" x2="21" y2="9"/><circle cx="7" cy="6" r="1"/></svg>
+                    </button>
                     <select id="midi-bars" class="compact-select" data-tip="Duração em compassos"><option value="1" selected>1 comp.</option><option value="2">2 comp.</option><option value="4">4 comp.</option><option value="8">8 comp.</option></select>
                     <span class="daw-tb-sep" aria-hidden="true"></span>
                     <select id="pr-quantize-grid" class="compact-select" data-tip="Grade de Quantização"><option value="1">Q 1/4</option><option value="0.5">Q 1/8</option><option value="0.25" selected>Q 1/16</option><option value="0.125">Q 1/32</option><option value="0.3333">Q 1/8T</option><option value="0">Livre</option></select>
@@ -797,10 +827,10 @@
                     </button>
                     <span class="daw-tb-sep" aria-hidden="true"></span>
                     <select id="midi-bounce-loops" class="compact-select" data-tip="Repetições ao jogar MIDI em faixa de áudio"><option value="1">1x</option><option value="2">2x</option><option value="4" selected>4x</option><option value="8">8x</option><option value="full">Música toda</option></select>
-                    <button type="button" id="btn-midi-render" class="daw-icon-btn daw-icon-btn-sm daw-icon-accent tip-top" data-tip="Jogar MIDI em faixa de áudio WAV na timeline" aria-label="Jogar MIDI na faixa">
+                    <button type="button" id="btn-midi-render" class="daw-icon-btn daw-icon-btn-sm daw-icon-accent tip-top" data-tip="Jogar MIDI (ou VSTi) em faixa WAV na timeline" aria-label="Jogar MIDI na faixa">
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-6 3 12 3-14 3 10 2-2h4"/></svg>
                     </button>
-                    <button type="button" id="btn-pr-popout" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Ampliar / Restaurar Piano Roll" aria-label="Ampliar Piano Roll">
+                    <button type="button" id="btn-pr-popout" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Destacar Piano Roll em janela flutuante" aria-label="Destacar Piano Roll">
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="15 3 21 3 21 9"/><line x1="14" y1="10" x2="21" y2="3"/></svg>
                     </button>
                     <span id="pr-status-hint" class="pr-status-hint">Clique cria • Arraste move • Borda direita redimensiona • Dir. exclui</span>
@@ -822,14 +852,21 @@
                       </div>
                     </div>
                   </div>
-                  <div class="virtual-piano-wrap hidden">
-                    <div id="virtual-piano-keys" class="virtual-piano" aria-label="Teclado MIDI virtual"></div>
-                  </div>
                 </div>
 
                 <div id="dock-pane-drums" class="dock-pane hidden">
+                  <div class="daw-detach-hdr" data-drag-pane="dock-pane-drums">
+                    <strong>Bateria (Step Sequencer)</strong>
+                    <button type="button" id="btn-drum-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar de volta ao painel inferior" aria-label="Acoplar Bateria">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    </button>
+                  </div>
                   <div class="dock-toolbar">
                     <select id="drum-preset" class="compact-select" data-tip="Preset de batida"><option value="">Preset...</option><option value="pop">Pop / Rock</option><option value="trap">Trap 808</option><option value="lofi">Lo-Fi</option><option value="funkbr">Funk BR</option><option value="reggaeton">Reggaeton</option><option value="house">House</option></select>
+                    <select id="drum-vsti-select" class="compact-select" data-tip="Usar plugin de bateria VSTi (ex.: MT-PowerDrumKit)"><option value="">808 Interno</option></select>
+                    <button type="button" id="btn-drum-vsti-gui" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Abrir tela nativa do plugin de bateria VSTi" aria-label="Abrir interface VSTi Bateria">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="3" y1="9" x2="21" y2="9"/><circle cx="7" cy="6" r="1"/></svg>
+                    </button>
                     <select id="drum-steps-count" class="compact-select" data-tip="Número de passos do loop"><option value="16" selected>16 steps</option><option value="32">32 steps</option></select>
                     <label class="dock-check" title="Swing nos passos pares"><span>Swing</span><input type="range" id="drum-swing" min="0" max="0.45" step="0.05" value="0" style="width:72px;" /></label>
                     <button type="button" id="btn-drum-humanize" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Aplicar acentos de groove (Shift+clique alterna acento)" aria-label="Aplicar groove">
@@ -840,8 +877,11 @@
                     </button>
                     <span class="daw-tb-sep" aria-hidden="true"></span>
                     <select id="drum-bounce-loops" class="compact-select" data-tip="Quantas vezes repetir ao jogar na timeline"><option value="1">1x</option><option value="2">2x</option><option value="4" selected>4x</option><option value="8">8x</option><option value="full">Música toda</option></select>
-                    <button type="button" id="btn-drum-render" class="daw-icon-btn daw-icon-btn-sm daw-icon-accent tip-top" data-tip="Jogar bateria em uma faixa de áudio WAV na timeline para alinhar livremente" aria-label="Jogar bateria na faixa">
+                    <button type="button" id="btn-drum-render" class="daw-icon-btn daw-icon-btn-sm daw-icon-accent tip-top" data-tip="Jogar bateria (ou VSTi) em faixa WAV na timeline" aria-label="Jogar bateria na faixa">
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-6 3 12 3-14 3 10 2-2h4"/></svg>
+                    </button>
+                    <button type="button" id="btn-drum-popout" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Destacar Bateria em janela flutuante" aria-label="Destacar Bateria">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="15 3 21 3 21 9"/><line x1="14" y1="10" x2="21" y2="3"/></svg>
                     </button>
                     <span class="pr-status-hint">Clique no nome p/ ouvir • Shift+clique = acento • Jogue na faixa para alinhar no ouvido</span>
                     <button type="button" id="btn-drum-play" class="hidden"></button>
@@ -1135,7 +1175,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.4.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.5.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1221,7 +1261,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.4.0</h3>
+                  <h3>Novidades da v5.5.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1468,8 +1508,21 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.4.0</span>
+            <span class="mode-badge">v5.5.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Zoom Horizontal (100%–800%) + Zoom Vertical (62–180px) + Tudo Redimensionável:</strong> use <code>Ctrl+Scroll</code> para zoom horizontal, <code>Alt+Scroll</code> (ou botões <code>84px</code>) para esticar verticalmente, arraste a <strong>borda inferior de cada faixa</strong> para redimensioná-la individualmente, arraste a divisória das tracks (TCP) e a borda superior do Dock!</li>
+            <li><strong>VST3 &amp; VSTi Realmente Funcionando:</strong> banner com instalação 1-clique do host <code>pedalboard</code> e barra de progresso ao vivo direto na janela FX, botão <strong>Abrir Interface</strong> para abrir a janela gráfica nativa do plugin e suporte a <strong>Instrumentos VSTi</strong> (<code>Analog Lab V</code>, <code>Kontakt 8</code>, <code>MT-PowerDrumKit</code>, <code>Surge XT</code>, etc.) direto no Piano Roll e na Bateria!</li>
+            <li><strong>Zero Ruídos / Estalos de Áudio:</strong> rampas suaves <code>setTargetAtTime</code> em todos os volumes, pan, EQ e FX, bypass real no Drive (sem DC offset), cleanup completo de osciladores LFO/nós Web Audio ao fechar sessão e envelopes suaves no synth/metrônomo.</li>
+            <li><strong>Janelas Flutuantes Destacáveis:</strong> destaque tanto o <strong>Piano Roll</strong> quanto a <strong>Bateria</strong> em janelas flutuantes arrastáveis e redimensionáveis sobre a DAW (mantendo o Mixer visível embaixo).</li>
+            <li><strong>Visual Circular &amp; Orgânico + Knobs Rotativos Reais:</strong> faixas espaçadas e arredondadas, botões circulares e knobs giratórios táteis para Pan e FX em tempo real.</li>
+            <li><strong>Desempenho &amp; Comunidade ↔ DAW:</strong> 290 linhas de código morto removidas, cache DOM no loop 60fps, publicação direta com o projeto atual pré-selecionado, busca na gaveta Nuvem, badge de status publicado e acesso aos comentários direto da DAW!</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.4.0</span>
           </div>
           <ul>
             <li><strong>Piano Roll Interativo Profissional (4 oitavas C2–C6):</strong> clique para criar notas, arraste o corpo para mudar tempo e altura (pitch) com preview sonoro, arraste a <strong>borda direita</strong> para diminuir/aumentar duração, botão direito ou <code>Del</code> exclui, <code>Ctrl+D</code> duplica, setas transpõem, agulha animada a 60fps e notas piscam ao tocar!</li>
@@ -2054,10 +2107,22 @@
           </div>
         </div>
         <div id="fx-win-pane-vst" class="daw-fw-pane hidden">
-          <div class="daw-fw-sec-title">Plugins VST3 Nativos (PC)</div>
+          <div class="daw-fw-sec-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span>Plugins VST3 Nativos (PC)</span>
+            <span id="fx-win-vst-kind" class="badge hidden"></span>
+          </div>
+          <div id="fx-win-vst-install-box" class="vst-install-banner hidden">
+            <div>
+              <strong id="fx-win-vst-status">Host VST3 não instalado</strong>
+              <small class="muted-sm" style="display:block;">Necessário (1 vez, ~15 MB) para carregar seus plugins .vst3 no PC.</small>
+            </div>
+            <button type="button" id="btn-fx-win-vst-install" class="btn btn-primary btn-xs">Instalar Host VST3</button>
+            <div id="fx-win-vst-prog" class="vst-prog-track hidden"><div id="fx-win-vst-prog-fill" class="vst-prog-fill"></div></div>
+          </div>
           <div class="vst-controls-row">
             <select id="fx-win-vst-select" class="compact-select" style="flex:1;"></select>
             <button type="button" id="btn-fx-win-vst-load" class="btn btn-secondary btn-xs">Carregar</button>
+            <button type="button" id="btn-fx-win-vst-editor" class="btn btn-secondary btn-xs" title="Abre a janela original do plugin VST3">Abrir Interface</button>
           </div>
           <div id="fx-win-vst-params" class="vst-params-grid hidden"></div>
           <div class="vst-controls-row" style="margin-top:8px;">
@@ -2128,8 +2193,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.4.0"></script>
-  <script src="./app.js?v=5.4.0"></script>
-  <script src="./studio_pro.js?v=5.4.0"></script>
+  <script src="./web_shim.js?v=5.5.0"></script>
+  <script src="./app.js?v=5.5.0"></script>
+  <script src="./studio_pro.js?v=5.5.0"></script>
 </body>
 </html>

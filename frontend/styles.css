@@ -8604,3 +8604,365 @@ kbd {
   .daw-fw-sliders { grid-template-columns: 1fr; }
   .shortcuts-grid { grid-template-columns: 1fr; }
 }
+
+/* ==================== V5.5 CIRCULAR ERGONOMIC TRACKS, V-ZOOM, RESIZERS, ROTARY KNOBS & DETACHED WINDOWS ==================== */
+#mixer-panel.daw-horizontal .daw-timeline-head {
+  grid-template-columns: var(--tcp-width, 252px) 1fr;
+}
+
+#mixer-panel.daw-horizontal .daw-track-head-label {
+  position: sticky;
+  left: 0;
+  z-index: 9;
+  padding-right: 12px;
+}
+
+.daw-tcp-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+  z-index: 12;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+
+.daw-tcp-resizer:hover,
+.daw-tcp-resizer.is-resizing {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.daw-dock-resizer {
+  flex: 0 0 6px;
+  height: 6px;
+  cursor: ns-resize;
+  background: transparent;
+  position: relative;
+  z-index: 18;
+  transition: background 0.15s ease;
+}
+
+.daw-dock-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 44px;
+  height: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.daw-dock-resizer:hover,
+.daw-dock-resizer.is-resizing {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.daw-dock-resizer:hover::after {
+  background: var(--accent);
+}
+
+/* Circular, tactile, spacious track cards (less rectangular / less AI-ish) */
+#mixer-panel.daw-horizontal .mixer-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 16px;
+}
+
+#mixer-panel.daw-horizontal .stem-strip {
+  position: relative;
+  grid-template-columns: var(--tcp-width, 252px) 1fr;
+  min-height: var(--track-h, 84px);
+  height: var(--track-h, 84px);
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--track-color, var(--accent)) 26%, var(--border));
+  background: color-mix(in srgb, var(--surface) 92%, #000);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  overflow: visible;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#mixer-panel.daw-horizontal .stem-strip:hover {
+  border-color: color-mix(in srgb, var(--track-color, var(--accent)) 52%, var(--border));
+}
+
+#mixer-panel.daw-horizontal .stem-strip.is-selected-track {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+#mixer-panel.daw-horizontal .track-header-col,
+#mixer-panel.daw-horizontal .track-head-col {
+  border-radius: 13px 0 0 13px;
+  padding: 8px 10px 8px 14px;
+  border-left: 4px solid var(--track-color, var(--accent)) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#mixer-panel.daw-horizontal .track-wave-col {
+  border-radius: 0 13px 13px 0;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+#mixer-panel.daw-horizontal .track-wave-col .stem-wave {
+  width: 100%;
+  height: 100% !important;
+  min-height: 46px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.track-resize-handle {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: -5px;
+  height: 9px;
+  cursor: ns-resize;
+  z-index: 10;
+  border-radius: 999px;
+}
+
+.track-resize-handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 34px;
+  height: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: transparent;
+  transition: background 0.14s ease;
+}
+
+.track-resize-handle:hover::after,
+.track-resize-handle.is-resizing::after {
+  background: var(--accent);
+}
+
+#mixer-panel.daw-horizontal .midi-lane-preview,
+#mixer-panel.daw-horizontal .drum-lane-preview {
+  height: calc(100% - 4px);
+  min-height: 46px;
+  border-radius: 12px;
+}
+
+/* Circular transport & track control buttons */
+.pro-tbtn,
+.daw-icon-btn,
+.ms-btn {
+  border-radius: 999px !important;
+}
+
+.reaper-strip {
+  border-radius: 12px !important;
+}
+
+.reaper-strip-foot {
+  border-radius: 0 0 11px 11px;
+}
+
+/* Tactile Rotary Knob */
+.studio-knob-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  user-select: none;
+}
+
+.studio-knob-wrap.inline {
+  flex-direction: row;
+  gap: 5px;
+}
+
+.studio-knob {
+  --knob-pct: 0;
+  --knob-deg: -135deg;
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  cursor: ns-resize;
+  background: conic-gradient(
+    from -135deg,
+    var(--accent) 0deg,
+    var(--accent) calc(var(--knob-pct) * 2.7deg),
+    rgba(255, 255, 255, 0.12) calc(var(--knob-pct) * 2.7deg),
+    rgba(255, 255, 255, 0.12) 270deg,
+    transparent 270deg
+  );
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.38);
+  touch-action: none;
+}
+
+.studio-knob.sm {
+  width: 24px;
+  height: 24px;
+}
+
+.studio-knob-cap {
+  width: calc(100% - 6px);
+  height: calc(100% - 6px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #2e3340, #15181e);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  position: relative;
+  transform: rotate(var(--knob-deg));
+}
+
+.studio-knob-cap::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 2.5px;
+  height: 36%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.studio-knob.sm .studio-knob-cap {
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+}
+
+.daw-fw-sliders.knobs-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 12px 10px !important;
+  justify-items: center;
+}
+
+.fw-knob-label {
+  font-size: 0.72rem;
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Detached floating windows for Piano Roll & Drums */
+.daw-detach-hdr {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  cursor: move;
+  user-select: none;
+  font-size: 0.82rem;
+}
+
+.dock-pane.daw-detached-win {
+  display: flex !important;
+  flex-direction: column;
+  position: fixed !important;
+  top: 86px;
+  left: 88px;
+  width: min(880px, 90vw);
+  height: min(460px, 66vh);
+  min-width: 420px;
+  min-height: 240px;
+  z-index: 1480;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: var(--surface);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72);
+  resize: both;
+  overflow: hidden;
+  padding: 0 !important;
+  animation: fwPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dock-pane.daw-detached-win .daw-detach-hdr {
+  display: flex;
+}
+
+.dock-pane.daw-detached-win .dock-toolbar {
+  padding: 8px 10px 4px;
+  margin-bottom: 0;
+}
+
+.dock-pane.daw-detached-win .pr-viewport {
+  flex: 1 1 auto;
+  height: auto;
+  margin: 0 8px 8px;
+}
+
+.dock-pane.daw-detached-win .drum-grid-wrap {
+  flex: 1 1 auto;
+  padding: 8px;
+  overflow: auto;
+}
+
+/* VST3 install banner inside FX floating window */
+.vst-install-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+  font-size: 0.78rem;
+}
+
+.vst-prog-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.vst-prog-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+/* Cloud Drawer search & badges */
+.daw-cloud-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daw-cloud-search {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  width: 168px;
+}
+
+.daw-cloud-search:focus {
+  outline: none;
+  border-color: var(--accent);
+}
