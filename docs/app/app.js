@@ -2454,7 +2454,7 @@ function renderTrackClips(track) {
     delBtn.type = "button";
     delBtn.className = "daw-clip-mini-btn danger";
     delBtn.textContent = "×";
-    delBtn.title = clips.length > 1 ? "Excluir este clipe (Del)" : "Mutar este clipe";
+    delBtn.title = clips.length > 1 ? "Excluir este clipe (Del)" : "Excluir esta faixa (Del)";
     delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     delBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2462,10 +2462,7 @@ function renderTrackClips(track) {
         selectDawClip(track, clip);
         deleteSelectedClip();
       } else {
-        clip.muted = !clip.muted;
-        el.classList.toggle("is-muted", clip.muted);
-        applyMixerVolumes();
-        saveDawStateToServer(true);
+        deleteDawTrack(track);
       }
     });
 
@@ -2608,7 +2605,8 @@ function renderTrackClips(track) {
         { icon: "⧉", label: "Duplicar clipe (Ctrl+D)", onClick: () => duplicateSelectedClip() },
         { icon: clip.muted ? "🔊" : "🔇", label: clip.muted ? "Ativar som deste clipe" : "Silenciar este clipe", onClick: () => { clip.muted = !clip.muted; renderTrackClips(track); applyMixerVolumes(); saveDawStateToServer(true); } },
         { icon: "↺", label: "Restaurar Trim (clipe inteiro)", onClick: () => { clip.trimStart = 0; clip.trimEnd = null; syncLegacyClipProps(track); renderTrackClips(track); saveDawStateToServer(true); } },
-        ...(track.clips.length > 1 ? [{ sep: true }, { icon: "×", label: "Excluir este clipe (Del)", danger: true, onClick: () => deleteSelectedClip() }] : []),
+        { sep: true },
+        { icon: "×", label: track.clips.length > 1 ? "Excluir este clipe (Del)" : "Excluir esta faixa (Del)", danger: true, onClick: () => deleteSelectedClip() },
       ]);
     });
 
@@ -3912,9 +3910,11 @@ async function addEmptyDawTrack() {
 }
 
 async function deleteDawTrack(track) {
-  if (!state.mixer.folder) return;
+  if (!state.mixer.folder || !track) return;
+  const isVirtual = track.kind === "midi" || track.kind === "drums";
+  const hasFile = !track.empty && !isVirtual && Boolean(track.filename);
   const confirmed = await appConfirm(
-    `Excluir a faixa "${track.label || track.key}"${track.empty ? "" : " e o arquivo de áudio dela"} desta sessão?`,
+    `Excluir a faixa "${track.label || track.key}"${hasFile ? " e o arquivo de áudio dela" : ""} desta sessão?`,
     { title: "Excluir Faixa", okText: "Excluir" }
   );
   if (!confirmed) return;
@@ -3926,14 +3926,14 @@ async function deleteDawTrack(track) {
       body: JSON.stringify({
         folder: state.mixer.folder,
         key: track.key || "",
-        filename: track.empty ? "" : (track.filename || ""),
+        filename: hasFile ? (track.filename || "") : "",
       }),
     });
+    if (state.mixer.selectedClip?.trackKey === track.key) state.mixer.selectedClip = null;
+    if (state.mixer.selectedTrackKey === track.key) state.mixer.selectedTrackKey = "";
     await loadLibrary();
-    if (res && res.stems && (res.stems.stems || []).length) {
+    if (res && res.stems) {
       openMixer(res.stems);
-    } else {
-      closeMixer();
     }
     showToast(`Faixa "${track.label || track.key}" excluída.`, "info");
   } catch (err) {
@@ -5852,9 +5852,21 @@ function openMixer(stemMeta) {
       openContextMenu(e.clientX, e.clientY, buildTrackCtxItems());
     });
 
+    const trDelBtn = document.createElement("button");
+    trDelBtn.type = "button";
+    trDelBtn.className = "btn btn-ghost btn-xs track-del-btn";
+    trDelBtn.textContent = "×";
+    trDelBtn.title = "Excluir esta faixa (Del)";
+    trDelBtn.setAttribute("aria-label", `Excluir faixa ${track.label || track.key}`);
+    trDelBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    trDelBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      deleteDawTrack(track);
+    });
+
     const miniHeadActions = document.createElement("div");
     miniHeadActions.className = "track-head-actions-mini";
-    miniHeadActions.append(moveWrap, trMoreBtn);
+    miniHeadActions.append(moveWrap, trMoreBtn, trDelBtn);
     headTop.append(labelWrap, miniHeadActions);
 
     const panDbWrap = document.createElement("div");
@@ -5881,10 +5893,24 @@ function openMixer(stemMeta) {
       strong.textContent = isMidiTrack
         ? `MIDI • ${track.instrument || "piano"}`
         : `Bateria • ${Object.values(track.pattern || {})[0]?.length || 16} steps`;
+      const hdrRight = document.createElement("div");
+      hdrRight.className = "daw-midi-clip-hdr-right";
       const barsBadge = document.createElement("span");
       barsBadge.className = "daw-midi-bars-badge";
       barsBadge.textContent = `${totalBarsInit} comp.`;
-      hdr.append(strong, barsBadge);
+      const vDelBtn = document.createElement("button");
+      vDelBtn.type = "button";
+      vDelBtn.className = "daw-clip-mini-btn danger";
+      vDelBtn.textContent = "×";
+      vDelBtn.title = "Excluir esta faixa (Del)";
+      vDelBtn.setAttribute("aria-label", `Excluir faixa ${track.label || track.key}`);
+      vDelBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      vDelBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        deleteDawTrack(track);
+      });
+      hdrRight.append(barsBadge, vDelBtn);
+      hdr.append(strong, hdrRight);
 
       const miniCanvas = document.createElement("canvas");
       miniCanvas.className = "midi-clip-canvas";
@@ -5895,10 +5921,28 @@ function openMixer(stemMeta) {
 
       lane.append(hdr, miniCanvas, stretch);
 
+      lane.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        selectThisTrack();
+        state.mixer.selectedClip = null;
+        document.querySelectorAll(".daw-midi-clip.is-selected, .daw-audio-clip.is-selected").forEach((el) => el.classList.remove("is-selected"));
+        lane.classList.add("is-selected");
+        openContextMenu(e.clientX, e.clientY, [
+          { icon: "✎", label: "Editar no Editor", primary: true, onClick: () => window.MusiqueStudioPro?.selectVirtualTrack?.(track) },
+          { sep: true },
+          { icon: "×", label: "Excluir esta faixa (Del)", danger: true, onClick: () => deleteDawTrack(track) },
+        ]);
+      });
+
       // Drag virtual clip horizontally (>= 0.00s) directly on the timeline!
       let vDrag = null;
       lane.addEventListener("pointerdown", (e) => {
         if (e.target.closest(".midi-clip-stretch, button")) return;
+        selectThisTrack();
+        state.mixer.selectedClip = null;
+        document.querySelectorAll(".daw-midi-clip.is-selected, .daw-audio-clip.is-selected").forEach((el) => el.classList.remove("is-selected"));
+        lane.classList.add("is-selected");
         const dur = getMasterDuration();
         if (dur <= 0) return;
         vDrag = {
@@ -6064,6 +6108,13 @@ function openMixer(stemMeta) {
     container.appendChild(strip);
     state.mixer.tracks.push(track);
     if (!isEmptyTrack && !isVirtualTrack) loadTrackPeaks(stemMeta.folder, track);
+  }
+
+  if (!stemMeta.stems.length) {
+    const emptyMsg = document.createElement("div");
+    emptyMsg.className = "daw-empty-tracks-msg";
+    emptyMsg.textContent = "Nenhuma faixa nesta sessão. Use os botões acima para adicionar Áudio, MIDI, Bateria ou Track vazia.";
+    container.appendChild(emptyMsg);
   }
 
   window.MusiqueStudioPro?.onMixerOpened?.(stemMeta);
@@ -6232,9 +6283,14 @@ function handleKeydown(e) {
   } else if (e.code === "KeyS" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     splitSelectedTrackAtPlayhead();
-  } else if ((e.key === "Delete" || e.key === "Backspace") && !window.MusiqueStudioPro?.isPianoRollFocused?.() && state.mixer.selectedClip) {
+  } else if ((e.key === "Delete" || e.key === "Backspace") && !window.MusiqueStudioPro?.isPianoRollFocused?.() && (state.mixer.selectedClip || state.mixer.selectedTrackKey)) {
     e.preventDefault();
-    deleteSelectedClip();
+    if (state.mixer.selectedClip) {
+      deleteSelectedClip();
+    } else {
+      const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
+      if (selTrack) deleteDawTrack(selTrack);
+    }
   } else if (e.code === "KeyM" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     addDawMarkerAtPlayhead();
@@ -8549,13 +8605,18 @@ async function splitSelectedTrackAtPlayhead(explicitTrack = null) {
 function deleteSelectedClip() {
   const sc = state.mixer.selectedClip;
   if (!sc) {
-    showToast("Clique em um clipe de áudio primeiro para excluir.", "info");
+    const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
+    if (selTrack) {
+      deleteDawTrack(selTrack);
+      return;
+    }
+    showToast("Selecione um clipe ou faixa primeiro para excluir.", "info");
     return;
   }
   const tr = state.mixer.tracks.find((t) => t.key === sc.trackKey);
   if (!tr || !Array.isArray(tr.clips)) return;
   if (tr.clips.length <= 1) {
-    showToast("Este é o único clipe da faixa. Use o menu ⋯ para excluir a faixa inteira ou silencie o clipe.", "info");
+    deleteDawTrack(tr);
     return;
   }
   const idx = tr.clips.findIndex((c) => c.id === sc.clipId);

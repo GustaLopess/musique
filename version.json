@@ -1,7 +1,7 @@
 {
-  "version": "5.7.1",
-  "tag": "v5.7.1",
-  "notes": "Correcao do bug ao arrastar clipes na timeline (o snap para a grade estava jogando clipes anteriores a origem do compasso 1.1 para frente) + sincronia de escala, duracao e largura minima segura ao arrastar, aparar e carregar faixas.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.1/Musique-Setup.exe"
+  "version": "5.7.2",
+  "tag": "v5.7.2",
+  "notes": "Host VST3 isolado em processo separado (fim dos crashes ao abrir plugins .vst3, GUI na thread principal e protecao da sessao contra segfaults), suporte a bundles .vst3 do Windows (Surge XT, Surge XT Effects, ABPL, Vital, ABP), botao visivel de excluir e atalho Delete em qualquer faixa/clipe unico (incluindo Bateria e MIDI) e correcao de get_ffmpeg_path na renderizacao VST3.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.2/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.7.2/Musique-Setup.exe"
 }

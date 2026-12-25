@@ -9545,3 +9545,35 @@ kbd {
 .tools-dock-toolbar {
   justify-content: space-between;
 }
+
+/* ==================== V5.7.2 TRACK DELETE & MIDI CLIP HEADER ACTIONS ==================== */
+.track-del-btn {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+
+.track-del-btn:hover {
+  background: var(--danger-soft, rgba(217, 92, 92, 0.2));
+  color: var(--danger, #d95c5c);
+}
+
+.daw-midi-clip-hdr-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.daw-empty-tracks-msg {
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}

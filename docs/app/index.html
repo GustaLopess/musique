@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.7.1" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.7.1" />
-  <link rel="stylesheet" href="./styles.css?v=5.7.1" />
-  <script>window.__MUSIQUE_VERSION__ = "5.7.1";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.7.2" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.7.2" />
+  <link rel="stylesheet" href="./styles.css?v=5.7.2" />
+  <script>window.__MUSIQUE_VERSION__ = "5.7.2";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.7.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.7.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1190,7 +1190,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.7.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.7.2</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1276,7 +1276,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.7.1</h3>
+                  <h3>Novidades da v5.7.2</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1523,8 +1523,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.7.1</span>
+            <span class="mode-badge">v5.7.2</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>VST3 em processo isolado (fim dos fechamentos do app):</strong> agora toda carga, janela gráfica (<code>show_editor</code> na thread principal) e renderização de plugins <code>.vst3</code> rodam em um worker separado (<code>backend/vst_worker.py</code>) com salvamento automático de estado (preset). Se um plugin nativo falhar (ex.: <code>0xC0000005</code>), o Musique protege sua sessão e continua aberto com aviso claro.</li>
+            <li><strong>Suporte completo a bundles <code>.vst3</code> do Windows:</strong> pastas como <code>Surge XT.vst3</code>, <code>Surge XT Effects.vst3</code> e <code>ABPL.vst3</code> agora são resolvidas automaticamente para o binário interno em <code>Contents/x86_64-win/</code> (testado junto com <code>Vital</code> e <code>ABP</code>).</li>
+            <li><strong>Excluir qualquer faixa ou clipe único (incluindo Bateria / MIDI):</strong> novo botão <code>×</code> visível tanto no cabeçalho da faixa quanto no cabeçalho dos clipes MIDI/Bateria, botão <code>×</code> em clipes de áudio únicos exclui a faixa (com confirmação) em vez de apenas mutar, atalho <code>Delete</code> funciona para qualquer faixa ou clipe selecionado, e excluir a última faixa mantém a DAW aberta com aviso amigável.</li>
+            <li><strong>Correção interna na renderização de efeitos VST3:</strong> trocada referência antiga <code>find_ffmpeg()</code> por <code>get_ffmpeg_path()</code> em <code>/api/daw/vst/render-track</code>.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.7.1</span>
           </div>
           <ul>
             <li><strong>Correção do arraste de clipes (fim do "salto" para a frente):</strong> quando o projeto tinha origem do compasso 1.1 deslocada (<code>grid_offset &gt; 0</code>), o snap prendia qualquer clipe anterior a esse ponto e o jogava direto para lá (ex.: <code>27.6s</code>). Agora você pode arrastar qualquer clipe suavemente antes ou depois do compasso 1.1, inclusive encostando em <code>0:00</code>.</li>
@@ -2245,8 +2256,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.7.1"></script>
-  <script src="./app.js?v=5.7.1"></script>
-  <script src="./studio_pro.js?v=5.7.1"></script>
+  <script src="./web_shim.js?v=5.7.2"></script>
+  <script src="./app.js?v=5.7.2"></script>
+  <script src="./studio_pro.js?v=5.7.2"></script>
 </body>
 </html>

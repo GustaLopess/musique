@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.7.1")
+app = FastAPI(title="Musique", version="5.7.2")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -4906,6 +4906,73 @@ def _extract_vst_params(plugin) -> list[dict]:
     return params
 
 
+def _vst_state_file(plugin_path: Path) -> Path:
+    digest = hashlib.sha1(str(plugin_path.resolve()).lower().encode("utf-8")).hexdigest()[:16]
+    st_dir = TEMP_DIR / "vst_states"
+    st_dir.mkdir(parents=True, exist_ok=True)
+    return st_dir / f"{digest}.vststate"
+
+
+def _run_vst_worker(action: str, req: dict, timeout: int = 45) -> dict:
+    """Execute a VST3 operation in an isolated child process (main thread GUI & crash sandbox)."""
+    tmp_id = uuid.uuid4().hex[:10]
+    req_file = TEMP_DIR / f"vst_req_{tmp_id}.json"
+    resp_file = TEMP_DIR / f"vst_resp_{tmp_id}.json"
+    TEMP_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        req_file.write_text(json.dumps(req, ensure_ascii=False), encoding="utf-8")
+        run_kwargs: dict = {
+            "cwd": str(BASE_DIR),
+            "stdin": subprocess.DEVNULL,
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": timeout,
+            "check": False,
+        }
+        if sys.platform == "win32":
+            run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        proc = subprocess.run(
+            [get_python_executable(), "-m", "backend.vst_worker", action, str(req_file), str(resp_file)],
+            **run_kwargs,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="O plugin VST3 demorou demais para responder.",
+        ) from exc
+    finally:
+        if req_file.exists():
+            try:
+                req_file.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    resp_data: dict | None = None
+    if resp_file.is_file():
+        try:
+            resp_data = json.loads(resp_file.read_text(encoding="utf-8"))
+        except Exception:
+            resp_data = None
+        try:
+            resp_file.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    if resp_data and resp_data.get("ok"):
+        return resp_data
+    if resp_data and not resp_data.get("ok"):
+        sc = int(resp_data.get("status_code") or 500)
+        err_msg = str(resp_data.get("error") or "Erro ao executar plugin VST3.")
+        raise HTTPException(status_code=sc, detail=err_msg)
+    rc = proc.returncode
+    raise HTTPException(
+        status_code=500,
+        detail=f"O plugin VST3 fechou inesperadamente (código {rc}). O Musique protegeu sua sessão e continuou aberto!",
+    )
+
+
 @app.post("/api/daw/vst/inspect")
 def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
     host_ok, _ = _pedalboard_status()
@@ -4918,20 +4985,11 @@ def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
 
-    try:
-        import pedalboard  # type: ignore
-
-        plugin = pedalboard.load_plugin(str(p.resolve()))
-        return {
-            "ok": True,
-            "name": p.stem,
-            "path": str(p.resolve()),
-            "is_instrument": bool(getattr(plugin, "is_instrument", False)),
-            "is_effect": bool(getattr(plugin, "is_effect", True)),
-            "parameters": _extract_vst_params(plugin),
-        }
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Erro ao carregar plugin VST3: {exc}") from exc
+    return _run_vst_worker(
+        "inspect",
+        {"path": str(p.resolve()), "state_file": str(_vst_state_file(p))},
+        timeout=60,
+    )
 
 
 @app.post("/api/daw/vst/open-editor")
@@ -4945,21 +5003,11 @@ def api_daw_vst_open_editor(payload: VstOpenEditorRequest) -> dict:
     p = Path((payload.path or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
-    try:
-        import pedalboard  # type: ignore
-
-        plugin = pedalboard.load_plugin(str(p.resolve()))
-        plugin.show_editor()
-        return {
-            "ok": True,
-            "name": p.stem,
-            "path": str(p.resolve()),
-            "is_instrument": bool(getattr(plugin, "is_instrument", False)),
-            "is_effect": bool(getattr(plugin, "is_effect", True)),
-            "parameters": _extract_vst_params(plugin),
-        }
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Erro ao abrir interface nativa do VST3: {exc}") from exc
+    return _run_vst_worker(
+        "open-editor",
+        {"path": str(p.resolve()), "state_file": str(_vst_state_file(p))},
+        timeout=600,
+    )
 
 
 @app.post("/api/daw/vst/render-midi")
@@ -4980,120 +5028,101 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
     if not folder_path.is_dir():
         raise HTTPException(status_code=404, detail="Pasta da sessão não encontrada.")
 
-    try:
-        import numpy as np  # type: ignore
-        import pedalboard  # type: ignore
-        from pedalboard.io import AudioFile  # type: ignore
+    bpm = max(40.0, min(240.0, float(payload.bpm or 120.0)))
+    beat_sec = 60.0 / bpm
+    step_sec = beat_sec / 4.0
+    sr = max(22050, min(48000, int(payload.sample_rate or 44100)))
+    loop_count = max(1, min(64, int(payload.loop_count or 4)))
+    clean_offset = max(0.0, min(600.0, round(float(payload.offset or 0.0), 3)))
+    midi_msgs: list[list] = []
+    total_dur = 2.0
 
-        plugin = pedalboard.load_plugin(str(p.resolve()))
-        for k, v in (payload.params or {}).items():
-            try:
-                if k in plugin.parameters:
-                    param_obj = plugin.parameters[k]
-                    if getattr(param_obj, "type", None) is bool:
-                        setattr(plugin, k, bool(v))
-                    else:
-                        param_obj.raw_value = float(v)
-            except Exception:
-                pass
+    if payload.notes:
+        bars = max(1, min(32, int(payload.bars or 1)))
+        one_loop_sec = bars * 4 * beat_sec
+        for lp in range(loop_count):
+            base_t = lp * one_loop_sec
+            for n in payload.notes[:4000]:
+                if not isinstance(n, dict):
+                    continue
+                midi_n = max(0, min(127, int(n.get("midi", 60))))
+                t_on = max(0.0, base_t + float(n.get("start", 0.0)) * beat_sec)
+                dur_s = max(0.05, float(n.get("duration", 0.25)) * beat_sec)
+                vel = max(1, min(127, int(round(float(n.get("velocity", 0.85)) * 127))))
+                midi_msgs.append([0x90, midi_n, vel, t_on])
+                midi_msgs.append([0x80, midi_n, 0, t_on + dur_s])
+        total_dur = min(360.0, one_loop_sec * loop_count + 1.2)
+    elif payload.drum_pattern:
+        gm_map = {"kick": 36, "snare": 38, "clap": 39, "ch": 42, "oh": 46, "perc": 47}
+        steps_count = max(16, min(64, int(payload.drum_steps or 16)))
+        swing = max(0.0, min(0.45, float(payload.swing or 0.0)))
+        one_loop_sec = steps_count * step_sec
+        for lp in range(loop_count):
+            base_t = lp * one_loop_sec
+            for key, note_num in gm_map.items():
+                row = payload.drum_pattern.get(key) or []
+                for s_idx in range(min(steps_count, len(row))):
+                    val = int(row[s_idx] or 0)
+                    if val > 0:
+                        t_on = base_t + s_idx * step_sec + (swing * step_sec if (s_idx % 2 == 1) else 0.0)
+                        vel = 120 if val >= 2 else 92
+                        midi_msgs.append([0x90, note_num, vel, t_on])
+                        midi_msgs.append([0x80, note_num, 0, t_on + 0.14])
+        total_dur = min(360.0, one_loop_sec * loop_count + 1.2)
+    else:
+        raise HTTPException(status_code=400, detail="Envie notas MIDI ou padrão de bateria para renderizar.")
 
-        bpm = max(40.0, min(240.0, float(payload.bpm or 120.0)))
-        beat_sec = 60.0 / bpm
-        step_sec = beat_sec / 4.0
-        sr = max(22050, min(48000, int(payload.sample_rate or 44100)))
-        loop_count = max(1, min(64, int(payload.loop_count or 4)))
-        clean_offset = max(0.0, min(600.0, round(float(payload.offset or 0.0), 3)))
-        midi_msgs: list[tuple[bytes, float]] = []
-        total_dur = 2.0
+    if not midi_msgs:
+        raise HTTPException(status_code=400, detail="Nenhuma nota/batida ativa para renderizar com o VSTi.")
 
-        if payload.notes:
-            bars = max(1, min(16, int(payload.bars or 1)))
-            one_loop_sec = bars * 4 * beat_sec
-            for lp in range(loop_count):
-                base_t = lp * one_loop_sec
-                for n in payload.notes[:4000]:
-                    if not isinstance(n, dict):
-                        continue
-                    midi_n = max(0, min(127, int(n.get("midi", 60))))
-                    t_on = max(0.0, base_t + float(n.get("start", 0.0)) * beat_sec)
-                    dur_s = max(0.05, float(n.get("duration", 0.25)) * beat_sec)
-                    vel = max(1, min(127, int(round(float(n.get("velocity", 0.85)) * 127))))
-                    midi_msgs.append((bytes([0x90, midi_n, vel]), t_on))
-                    midi_msgs.append((bytes([0x80, midi_n, 0]), t_on + dur_s))
-            total_dur = min(360.0, one_loop_sec * loop_count + 1.2)
-        elif payload.drum_pattern:
-            gm_map = {"kick": 36, "snare": 38, "clap": 39, "ch": 42, "oh": 46, "perc": 47}
-            steps_count = max(16, min(64, int(payload.drum_steps or 16)))
-            swing = max(0.0, min(0.45, float(payload.swing or 0.0)))
-            one_loop_sec = steps_count * step_sec
-            for lp in range(loop_count):
-                base_t = lp * one_loop_sec
-                for key, note_num in gm_map.items():
-                    row = payload.drum_pattern.get(key) or []
-                    for s_idx in range(min(steps_count, len(row))):
-                        val = int(row[s_idx] or 0)
-                        if val > 0:
-                            t_on = base_t + s_idx * step_sec + (swing * step_sec if (s_idx % 2 == 1) else 0.0)
-                            vel = 120 if val >= 2 else 92
-                            midi_msgs.append((bytes([0x90, note_num, vel]), t_on))
-                            midi_msgs.append((bytes([0x80, note_num, 0]), t_on + 0.14))
-            total_dur = min(360.0, one_loop_sec * loop_count + 1.2)
-        else:
-            raise HTTPException(status_code=400, detail="Envie notas MIDI ou padrão de bateria para renderizar.")
+    meta = _read_stem_meta_or_404(folder_path)
+    clean_label = (payload.label or f"{p.stem} (VSTi)").strip()[:80]
+    fname_base = sanitize_filename(clean_label, max_length=60) or "vsti_track"
+    out_path = folder_path / f"{fname_base}.wav"
+    counter = 1
+    while out_path.exists():
+        out_path = folder_path / f"{fname_base}_{counter}.wav"
+        counter += 1
 
-        if not midi_msgs:
-            raise HTTPException(status_code=400, detail="Nenhuma nota/batida ativa para renderizar com o VSTi.")
-        midi_msgs.sort(key=lambda item: item[1])
-        audio_out = plugin(midi_msgs, duration=total_dur, sample_rate=sr)
-        arr = np.asarray(audio_out, dtype=np.float32)
-        if arr.ndim == 1:
-            arr = np.stack([arr, arr], axis=0)
-        elif arr.shape[0] == 1:
-            arr = np.concatenate([arr, arr], axis=0)
-        elif arr.shape[0] > 2:
-            arr = arr[:2]
-        arr = np.clip(arr, -1.0, 1.0).astype(np.float32)
+    _run_vst_worker(
+        "render-midi",
+        {
+            "path": str(p.resolve()),
+            "state_file": str(_vst_state_file(p)),
+            "params": payload.params or {},
+            "midi_msgs": midi_msgs,
+            "duration": total_dur,
+            "sample_rate": sr,
+            "out_wav_path": str(out_path),
+        },
+        timeout=180,
+    )
 
-        meta = _read_stem_meta_or_404(folder_path)
-        clean_label = (payload.label or f"{p.stem} (VSTi)").strip()[:80]
-        fname_base = sanitize_filename(clean_label, max_length=60) or "vsti_track"
-        out_path = folder_path / f"{fname_base}.wav"
-        counter = 1
-        while out_path.exists():
-            out_path = folder_path / f"{fname_base}_{counter}.wav"
-            counter += 1
-        with AudioFile(str(out_path), "w", sr, arr.shape[0]) as f:
-            f.write(arr)
-
-        new_key = f"tr_{uuid.uuid4().hex[:6]}"
-        new_stem = {
-            "key": new_key,
-            "label": clean_label,
-            "filename": out_path.name,
-            "size_bytes": out_path.stat().st_size,
-            "empty": False,
-            "kind": "audio",
-            "offset": clean_offset,
-        }
-        stems = list(meta.get("stems") or [])
-        stems.append(new_stem)
-        meta["stems"] = stems
-        daw_state = dict(meta.get("daw_state") or {})
-        ds_tracks = list(daw_state.get("tracks") or [])
-        ds_tracks.append({
-            "key": new_key, "label": clean_label, "filename": out_path.name,
-            "volume": 0.65, "pan": 0.0, "muted": False, "solo": False,
-            "eq": [0, 0, 0], "empty": False, "offset": clean_offset,
-        })
-        daw_state["tracks"] = ds_tracks
-        meta["daw_state"] = daw_state
-        meta["total_size_bytes"] = int(meta.get("total_size_bytes") or 0) + out_path.stat().st_size
-        _write_stem_meta_and_state(folder_path, meta)
-        return {"ok": True, "track": new_stem, "stems": meta}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Erro ao renderizar VSTi: {exc}") from exc
+    new_key = f"tr_{uuid.uuid4().hex[:6]}"
+    new_stem = {
+        "key": new_key,
+        "label": clean_label,
+        "filename": out_path.name,
+        "size_bytes": out_path.stat().st_size,
+        "empty": False,
+        "kind": "audio",
+        "offset": clean_offset,
+    }
+    stems = list(meta.get("stems") or [])
+    stems.append(new_stem)
+    meta["stems"] = stems
+    daw_state = dict(meta.get("daw_state") or {})
+    ds_tracks = list(daw_state.get("tracks") or [])
+    ds_tracks.append({
+        "key": new_key, "label": clean_label, "filename": out_path.name,
+        "volume": 0.65, "pan": 0.0, "muted": False, "solo": False,
+        "eq": [0, 0, 0], "empty": False, "offset": clean_offset,
+    })
+    daw_state["tracks"] = ds_tracks
+    meta["daw_state"] = daw_state
+    meta["total_size_bytes"] = int(meta.get("total_size_bytes") or 0) + out_path.stat().st_size
+    _write_stem_meta_and_state(folder_path, meta)
+    return {"ok": True, "track": new_stem, "stems": meta}
 
 
 @app.post("/api/daw/vst/render-track")
@@ -5122,64 +5151,41 @@ def api_daw_vst_render_track(payload: VstRenderTrackRequest) -> dict:
     tmp_in_wav: Path | None = None
     tmp_out_wav: Path | None = None
     try:
-        import numpy as np  # type: ignore
-        import pedalboard  # type: ignore
-        from pedalboard.io import AudioFile  # type: ignore
-
-        try:
-            with AudioFile(str(src_audio_path)) as f:
-                sr = int(f.samplerate)
-                dry = f.read(f.frames)
-        except Exception:
-            ffmpeg = find_ffmpeg()
+        in_path_for_worker = src_audio_path
+        if src_audio_path.suffix.lower() != ".wav":
+            ffmpeg = get_ffmpeg_path()
             if not ffmpeg:
-                raise RuntimeError("FFmpeg não encontrado para decodificar este formato de áudio.")
+                raise HTTPException(status_code=500, detail="FFmpeg não encontrado para decodificar este formato de áudio.")
             tmp_in_wav = TEMP_DIR / f"vst_in_{uuid.uuid4().hex[:8]}.wav"
             subprocess.run(
                 [ffmpeg, "-y", "-i", str(src_audio_path), "-ar", "44100", "-ac", "2", str(tmp_in_wav)],
                 check=True,
                 capture_output=True,
             )
-            with AudioFile(str(tmp_in_wav)) as f:
-                sr = int(f.samplerate)
-                dry = f.read(f.frames)
-
-        plugin = pedalboard.load_plugin(str(p.resolve()))
-        if getattr(plugin, "is_instrument", False) and not getattr(plugin, "is_effect", True):
-            raise HTTPException(
-                status_code=400,
-                detail="Este plugin é um Instrumento (VSTi). Use-o no Piano Roll ou na Bateria para renderizar MIDI/Batida com ele!",
-            )
-        for k, v in (payload.params or {}).items():
-            try:
-                if k in plugin.parameters:
-                    param_obj = plugin.parameters[k]
-                    if getattr(param_obj, "type", None) is bool:
-                        setattr(plugin, k, bool(v))
-                    else:
-                        param_obj.raw_value = float(v)
-            except Exception:
-                pass
-
-        wet = plugin(dry.astype(np.float32, copy=False), sr)
-        dw = max(0.0, min(1.0, float(payload.dry_wet if payload.dry_wet is not None else 1.0)))
-        if wet.shape == dry.shape:
-            out = np.clip(dry * (1.0 - dw) + wet * dw, -1.0, 1.0).astype(np.float32)
-        else:
-            out = np.clip(wet, -1.0, 1.0).astype(np.float32)
+            in_path_for_worker = tmp_in_wav
 
         tmp_out_wav = TEMP_DIR / f"vst_out_{uuid.uuid4().hex[:8]}.wav"
-        with AudioFile(str(tmp_out_wav), "w", sr, out.shape[0]) as f:
-            f.write(out)
+        _run_vst_worker(
+            "render-track",
+            {
+                "path": str(p.resolve()),
+                "state_file": str(_vst_state_file(p)),
+                "params": payload.params or {},
+                "in_wav_path": str(in_path_for_worker),
+                "out_wav_path": str(tmp_out_wav),
+                "dry_wet": float(payload.dry_wet if payload.dry_wet is not None else 1.0),
+            },
+            timeout=180,
+        )
 
         ext = track_path.suffix.lower()
         if ext == ".wav":
             shutil.move(str(tmp_out_wav), str(track_path))
             tmp_out_wav = None
         else:
-            ffmpeg = find_ffmpeg()
+            ffmpeg = get_ffmpeg_path()
             if not ffmpeg:
-                raise RuntimeError("FFmpeg não encontrado para re-encodar o áudio.")
+                raise HTTPException(status_code=500, detail="FFmpeg não encontrado para re-encodar o áudio.")
             tmp_enc = track_path.with_name(f".vst_tmp_{track_path.name}")
             cmd = [ffmpeg, "-y", "-i", str(tmp_out_wav)]
             if ext == ".mp3":
@@ -5191,6 +5197,8 @@ def api_daw_vst_render_track(payload: VstRenderTrackRequest) -> dict:
         _invalidate_stem_peak_cache(track_path)
         _invalidate_library_cache()
         return {"ok": True, "filename": track_path.name, "has_original": True, "plugin": p.stem}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Erro ao renderizar VST3: {exc}") from exc
     finally:
