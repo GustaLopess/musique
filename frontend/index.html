@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.9.2" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.9.2" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.9.2" />
-  <script>window.__MUSIQUE_VERSION__ = "4.9.2";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.9.3" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.9.3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.9.3" />
+  <script>window.__MUSIQUE_VERSION__ = "4.9.3";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.9.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.9.3" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -819,7 +819,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.9.2</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.9.3</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -839,6 +839,44 @@
               <div class="version-card">
                 <span class="version-label">Processamento IA</span>
                 <strong id="ver-gpu">Verificando...</strong>
+              </div>
+            </div>
+
+            <div class="version-hero">
+              <div class="settings-col-main">
+                <span class="eyebrow">ARMAZENAMENTO NO PC</span>
+                <h3 id="disk-total" style="margin:4px 0;">Calculando...</h3>
+                <p class="muted" style="margin-bottom:0;">
+                  Total ocupado pelo app, motores/modelos de IA, músicas baixadas, stems e cache.
+                </p>
+              </div>
+              <div class="btn-row-wrap version-upd-actions">
+                <button type="button" id="btn-disk-refresh" class="btn btn-secondary">↻ Atualizar</button>
+              </div>
+            </div>
+
+            <div class="version-grid">
+              <div class="version-card">
+                <span class="version-label">App &amp; Ambiente</span>
+                <strong id="disk-app">—</strong>
+              </div>
+              <div class="version-card">
+                <span class="version-label">Motores IA &amp; Modelos</span>
+                <strong id="disk-ai">—</strong>
+                <span id="disk-ai-sub" class="version-label" style="margin-top:2px;">—</span>
+              </div>
+              <div class="version-card">
+                <span class="version-label">Músicas baixadas</span>
+                <strong id="disk-downloads">—</strong>
+                <span id="disk-downloads-sub" class="version-label" style="margin-top:2px;">—</span>
+              </div>
+              <div class="version-card">
+                <span class="version-label">Stems &amp; Projetos DAW</span>
+                <strong id="disk-stems">—</strong>
+              </div>
+              <div class="version-card">
+                <span class="version-label">Cache / Temporários</span>
+                <strong id="disk-temp">—</strong>
               </div>
             </div>
 
@@ -867,7 +905,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.9.2</h3>
+                  <h3>Novidades da v4.9.3</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1102,8 +1140,16 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.9.2</span>
+            <span class="mode-badge">v4.9.3</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Armazenamento no PC (aba Versão):</strong> mostra o espaço total ocupado pelo app, motores de IA + modelos baixados, músicas baixadas, stems/projetos DAW e cache temporário, com botão <strong>↻ Atualizar</strong>.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.9.2</span>
           </div>
           <ul>
             <li><strong>App Web idêntico ao PC:</strong> <code>docs/app/</code> agora é gerado diretamente a partir do mesmo <code>frontend/</code> com <code>web_shim.js</code> — mesma UI, mesma DAW com waveforms/marcadores/offset e mesma Comunidade (apenas processamento de IA/YouTube fica exclusivo do PC).</li>
@@ -1543,6 +1589,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.9.2"></script>
+  <script src="/static/app.js?v=4.9.3"></script>
 </body>
 </html>

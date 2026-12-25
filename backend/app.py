@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.9.2")
+app = FastAPI(title="Musique", version="4.9.3")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -1483,6 +1483,121 @@ def api_ai_uninstall() -> dict:
         save_settings({"ai_dir": ""})
 
     return {"ok": removed_any, "ai": _ai_status()}
+
+
+def _safe_dir_size(path: Path, exclude_dirs: set[Path] | None = None) -> tuple[int, int]:
+    """Return (bytes, file_count) for a directory tree, skipping excluded subdirs."""
+    total = 0
+    count = 0
+    if not path or not path.exists():
+        return 0, 0
+    excl = set()
+    for d in (exclude_dirs or set()):
+        try:
+            excl.add(d.resolve())
+        except Exception:
+            pass
+    root_resolved = path.resolve()
+    stack = [root_resolved]
+    while stack:
+        cur = stack.pop()
+        if cur in excl:
+            continue
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            p_res = Path(entry.path).resolve()
+                            if p_res not in excl:
+                                stack.append(p_res)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                            count += 1
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+    return total, count
+
+
+@app.get("/api/system/storage-usage")
+def api_system_storage_usage() -> dict:
+    """Measure disk usage of the app, AI engine/models, downloads, stems and cache."""
+    dl_dir = get_downloads_dir()
+    ai_dir = get_ai_dir()
+    home = Path.home()
+    model_dirs = [
+        BASE_DIR / "models",
+        home / ".cache" / "torch",
+        home / ".cache" / "huggingface",
+        home / ".cache" / "audio-separator",
+        home / ".cache" / "demucs",
+        TEMP_DIR / "audio-separator-models",
+    ]
+    # Deduplicate model dirs and avoid double-counting ai_dir
+    resolved_ai = ai_dir.resolve() if ai_dir and ai_dir.exists() else None
+    unique_model_dirs: list[Path] = []
+    seen_models: set[Path] = set()
+    for md in model_dirs:
+        if not md.exists():
+            continue
+        rmd = md.resolve()
+        if rmd in seen_models:
+            continue
+        if resolved_ai and (rmd == resolved_ai or resolved_ai in rmd.parents):
+            continue
+        seen_models.add(rmd)
+        unique_model_dirs.append(rmd)
+
+    excl_from_app = {STEMS_DIR, TEMP_DIR}
+    if dl_dir.exists():
+        excl_from_app.add(dl_dir)
+    if resolved_ai:
+        excl_from_app.add(resolved_ai)
+    for md in unique_model_dirs:
+        excl_from_app.add(md)
+
+    app_bytes, app_files = _safe_dir_size(BASE_DIR, exclude_dirs=excl_from_app)
+    ai_engine_bytes, ai_engine_files = _safe_dir_size(ai_dir, exclude_dirs=set()) if resolved_ai else (0, 0)
+    models_bytes = 0
+    models_files = 0
+    for md in unique_model_dirs:
+        b, c = _safe_dir_size(md)
+        models_bytes += b
+        models_files += c
+
+    downloads_bytes, downloads_files = _safe_dir_size(dl_dir)
+    stems_bytes, stems_files = _safe_dir_size(STEMS_DIR)
+    temp_bytes, temp_files = _safe_dir_size(TEMP_DIR, exclude_dirs=set(unique_model_dirs))
+
+    total_bytes = app_bytes + ai_engine_bytes + models_bytes + downloads_bytes + stems_bytes + temp_bytes
+    return {
+        "ok": True,
+        "total_bytes": total_bytes,
+        "app_bytes": app_bytes,
+        "app_files": app_files,
+        "ai_engine_bytes": ai_engine_bytes,
+        "ai_engine_files": ai_engine_files,
+        "models_bytes": models_bytes,
+        "models_files": models_files,
+        "ai_total_bytes": ai_engine_bytes + models_bytes,
+        "downloads_bytes": downloads_bytes,
+        "downloads_files": downloads_files,
+        "stems_bytes": stems_bytes,
+        "stems_files": stems_files,
+        "temp_bytes": temp_bytes,
+        "temp_files": temp_files,
+        "paths": {
+            "app": str(BASE_DIR),
+            "ai": str(ai_dir) if ai_dir else "",
+            "downloads": str(dl_dir),
+            "stems": str(STEMS_DIR),
+            "temp": str(TEMP_DIR),
+        },
+    }
 
 
 @app.post("/api/cache/clear")

@@ -5337,6 +5337,7 @@ function bindEvents() {
     });
   }
   if ($("btn-upd-check")) $("btn-upd-check").addEventListener("click", () => checkForUpdates(false));
+  if ($("btn-disk-refresh")) $("btn-disk-refresh").addEventListener("click", () => loadDiskUsage(true));
   if ($("btn-upd-install")) $("btn-upd-install").addEventListener("click", installCloudUpdate);
   if ($("btn-pick-folder")) $("btn-pick-folder").addEventListener("click", pickDownloadsFolder);
   if ($("btn-pick-ai-folder")) $("btn-pick-ai-folder").addEventListener("click", pickAiFolder);
@@ -6955,7 +6956,38 @@ document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
   syncAllRangeFills();
   syncDownloadButtonLabel();
+async function loadDiskUsage(manual = false) {
+  const totalEl = $("disk-total");
+  if (!totalEl) return;
+  const btn = $("btn-disk-refresh");
+  if (manual && btn) { btn.disabled = true; btn.textContent = "Calculando..."; }
+  try {
+    const d = await apiJson("/api/system/storage-usage");
+    totalEl.textContent = d.mode === "web" ? "App Web (nuvem)" : formatBytes(d.total_bytes || 0);
+    if ($("disk-app")) $("disk-app").textContent = d.mode === "web" ? "—" : formatBytes(d.app_bytes || 0);
+    if ($("disk-ai")) $("disk-ai").textContent = d.mode === "web" ? "—" : formatBytes(d.ai_total_bytes || 0);
+    if ($("disk-ai-sub")) {
+      $("disk-ai-sub").textContent = d.mode === "web"
+        ? "Apenas no PC"
+        : `Motor: ${formatBytes(d.ai_engine_bytes || 0)} • Modelos: ${formatBytes(d.models_bytes || 0)}`;
+    }
+    if ($("disk-downloads")) $("disk-downloads").textContent = d.mode === "web" ? "—" : formatBytes(d.downloads_bytes || 0);
+    if ($("disk-downloads-sub")) {
+      $("disk-downloads-sub").textContent = d.mode === "web"
+        ? "—"
+        : `${d.downloads_files || 0} arquivo(s)`;
+    }
+    if ($("disk-stems")) $("disk-stems").textContent = d.mode === "web" ? "—" : formatBytes(d.stems_bytes || 0);
+    if ($("disk-temp")) $("disk-temp").textContent = d.mode === "web" ? "—" : formatBytes(d.temp_bytes || 0);
+  } catch (err) {
+    totalEl.textContent = "Indisponível";
+  } finally {
+    if (manual && btn) { btn.disabled = false; btn.textContent = "↻ Atualizar"; }
+  }
+}
+
   loadHealth();
+  loadDiskUsage(false);
   loadAppConfig();
   loadMobileInfo();
   loadSettings();

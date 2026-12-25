@@ -147,6 +147,9 @@
     if (path === "/api/mobile/info") {
       return jsonResp({ url: location.href, local_ip: location.hostname, port: 443, urls: [location.href] });
     }
+    if (path === "/api/system/storage-usage") {
+      return jsonResp({ ok: true, mode: "web", total_bytes: 0, app_bytes: 0, ai_total_bytes: 0, ai_engine_bytes: 0, models_bytes: 0, downloads_bytes: 0, downloads_files: 0, stems_bytes: 0, temp_bytes: 0 });
+    }
     if (path === "/api/system/trim-memory" || path === "/api/open-folder" || path === "/api/cache/clear" || path === "/api/window/show") {
       return jsonResp({ ok: true });
     }
