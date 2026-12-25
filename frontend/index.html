@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.2.1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.2.1" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.2.1" />
-  <script>window.__MUSIQUE_VERSION__ = "5.2.1";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.3.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.3.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.3.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.3.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.2.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.3.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -512,6 +512,7 @@
           <!-- Console DAW ativo (HORIZONTAL) -->
           <div id="mixer-panel" class="panel mixer-panel daw-panel daw-horizontal hidden">
             <!-- Barra Única Horizontal: Projeto | Transporte + LCD | Ferramentas -->
+            <!-- ZONA 1: Barra Superior Compacta (Estilo REAPER) -->
             <div class="daw-top-unified">
               <div class="daw-u-left">
                 <button type="button" id="btn-daw-back-hub" class="btn btn-ghost btn-xs" title="Voltar ao Musique Hub">&larr; Hub</button>
@@ -521,66 +522,24 @@
                   <button type="button" id="btn-mixer-rename" class="btn btn-ghost btn-xs daw-rename-btn" title="Renomear">✎</button>
                 </div>
                 <span id="mixer-subtitle" class="daw-u-sub hidden"></span>
-              </div>
-
-              <div class="daw-u-center">
-                <div class="daw-pro-trans-left">
-                  <button type="button" id="btn-daw-pro-rewind" class="pro-tbtn" title="Início (W)">&#9198;</button>
-                  <button type="button" id="btn-daw-pro-play" class="pro-tbtn pro-tbtn-play" title="Play / Pause (Espaço)">&#9654;</button>
-                  <button type="button" id="btn-daw-pro-stop" class="pro-tbtn" title="Parar">&#9632;</button>
-                  <button type="button" id="btn-daw-pro-rec" class="pro-tbtn pro-tbtn-rec" title="Gravar áudio">&#9679;</button>
-                  <button type="button" id="btn-daw-pro-metro" class="pro-tbtn" title="Metrônomo">&#9833;</button>
-                </div>
-                <div class="daw-lcd-inline">
-                  <span id="daw-lcd-time" class="daw-lcd-time">00:00.00</span>
-                  <span class="daw-lcd-chip">
-                    <button type="button" id="btn-bpm-dec" class="lcd-nudge">&minus;</button>
-                    <strong id="mixer-bpm-val">120 BPM</strong>
-                    <button type="button" id="btn-bpm-inc" class="lcd-nudge">+</button>
-                  </span>
-                  <span class="daw-lcd-chip">
-                    <button type="button" id="btn-pitch-dec" class="lcd-nudge">&minus;</button>
-                    <strong id="mixer-pitch-val">0 st</strong>
-                    <button type="button" id="btn-pitch-inc" class="lcd-nudge">+</button>
-                  </span>
-                  <div class="daw-key-circle-wrap">
-                    <button type="button" id="daw-key-circle" class="daw-key-pill" title="Ajustar tom">
-                      <span id="daw-key-circle-note">--</span>
-                      <span id="daw-key-circle-sub" class="hidden">Tom</span>
-                      <span id="daw-key-circle-shift" class="daw-key-shift hidden"></span>
-                    </button>
-                    <div id="daw-key-popover" class="daw-key-popover hidden">
-                      <button type="button" id="btn-recalc-key" class="btn btn-secondary btn-sm">↻ Recalcular</button>
-                      <select id="manual-key-select" class="compact-select" aria-label="Escolher tom manualmente">
-                        <option value="">Tom manual...</option>
-                        <option value="0:major">C Maior</option><option value="1:major">C# Maior</option><option value="2:major">D Maior</option><option value="3:major">D# Maior</option><option value="4:major">E Maior</option><option value="5:major">F Maior</option><option value="6:major">F# Maior</option><option value="7:major">G Maior</option><option value="8:major">G# Maior</option><option value="9:major">A Maior</option><option value="10:major">A# Maior</option><option value="11:major">B Maior</option>
-                        <option value="0:minor">C menor</option><option value="1:minor">C# menor</option><option value="2:minor">D menor</option><option value="3:minor">D# menor</option><option value="4:minor">E menor</option><option value="5:minor">F menor</option><option value="6:minor">F# menor</option><option value="7:minor">G menor</option><option value="8:minor">G# menor</option><option value="9:minor">A menor</option><option value="10:minor">A# menor</option><option value="11:minor">B menor</option>
-                      </select>
-                    </div>
-                  </div>
-                  <span id="daw-lcd-sr" class="daw-lcd-sr">48k/24b</span>
-                  <i id="daw-midi-led" class="daw-midi-led" title="Atividade MIDI"></i>
-                  <span id="daw-lcd-bpm" class="hidden"></span>
-                  <span id="daw-lcd-sig" class="hidden">4/4</span>
-                  <span id="daw-lcd-key" class="hidden">C Maior</span>
-                  <span id="mixer-pitch-status" class="hidden">Original</span>
-                  <input type="range" id="mixer-speed" min="60" max="220" step="1" value="120" hidden />
-                  <input type="range" id="mixer-pitch" min="-12" max="12" step="1" value="0" hidden />
-                </div>
-              </div>
-
-              <div class="daw-u-right">
-                <button type="button" id="btn-daw-add-audio" class="btn btn-secondary btn-xs" title="Adicionar faixa de áudio">+ Áudio</button>
-                <button type="button" id="btn-daw-add-midi" class="btn btn-secondary btn-xs" title="Adicionar faixa MIDI (Piano Roll sincronizado)">+ MIDI</button>
-                <button type="button" id="btn-daw-add-drums" class="btn btn-secondary btn-xs" title="Adicionar faixa de Bateria sincronizada">+ Bateria</button>
-                <button type="button" id="btn-daw-add-empty" class="btn btn-ghost btn-xs" title="Nova track vazia">+ Vazia</button>
-                <button type="button" id="btn-daw-add-marker" class="btn btn-ghost btn-xs" title="Marcador (M)">Marcador</button>
-                <button type="button" id="btn-eq-toggle" class="btn btn-ghost btn-xs" title="EQ Master 5 Bandas">EQ</button>
-                <button type="button" id="btn-daw-vst-manager" class="btn btn-ghost btn-xs" title="Gerenciar VST3">VST3</button>
-                <button type="button" id="btn-daw-cloud-toggle" class="btn btn-ghost btn-xs" title="Nuvem e Comunidade neste projeto">Nuvem</button>
-                <button type="button" id="btn-daw-project-config" class="btn btn-secondary btn-xs" title="Áudio, Driver ASIO, Sample Rate, Compasso, Escala e MIDI">&#9881; Áudio</button>
                 <button type="button" id="btn-daw-save-state" class="btn btn-ghost btn-xs" title="Salvar sessão">Salvar</button>
                 <button type="button" id="btn-daw-export-open" class="btn btn-primary btn-xs" title="Exportar projeto ou master">Exportar</button>
+                <button type="button" id="btn-daw-cloud-toggle" class="btn btn-ghost btn-xs" title="Nuvem e Comunidade neste projeto">Nuvem</button>
+                <button type="button" id="btn-eq-toggle" class="btn btn-ghost btn-xs" title="EQ Master 5 Bandas">EQ</button>
+                <button type="button" id="btn-daw-vst-manager" class="btn btn-ghost btn-xs" title="Gerenciar VST3">VST3</button>
+                <button type="button" id="btn-daw-project-config" class="btn btn-secondary btn-xs" title="Áudio, Driver ASIO, Sample Rate, Compasso, Escala e MIDI">&#9881; Áudio</button>
+              </div>
+              <div class="daw-u-right">
+                <button type="button" id="btn-daw-add-audio" class="btn btn-secondary btn-xs" title="Adicionar faixa de áudio">+ Áudio</button>
+                <button type="button" id="btn-daw-add-midi" class="btn btn-secondary btn-xs" title="Adicionar faixa MIDI">+ MIDI</button>
+                <button type="button" id="btn-daw-add-drums" class="btn btn-secondary btn-xs" title="Adicionar faixa de Bateria">+ Bateria</button>
+                <button type="button" id="btn-daw-add-empty" class="btn btn-ghost btn-xs" title="Nova track vazia">+ Vazia</button>
+                <button type="button" id="btn-daw-add-marker" class="btn btn-ghost btn-xs" title="Marcador (M)">Marcador</button>
+                <span class="tl-zoom-ctrl">
+                  <button type="button" id="btn-tl-zoom-out" class="lcd-nudge" title="Diminuir zoom">&minus;</button>
+                  <small id="tl-zoom-label">100%</small>
+                  <button type="button" id="btn-tl-zoom-in" class="lcd-nudge" title="Aumentar zoom">+</button>
+                </span>
                 <button type="button" id="btn-daw-metronome" class="hidden" aria-pressed="false"></button>
                 <button type="button" id="btn-daw-record" class="hidden" aria-pressed="false"></button>
                 <button type="button" id="btn-fx-reset" class="hidden"></button>
@@ -589,95 +548,27 @@
               </div>
             </div>
 
-            <!-- Painel de Áudio, Driver ASIO & Config do Projeto (recolhível) -->
+            <!-- Gavetas recolhíveis logo abaixo da Zona 1 -->
             <div id="daw-project-config-panel" class="daw-project-config-panel hidden">
               <div class="proj-cfg-grid">
-                <label class="proj-cfg-field">
-                  <span>Driver de Áudio</span>
-                  <select id="proj-cfg-driver" class="compact-select">
-                    <option value="WASAPI">WASAPI (Windows)</option>
-                    <option value="ASIO">ASIO (Baixa Latência)</option>
-                    <option value="DirectSound">DirectSound</option>
-                  </select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Driver ASIO Instalado</span>
-                  <select id="proj-cfg-asio" class="compact-select">
-                    <option value="">Nenhum driver ASIO encontrado</option>
-                  </select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Entrada de Áudio</span>
-                  <select id="proj-cfg-audio-in" class="compact-select"><option value="">Padrão do sistema</option></select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Saída de Áudio</span>
-                  <select id="proj-cfg-audio-out" class="compact-select"><option value="">Padrão do sistema</option></select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Sample Rate</span>
-                  <select id="proj-cfg-sr" class="compact-select">
-                    <option value="44100">44.1 kHz</option>
-                    <option value="48000" selected>48 kHz</option>
-                    <option value="88200">88.2 kHz</option>
-                    <option value="96000">96 kHz</option>
-                  </select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Buffer Size</span>
-                  <select id="proj-cfg-buffer" class="compact-select">
-                    <option value="64">64 samples</option>
-                    <option value="128">128 samples</option>
-                    <option value="256" selected>256 samples</option>
-                    <option value="512">512 samples</option>
-                    <option value="1024">1024 samples</option>
-                  </select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Formato Master</span>
-                  <select id="proj-cfg-fmt" class="compact-select">
-                    <option value="wav24" selected>WAV 24-bit</option>
-                    <option value="flac">FLAC Lossless</option>
-                    <option value="wav">WAV 16-bit</option>
-                    <option value="mp3">MP3 320k</option>
-                  </select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Compasso</span>
-                  <select id="proj-cfg-sig" class="compact-select">
-                    <option value="4/4" selected>4/4</option>
-                    <option value="3/4">3/4</option>
-                    <option value="6/8">6/8</option>
-                    <option value="5/4">5/4</option>
-                  </select>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Tom / Escala</span>
-                  <div class="proj-cfg-midi-row">
-                    <select id="proj-cfg-root" class="compact-select">
-                      <option value="0">C</option><option value="1">C#</option><option value="2">D</option><option value="3">D#</option><option value="4">E</option><option value="5">F</option><option value="6">F#</option><option value="7">G</option><option value="8">G#</option><option value="9">A</option><option value="10">A#</option><option value="11">B</option>
-                    </select>
-                    <select id="proj-cfg-scale" class="compact-select">
-                      <option value="major">Maior</option><option value="minor">Menor</option><option value="harmonic_minor">Menor H.</option><option value="pentatonic_minor">Pent. m</option><option value="pentatonic_major">Pent. M</option><option value="dorian">Dórico</option><option value="blues">Blues</option>
-                    </select>
-                  </div>
-                </label>
-                <label class="proj-cfg-field">
-                  <span>Entrada MIDI (USB)</span>
-                  <div class="proj-cfg-midi-row">
-                    <select id="proj-cfg-midi-in" class="compact-select"><option value="">Nenhum MIDI</option></select>
-                    <button type="button" id="btn-proj-midi-refresh" class="btn btn-secondary btn-xs" title="Detectar MIDI e Áudio">↻</button>
-                  </div>
-                </label>
+                <label class="proj-cfg-field"><span>Driver de Áudio</span><select id="proj-cfg-driver" class="compact-select"><option value="WASAPI">WASAPI (Windows)</option><option value="ASIO">ASIO (Baixa Latência)</option><option value="DirectSound">DirectSound</option></select></label>
+                <label class="proj-cfg-field"><span>Driver ASIO Instalado</span><select id="proj-cfg-asio" class="compact-select"><option value="">Nenhum driver ASIO encontrado</option></select></label>
+                <label class="proj-cfg-field"><span>Entrada de Áudio</span><select id="proj-cfg-audio-in" class="compact-select"><option value="">Padrão do sistema</option></select></label>
+                <label class="proj-cfg-field"><span>Saída de Áudio</span><select id="proj-cfg-audio-out" class="compact-select"><option value="">Padrão do sistema</option></select></label>
+                <label class="proj-cfg-field"><span>Sample Rate</span><select id="proj-cfg-sr" class="compact-select"><option value="44100">44.1 kHz</option><option value="48000" selected>48 kHz</option><option value="88200">88.2 kHz</option><option value="96000">96 kHz</option></select></label>
+                <label class="proj-cfg-field"><span>Buffer Size</span><select id="proj-cfg-buffer" class="compact-select"><option value="64">64 samples</option><option value="128">128 samples</option><option value="256" selected>256 samples</option><option value="512">512 samples</option><option value="1024">1024 samples</option></select></label>
+                <label class="proj-cfg-field"><span>Formato Master</span><select id="proj-cfg-fmt" class="compact-select"><option value="wav24" selected>WAV 24-bit</option><option value="flac">FLAC Lossless</option><option value="wav">WAV 16-bit</option><option value="mp3">MP3 320k</option></select></label>
+                <label class="proj-cfg-field"><span>Compasso</span><select id="proj-cfg-sig" class="compact-select"><option value="4/4" selected>4/4</option><option value="3/4">3/4</option><option value="6/8">6/8</option><option value="5/4">5/4</option></select></label>
+                <label class="proj-cfg-field"><span>Tom / Escala</span><div class="proj-cfg-midi-row"><select id="proj-cfg-root" class="compact-select"><option value="0">C</option><option value="1">C#</option><option value="2">D</option><option value="3">D#</option><option value="4">E</option><option value="5">F</option><option value="6">F#</option><option value="7">G</option><option value="8">G#</option><option value="9">A</option><option value="10">A#</option><option value="11">B</option></select><select id="proj-cfg-scale" class="compact-select"><option value="major">Maior</option><option value="minor">Menor</option><option value="harmonic_minor">Menor H.</option><option value="pentatonic_minor">Pent. m</option><option value="pentatonic_major">Pent. M</option><option value="dorian">Dórico</option><option value="blues">Blues</option></select></div></label>
+                <label class="proj-cfg-field"><span>Entrada MIDI (USB)</span><div class="proj-cfg-midi-row"><select id="proj-cfg-midi-in" class="compact-select"><option value="">Nenhum MIDI</option></select><button type="button" id="btn-proj-midi-refresh" class="btn btn-secondary btn-xs" title="Detectar MIDI e Áudio">↻</button></div></label>
                 <select id="proj-cfg-countin" hidden><option value="0" selected>0</option></select>
               </div>
               <div class="proj-cfg-actions">
-                <span class="muted-sm">As configurações de ASIO, Sample Rate e Buffer também ficam disponíveis em Config &rarr; Áudio &amp; Drivers.</span>
+                <span class="muted-sm">Também disponível em Config &rarr; Áudio &amp; Drivers.</span>
                 <button type="button" id="btn-proj-cfg-save" class="btn btn-primary btn-sm">Aplicar &amp; Salvar</button>
               </div>
             </div>
 
-            <!-- Gaveta Nuvem / Comunidade integrada dentro do projeto -->
             <div id="daw-cloud-drawer" class="daw-cloud-drawer hidden">
               <div class="daw-cloud-drawer-head">
                 <strong>Nuvem do Projeto &amp; Comunidade</strong>
@@ -687,12 +578,9 @@
                   <button type="button" id="btn-daw-cloud-close" class="btn btn-ghost btn-xs">&times;</button>
                 </div>
               </div>
-              <div id="daw-cloud-drawer-list" class="daw-cloud-list">
-                <small class="muted-sm">Carregando sessões da comunidade...</small>
-              </div>
+              <div id="daw-cloud-drawer-list" class="daw-cloud-list"><small class="muted-sm">Carregando sessões...</small></div>
             </div>
 
-            <!-- Equalizador Master 5 Bandas (recolhido por padrão, sem faixa extra) -->
             <div id="daw-eq-body" class="daw-eq-body hidden">
               <div class="daw-eq-inline-head">
                 <span class="eq-led" id="eq-led" aria-hidden="true"></span>
@@ -700,7 +588,7 @@
                 <button type="button" id="btn-eq-bypass" class="btn btn-secondary btn-xs eq-active-btn is-active">Ativo</button>
                 <button type="button" id="btn-eq-reset" class="btn btn-ghost btn-xs">Zerar</button>
               </div>
-              <canvas id="eq-curve-canvas" class="eq-curve-canvas" width="900" height="110"></canvas>
+              <canvas id="eq-curve-canvas" class="eq-curve-canvas" width="900" height="100"></canvas>
               <div class="eq-bands-grid">
                 <div class="eq-band"><span class="eq-db-val" data-eq-val="0">0.0 dB</span><input type="range" class="eq-slider" data-eq-band="0" min="-12" max="12" step="0.5" value="0" /><strong>60 Hz</strong><small>Sub</small></div>
                 <div class="eq-band"><span class="eq-db-val" data-eq-val="1">0.0 dB</span><input type="range" class="eq-slider" data-eq-band="1" min="-12" max="12" step="0.5" value="0" /><strong>250 Hz</strong><small>Corpo</small></div>
@@ -710,19 +598,12 @@
               </div>
             </div>
 
-            <!-- Área de Arranjo HORIZONTAL com Zoom & Scroll -->
+            <!-- ZONA 2: Arranjo Horizontal Tela Cheia (TCP colorido à esquerda + Timeline/Grid) -->
             <div class="daw-arrangement">
               <div class="daw-timeline-scroll" id="daw-timeline-scroll">
                 <div class="daw-timeline-canvas-inner" id="daw-timeline-inner">
                   <div class="daw-timeline-head">
-                    <div class="daw-track-head-label">
-                      <span>FAIXAS</span>
-                      <span class="tl-zoom-ctrl">
-                        <button type="button" id="btn-tl-zoom-out" class="lcd-nudge" title="Diminuir zoom da timeline">&minus;</button>
-                        <small id="tl-zoom-label">100%</small>
-                        <button type="button" id="btn-tl-zoom-in" class="lcd-nudge" title="Aumentar zoom da timeline">+</button>
-                      </span>
-                    </div>
+                    <div class="daw-track-head-label"><span>FAIXAS (M • S • E • FX)</span></div>
                     <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
                   </div>
                   <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
@@ -734,64 +615,110 @@
               </div>
             </div>
 
-            <!-- Editor Inferior Contextual (inicia OCULTO — abre ao clicar em uma faixa MIDI/Bateria ou Console) -->
-            <div id="daw-studio-dock" class="daw-studio-dock hidden">
+            <!-- ZONA 3: Barra de Transporte CENTRAL (Exatamente como no REAPER) -->
+            <div class="daw-mid-transport">
+              <div class="daw-mid-left">
+                <div class="daw-pro-trans-left">
+                  <button type="button" id="btn-daw-pro-rewind" class="pro-tbtn" title="Início (W)">&#9198;</button>
+                  <button type="button" id="btn-daw-pro-rec" class="pro-tbtn pro-tbtn-rec" title="Gravar áudio / MIDI">&#9679;</button>
+                  <button type="button" id="btn-daw-pro-play" class="pro-tbtn pro-tbtn-play" title="Play / Pause (Espaço)">&#9654;</button>
+                  <button type="button" id="btn-daw-pro-stop" class="pro-tbtn" title="Parar">&#9632;</button>
+                  <button type="button" id="btn-daw-pro-metro" class="pro-tbtn" title="Metrônomo sincronizado ao 1.1">&#9833;</button>
+                </div>
+                <div class="daw-big-readout">
+                  <span id="daw-lcd-barbeat" class="daw-lcd-barbeat">1.1.00</span>
+                  <span class="daw-lcd-sep">/</span>
+                  <span id="daw-lcd-time" class="daw-lcd-time">0:00.000</span>
+                  <span id="daw-play-status" class="daw-play-status">[Parado]</span>
+                </div>
+              </div>
+
+              <div class="daw-mid-right">
+                <div class="daw-grid-sync-group" title="Para músicas com silêncio ou tempo quebrado no início: posicione a agulha no primeiro tempo forte e clique aqui!">
+                  <button type="button" id="btn-daw-set-grid-origin" class="btn btn-secondary btn-xs">Alinhar 1.1 Aqui</button>
+                  <span id="daw-grid-origin-val" class="daw-grid-pill">Grid: 0.00s</span>
+                  <button type="button" id="btn-daw-reset-grid-origin" class="lcd-nudge" title="Zerar início do compasso 1.1">&times;</button>
+                </div>
+                <span id="daw-lcd-sig" class="daw-lcd-chip">4/4</span>
+                <span class="daw-lcd-chip">
+                  <button type="button" id="btn-bpm-dec" class="lcd-nudge">&minus;</button>
+                  <strong id="mixer-bpm-val">120 BPM</strong>
+                  <button type="button" id="btn-bpm-inc" class="lcd-nudge">+</button>
+                </span>
+                <span class="daw-lcd-chip">
+                  <button type="button" id="btn-pitch-dec" class="lcd-nudge">&minus;</button>
+                  <strong id="mixer-pitch-val">0 st</strong>
+                  <button type="button" id="btn-pitch-inc" class="lcd-nudge">+</button>
+                </span>
+                <div class="daw-key-circle-wrap">
+                  <button type="button" id="daw-key-circle" class="daw-key-pill" title="Ajustar tom">
+                    <span id="daw-key-circle-note">--</span>
+                    <span id="daw-key-circle-sub" class="hidden">Tom</span>
+                    <span id="daw-key-circle-shift" class="daw-key-shift hidden"></span>
+                  </button>
+                  <div id="daw-key-popover" class="daw-key-popover hidden">
+                    <button type="button" id="btn-recalc-key" class="btn btn-secondary btn-sm">↻ Recalcular</button>
+                    <select id="manual-key-select" class="compact-select" aria-label="Escolher tom manualmente">
+                      <option value="">Tom manual...</option>
+                      <option value="0:major">C Maior</option><option value="1:major">C# Maior</option><option value="2:major">D Maior</option><option value="3:major">D# Maior</option><option value="4:major">E Maior</option><option value="5:major">F Maior</option><option value="6:major">F# Maior</option><option value="7:major">G Maior</option><option value="8:major">G# Maior</option><option value="9:major">A Maior</option><option value="10:major">A# Maior</option><option value="11:major">B Maior</option>
+                      <option value="0:minor">C menor</option><option value="1:minor">C# menor</option><option value="2:minor">D menor</option><option value="3:minor">D# menor</option><option value="4:minor">E menor</option><option value="5:minor">F menor</option><option value="6:minor">F# menor</option><option value="7:minor">G menor</option><option value="8:minor">G# menor</option><option value="9:minor">A menor</option><option value="10:minor">A# menor</option><option value="11:minor">B menor</option>
+                    </select>
+                  </div>
+                </div>
+                <span id="daw-lcd-sr" class="daw-lcd-sr">48k/24b</span>
+                <i id="daw-midi-led" class="daw-midi-led" title="Atividade MIDI"></i>
+                <span id="daw-lcd-bpm" class="hidden"></span>
+                <span id="daw-lcd-key" class="hidden">C Maior</span>
+                <span id="mixer-pitch-status" class="hidden">Original</span>
+                <input type="range" id="mixer-speed" min="60" max="220" step="1" value="120" hidden />
+                <input type="range" id="mixer-pitch" min="-12" max="12" step="1" value="0" hidden />
+              </div>
+            </div>
+
+            <!-- ZONA 4: Dock Inferior Fixo (Mixer Estilo REAPER por padrão + Piano Roll / Bateria / Afinador) -->
+            <div id="daw-studio-dock" class="daw-studio-dock">
               <div class="dock-head">
                 <div class="dock-tabs" role="tablist">
-                  <button type="button" class="dock-tab active" data-dock="pianoroll">Piano Roll (MIDI)</button>
+                  <button type="button" class="dock-tab active" data-dock="console">Mixer</button>
+                  <button type="button" class="dock-tab" data-dock="pianoroll">Piano Roll (MIDI)</button>
                   <button type="button" class="dock-tab" data-dock="drums">Bateria (Steps)</button>
-                  <button type="button" class="dock-tab" data-dock="console">Console Mixer</button>
                   <button type="button" class="dock-tab" data-dock="tools">Afinador &amp; Acordes</button>
                 </div>
-                <span id="dock-active-track-label" class="dock-active-label">Selecione uma faixa MIDI ou Bateria</span>
-                <button type="button" id="btn-dock-collapse" class="btn btn-ghost btn-xs" title="Fechar editor">&times;</button>
+                <span id="dock-active-track-label" class="dock-active-label">Console Master &amp; Faixas</span>
+                <button type="button" id="btn-dock-collapse" class="btn btn-ghost btn-xs" title="Recolher / Expandir painel inferior">&#8964;</button>
               </div>
 
               <div id="daw-dock-body" class="daw-dock-body">
-                <div id="dock-pane-pianoroll" class="dock-pane">
+                <div id="dock-pane-console" class="dock-pane">
+                  <div id="daw-console-strips" class="console-strips reaper-mixer-row"></div>
+                </div>
+
+                <div id="dock-pane-pianoroll" class="dock-pane hidden">
                   <div class="dock-toolbar">
-                    <select id="midi-instrument" class="compact-select" title="Instrumento da faixa MIDI">
-                      <option value="piano">Grand Piano</option>
-                      <option value="rhodes">Electric Rhodes</option>
-                      <option value="lead">Synth Lead</option>
-                      <option value="bass">Sub Bass</option>
-                      <option value="pad">Warm Pad</option>
-                    </select>
-                    <select id="midi-octave" class="compact-select" title="Oitava">
-                      <option value="2">Oct 2</option><option value="3">Oct 3</option><option value="4" selected>Oct 4</option><option value="5">Oct 5</option>
-                    </select>
-                    <select id="midi-bars" class="compact-select" title="Loop da faixa">
-                      <option value="1" selected>1 Compasso</option><option value="2">2 Compassos</option><option value="4">4 Compassos</option>
-                    </select>
+                    <select id="midi-instrument" class="compact-select"><option value="piano">Grand Piano</option><option value="rhodes">Electric Rhodes</option><option value="lead">Synth Lead</option><option value="bass">Sub Bass</option><option value="pad">Warm Pad</option></select>
+                    <select id="midi-octave" class="compact-select"><option value="2">Oct 2</option><option value="3">Oct 3</option><option value="4" selected>Oct 4</option><option value="5">Oct 5</option></select>
+                    <select id="midi-bars" class="compact-select"><option value="1" selected>1 Compasso</option><option value="2">2 Compassos</option><option value="4">4 Compassos</option></select>
                     <label class="dock-check"><input type="checkbox" id="midi-scale-lock" checked /><span>Escala</span></label>
                     <button type="button" id="btn-midi-auto-chords" class="btn btn-secondary btn-xs">Progressão</button>
                     <button type="button" id="btn-midi-clear" class="btn btn-ghost btn-xs">Limpar</button>
-                    <button type="button" id="btn-midi-render" class="btn btn-ghost btn-xs" title="Opcional: congelar em WAV">Congelar WAV</button>
+                    <button type="button" id="btn-midi-render" class="btn btn-ghost btn-xs">Congelar WAV</button>
                     <button type="button" id="btn-midi-play" class="hidden"></button>
                   </div>
                   <div class="piano-roll-wrap"><div id="piano-roll-grid" class="pr-grid"></div></div>
                   <div class="virtual-piano-wrap">
                     <div id="virtual-piano-keys" class="virtual-piano" aria-label="Teclado MIDI virtual"></div>
-                    <small class="muted-sm vp-hint">Toque no tempo da música! O playhead acompanha a timeline principal automaticamente.</small>
                   </div>
                 </div>
 
                 <div id="dock-pane-drums" class="dock-pane hidden">
                   <div class="dock-toolbar">
-                    <select id="drum-preset" class="compact-select">
-                      <option value="">Preset...</option>
-                      <option value="pop">Pop / Rock</option><option value="trap">Trap 808</option><option value="lofi">Lo-Fi</option><option value="funkbr">Funk BR</option><option value="reggaeton">Reggaeton</option><option value="house">House</option>
-                    </select>
+                    <select id="drum-preset" class="compact-select"><option value="">Preset...</option><option value="pop">Pop / Rock</option><option value="trap">Trap 808</option><option value="lofi">Lo-Fi</option><option value="funkbr">Funk BR</option><option value="reggaeton">Reggaeton</option><option value="house">House</option></select>
                     <label class="dock-check"><span>Swing</span><input type="range" id="drum-swing" min="0" max="0.45" step="0.05" value="0" style="width:72px;" /></label>
                     <button type="button" id="btn-drum-clear" class="btn btn-ghost btn-xs">Limpar</button>
-                    <button type="button" id="btn-drum-render" class="btn btn-ghost btn-xs" title="Opcional: congelar em WAV">Congelar WAV</button>
+                    <button type="button" id="btn-drum-render" class="btn btn-ghost btn-xs">Congelar WAV</button>
                     <button type="button" id="btn-drum-play" class="hidden"></button>
                   </div>
                   <div class="drum-grid-wrap"><div id="drum-grid" class="drum-grid"></div></div>
-                </div>
-
-                <div id="dock-pane-console" class="dock-pane hidden">
-                  <div id="daw-console-strips" class="console-strips"></div>
                 </div>
 
                 <div id="dock-pane-tools" class="dock-pane hidden">
@@ -1077,7 +1004,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.2.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.3.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1163,7 +1090,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.2.1</h3>
+                  <h3>Novidades da v5.3.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1410,8 +1337,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.2.1</span>
+            <span class="mode-badge">v5.3.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Layout Tela Cheia estilo REAPER (4 zonas):</strong> Barra Superior compacta, Arranjo horizontal em tela inteira com cabeçalhos de faixa coloridos, Barra de Transporte central (<code>1.1.00 / 0:00.000</code>) e <strong>Mixer vertical colorido fixo embaixo</strong> com canal <strong>MASTER</strong> e medidores VU ao vivo (com abas para Piano Roll, Bateria e Afinador).</li>
+            <li><strong>Sincronia de música com silêncio/tempo quebrado no início:</strong> novo botão <strong>Alinhar 1.1 Aqui</strong> — posicione a agulha no primeiro tempo forte da música e clique para alinhar o compasso <code>1.1</code>, o metrônomo (agora sem drift!), o Piano Roll e a Bateria.</li>
+            <li><strong>Clipes MIDI e Bateria arrastáveis na timeline:</strong> arraste horizontalmente qualquer faixa MIDI ou Bateria (<code>&ge; 0.00s</code>) para começar exatamente no ponto certo da música.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.2.1</span>
           </div>
           <ul>
             <li><strong>Hotfix crítico de inicialização:</strong> corrigido o <code>ReferenceError: shareCurrentDawToCommunity</code> que impedia o carregamento de temas, paletas, biblioteca, status da IA, drivers ASIO e botões da interface.</li>
@@ -1937,7 +1874,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=5.2.1"></script>
-  <script src="/static/studio_pro.js?v=5.2.1"></script>
+  <script src="/static/app.js?v=5.3.0"></script>
+  <script src="/static/studio_pro.js?v=5.3.0"></script>
 </body>
 </html>

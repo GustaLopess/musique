@@ -380,23 +380,47 @@
     }
   }
 
-  /* ==================== LIVE SONG-SYNCED SEQUENCER ==================== */
+  /* ==================== LIVE SONG-SYNCED SEQUENCER (LOCKED TO GRID 1.1) ==================== */
+  function playSyncedMetroClick(accent) {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = accent ? 1050 : 720;
+    g.gain.setValueAtTime(accent ? 0.16 : 0.08, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.045);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.055);
+  }
+
   function onPlaybackTick(curSec, isPlaying) {
     if (!isPlaying) return;
     const st = app().state;
+    const gridOff = Math.max(0, Number(st?.mixer?.gridOffset || 0));
     const tracks = st?.mixer?.tracks || [];
     const virtuals = tracks.filter((t) => t.kind === "midi" || t.kind === "drums");
-    if (!virtuals.length) return;
+    const metroOn = Boolean(st?.mixer?.metronomeEnabled);
+    if (!virtuals.length && !metroOn) return;
+
     const stepSec = 60 / getBpm() / 4;
-    const globalStep = Math.floor(curSec / stepSec);
+    const relSongSec = curSec - gridOff;
+    if (relSongSec < 0) return;
+
+    const globalStep = Math.floor(relSongSec / stepSec);
     if (globalStep === pro.lastGlobalStep) return;
     pro.lastGlobalStep = globalStep;
     const ctx = getCtx();
     const master = Number(st?.mixer?.master ?? 1);
 
+    // Sample-accurate metronome locked to Bar 1.1!
+    if (metroOn && globalStep % 4 === 0) {
+      playSyncedMetroClick((globalStep / 4) % 4 === 0);
+    }
+
     for (const tr of virtuals) {
       if (!isTrackAudible(tr)) continue;
-      const localSec = curSec - Math.max(0, Number(tr.offset || 0));
+      const localSec = relSongSec - Math.max(0, Number(tr.offset || 0));
       if (localSec < 0) continue;
       const trVol = Math.max(0, Number(tr.volume ?? 0.6)) * master;
       if (trVol <= 0.005) continue;
@@ -716,13 +740,51 @@
     if (!box) return;
     const st = app().state;
     const tracks = st?.mixer?.tracks || [];
-    if (!tracks.length) { box.innerHTML = '<p class="empty-state">Nenhuma faixa aberta.</p>'; return; }
     box.innerHTML = "";
-    tracks.forEach((t) => {
-      const ch = document.createElement("div"); ch.className = "console-strip";
-      const nm = document.createElement("span"); nm.className = "console-name"; nm.textContent = t.label || t.key;
-      const f = document.createElement("input"); f.type = "range"; f.className = "console-fader"; f.min = "0"; f.max = "1"; f.step = "0.01"; f.value = String(t.volume ?? 0.5);
+
+    // Pinned left MASTER strip (REAPER style!)
+    const mast = document.createElement("div");
+    mast.className = "reaper-strip master";
+    const mTop = document.createElement("div"); mTop.className = "reaper-strip-top";
+    const mVal = document.createElement("small"); mVal.className = "muted-sm"; mVal.textContent = `${Math.round((st?.mixer?.master ?? 1) * 100)}%`;
+    mTop.appendChild(mVal);
+    const mMid = document.createElement("div"); mMid.className = "reaper-strip-mid";
+    const mVu = document.createElement("div"); mVu.className = "reaper-vu-track";
+    const mVuFill = document.createElement("div"); mVuFill.className = "reaper-vu-fill"; mVuFill.id = "reaper-master-vu";
+    mVu.appendChild(mVuFill);
+    const mFader = document.createElement("input");
+    mFader.type = "range"; mFader.className = "console-fader"; mFader.min = "0"; mFader.max = "1"; mFader.step = "0.01"; mFader.value = String(st?.mixer?.master ?? 1);
+    mFader.addEventListener("input", () => {
+      st.mixer.master = Number(mFader.value);
+      mVal.textContent = `${Math.round(st.mixer.master * 100)}%`;
+      app().applyMixerVolumes?.();
+    });
+    mMid.append(mFader, mVu);
+    const mFoot = document.createElement("div"); mFoot.className = "reaper-strip-foot"; mFoot.textContent = "MASTER";
+    mast.append(mTop, mMid, mFoot);
+    box.appendChild(mast);
+
+    if (!tracks.length) return;
+    tracks.forEach((t, idx) => {
+      const ch = document.createElement("div");
+      ch.className = "reaper-strip";
+      ch.style.setProperty("--track-color", t.color || "#e89c4f");
+
+      const top = document.createElement("div"); top.className = "reaper-strip-top";
       const val = document.createElement("small"); val.className = "muted-sm"; val.textContent = `${Math.round((t.volume ?? 0.5) * 100)}%`;
+      const btns = document.createElement("div"); btns.className = "reaper-strip-btns";
+      const mBtn = document.createElement("button"); mBtn.type = "button"; mBtn.className = `ms-btn${t.muted ? " active-mute" : ""}`; mBtn.textContent = "M";
+      mBtn.addEventListener("click", () => { t.muted = !t.muted; mBtn.classList.toggle("active-mute", t.muted); app().applyMixerVolumes?.(); });
+      const sBtn = document.createElement("button"); sBtn.type = "button"; sBtn.className = `ms-btn${t.solo ? " active-solo" : ""}`; sBtn.textContent = "S";
+      sBtn.addEventListener("click", () => { t.solo = !t.solo; sBtn.classList.toggle("active-solo", t.solo); app().applyMixerVolumes?.(); });
+      const fxBtn = document.createElement("button"); fxBtn.type = "button"; fxBtn.className = "ms-btn"; fxBtn.textContent = "FX";
+      fxBtn.title = "Abrir FX / VST3 desta faixa";
+      fxBtn.addEventListener("click", () => t.fxBtn?.click());
+      btns.append(mBtn, sBtn, fxBtn);
+      top.append(val, btns);
+
+      const mid = document.createElement("div"); mid.className = "reaper-strip-mid";
+      const f = document.createElement("input"); f.type = "range"; f.className = "console-fader"; f.min = "0"; f.max = "1"; f.step = "0.01"; f.value = String(t.volume ?? 0.5);
       f.addEventListener("input", () => {
         t.volume = Number(f.value);
         if (t.slider) t.slider.value = String(t.volume);
@@ -730,13 +792,15 @@
         val.textContent = `${Math.round(t.volume * 100)}%`;
         app().applyMixerVolumes?.();
       });
-      const ms = document.createElement("div"); ms.className = "console-ms";
-      const mBtn = document.createElement("button"); mBtn.type = "button"; mBtn.className = `ms-btn${t.muted ? " active-mute" : ""}`; mBtn.textContent = "M";
-      mBtn.addEventListener("click", () => { t.muted = !t.muted; mBtn.classList.toggle("active-mute", t.muted); app().applyMixerVolumes?.(); });
-      const sBtn = document.createElement("button"); sBtn.type = "button"; sBtn.className = `ms-btn${t.solo ? " active-solo" : ""}`; sBtn.textContent = "S";
-      sBtn.addEventListener("click", () => { t.solo = !t.solo; sBtn.classList.toggle("active-solo", t.solo); app().applyMixerVolumes?.(); });
-      ms.append(mBtn, sBtn);
-      ch.append(nm, f, val, ms);
+      const vu = document.createElement("div"); vu.className = "reaper-vu-track";
+      const vuFill = document.createElement("div"); vuFill.className = "reaper-vu-fill";
+      t.consoleVuFill = vuFill;
+      vu.appendChild(vuFill);
+      mid.append(f, vu);
+
+      const foot = document.createElement("div"); foot.className = "reaper-strip-foot";
+      foot.innerHTML = `${String(t.label || t.key).replace(/</g, "&lt;")}<span class="reaper-strip-num">${idx + 1}</span>`;
+      ch.append(top, mid, foot);
       box.appendChild(ch);
     });
   }
@@ -907,7 +971,23 @@
     $("btn-proj-midi-refresh")?.addEventListener("click", () => { loadAudioDevices(true); initWebMidi(true); });
     $("proj-cfg-midi-in")?.addEventListener("change", (e) => { pro.selectedMidiInputId = e.target.value || ""; });
 
-    $("btn-dock-collapse")?.addEventListener("click", () => $("daw-studio-dock")?.classList.add("hidden"));
+    $("btn-daw-set-grid-origin")?.addEventListener("click", () => {
+      const cur = Number(app().state?.mixer?.currentTime || 0);
+      app().setGridOffset?.(cur);
+      app().showToast?.(`Compasso 1.1 alinhado em ${cur.toFixed(2)}s! Metrônomo, MIDI e Bateria sincronizados.`);
+    });
+    $("btn-daw-reset-grid-origin")?.addEventListener("click", () => {
+      app().setGridOffset?.(0);
+      app().showToast?.("Início do compasso 1.1 zerado (0.00s).");
+    });
+
+    $("btn-dock-collapse")?.addEventListener("click", () => {
+      const dock = $("daw-studio-dock");
+      const body = $("daw-dock-body");
+      if (!dock || !body) return;
+      const collapsed = body.classList.toggle("hidden");
+      dock.classList.toggle("is-collapsed", collapsed);
+    });
     document.querySelectorAll(".dock-tab").forEach((b) => {
       b.addEventListener("click", () => openDockTab(b.dataset.dock));
     });
@@ -1006,7 +1086,8 @@
       updateLcd();
       renderConsoleMixer();
       renderChordHelper();
-      $("daw-studio-dock")?.classList.add("hidden");
+      openDockTab("console");
+      if ($("dock-active-track-label")) $("dock-active-track-label").textContent = "Console Master & Faixas";
     },
     onTick(curSec) {
       if ($("daw-lcd-time")) $("daw-lcd-time").textContent = fmtLcdTime(curSec);

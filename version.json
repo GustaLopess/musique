@@ -1,7 +1,7 @@
 {
-  "version": "5.2.1",
-  "tag": "v5.2.1",
-  "notes": "Hotfix crítico v5.2.1: corrige o erro ReferenceError (shareCurrentDawToCommunity) que interrompia bindEvents() na inicialização da v5.2.0 (travando temas, paletas, biblioteca, detecção de IA e drivers ASIO). Verificado em Edge headless com zero erros no console.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.1/Musique-Setup.exe"
+  "version": "5.3.0",
+  "tag": "v5.3.0",
+  "notes": "Layout DAW Tela Cheia estilo REAPER v7 (4 zonas: Barra Superior Compacta -> Arranjo Horizontal Amplo com TCP colorido e Grid -> Barra de Transporte Central com 1.1.00 / 0:00.000 -> Mixer Vertical Colorido Fixo embaixo com MASTER e VU ao vivo) + Sincronia de Tempo Quebrado / Silêncio no Início (botão Alinhar 1.1 Aqui, metrônomo sem drift e clipes MIDI/Bateria arrastáveis horizontalmente na timeline).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.3.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.3.0/Musique-Setup.exe"
 }

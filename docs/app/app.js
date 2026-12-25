@@ -160,6 +160,7 @@ const state = {
     rafId: null,
     seeking: false,
     timelineZoom: 1.0,
+    gridOffset: 0.0,
     metronomeEnabled: false,
     metronomeTimer: null,
     metronomeBeat: 0,
@@ -1297,6 +1298,7 @@ function switchTab(target) {
   if (currentTab === "hub") {
     renderHub();
   }
+  syncDawFullscreenMode();
   if (currentTab === "community") {
     loadCommunity();
     loadCommunityChat();
@@ -3091,6 +3093,7 @@ function collectCurrentDawState() {
     loopA: state.mixer.loopA,
     loopB: state.mixer.loopB,
     key_info: state.mixer.keyInfo || null,
+    grid_offset: Math.max(0, Math.round(Number(state.mixer.gridOffset || 0) * 1000) / 1000),
     project_config: window.MusiqueStudioPro ? window.MusiqueStudioPro.getProjectConfig() : null,
     markers: [...(state.mixer.markers || [])],
     tracks: state.mixer.tracks.map((t) => ({
@@ -3825,10 +3828,22 @@ function buildDawRuler(duration) {
   if (!ruler) return;
   ruler.innerHTML = "";
   const dur = Math.max(0, duration || 0);
-  const ticks = 6;
+  const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
+  const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
+  const beatsPerBar = 4;
+  const barSec = (60 / bpm) * beatsPerBar;
+  const ticks = 8;
   for (let i = 0; i <= ticks; i++) {
+    const tSec = dur > 0 ? (dur * i) / ticks : 0;
     const span = document.createElement("span");
-    span.textContent = dur > 0 ? formatTime((dur * i) / ticks) : "";
+    if (dur > 0) {
+      if (tSec >= gridOff) {
+        const barNum = Math.floor((tSec - gridOff) / barSec) + 1;
+        span.textContent = `${barNum}.1 (${formatTime(tSec)})`;
+      } else {
+        span.textContent = formatTime(tSec);
+      }
+    }
     ruler.appendChild(span);
   }
   const playhead = document.createElement("div");
@@ -3912,6 +3927,7 @@ function closeMixer() {
   if ($("mixer-key-transposed")) $("mixer-key-transposed").classList.add("hidden");
   state.mixer.keyInfo = null;
   $("mixer-panel").classList.add("hidden");
+  syncDawFullscreenMode();
   if ($("daw-empty-state")) $("daw-empty-state").classList.remove("hidden");
   if ($("daw-project-select")) $("daw-project-select").value = "";
   syncDawFloatingBar();
@@ -4043,9 +4059,26 @@ function updateMixerTimeline() {
   }
   const gPlayhead = $("daw-global-playhead");
   if (gPlayhead && window.innerWidth > 640) {
-    const headW = window.innerWidth <= 980 ? 200 : 260;
+    const headW = window.innerWidth <= 980 ? 200 : 248;
     gPlayhead.style.display = "block";
     gPlayhead.style.left = `calc(${headW}px + (100% - ${headW}px) * ${ratio.toFixed(5)})`;
+  }
+  const barBeatEl = $("daw-lcd-barbeat");
+  if (barBeatEl) {
+    const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
+    const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
+    const beatSec = 60 / bpm;
+    const rel = Math.max(0, cur - gridOff);
+    const totalBeats = rel / beatSec;
+    const bar = Math.floor(totalBeats / 4) + 1;
+    const beat = Math.floor(totalBeats % 4) + 1;
+    const sub = Math.floor((totalBeats - Math.floor(totalBeats)) * 100);
+    barBeatEl.textContent = `${bar}.${beat}.${String(sub).padStart(2, "0")}`;
+  }
+  const statusEl = $("daw-play-status");
+  if (statusEl) {
+    statusEl.textContent = state.mixer.playing ? "[Tocando]" : "[Parado]";
+    statusEl.classList.toggle("is-playing", Boolean(state.mixer.playing));
   }
 
   if (state.mixer.playing && state.mixer.masterAnalyserL && state.mixer.masterAnalyserR) {
@@ -4062,6 +4095,7 @@ function updateMixerTimeline() {
     }
     if ($("master-vu-l")) $("master-vu-l").style.width = `${Math.min(100, Math.round(pL * 180))}%`;
     if ($("master-vu-r")) $("master-vu-r").style.width = `${Math.min(100, Math.round(pR * 180))}%`;
+    if ($("reaper-master-vu")) $("reaper-master-vu").style.height = `${Math.min(100, Math.round(Math.max(pL, pR) * 180))}%`;
   }
   for (const t of state.mixer.tracks) {
     drawWaveform(t, ratio);
@@ -4076,8 +4110,10 @@ function updateMixerTimeline() {
           if (amp > peak) peak = amp;
         }
         t.vuFill.style.width = `${Math.min(100, Math.round(peak * 180))}%`;
+        if (t.consoleVuFill) t.consoleVuFill.style.height = `${Math.min(100, Math.round(peak * 180))}%`;
       } else {
         t.vuFill.style.width = "0%";
+        if (t.consoleVuFill) t.consoleVuFill.style.height = "0%";
       }
     }
   }
@@ -4478,6 +4514,7 @@ function openMixer(stemMeta) {
       : [0, 0, 0, 0, 0];
     state.mixer.loopA = typeof savedState.loopA === "number" ? savedState.loopA : null;
     state.mixer.loopB = typeof savedState.loopB === "number" ? savedState.loopB : null;
+    state.mixer.gridOffset = Math.max(0, Number(savedState.grid_offset || 0));
     state.mixer.markers = Array.isArray(savedState.markers)
       ? [...savedState.markers]
       : (Array.isArray(stemMeta.markers) ? [...stemMeta.markers] : []);
@@ -4485,8 +4522,10 @@ function openMixer(stemMeta) {
     state.mixer.master = 1.0;
     state.mixer.speed = 1.0;
     state.mixer.pitch = 0;
+    state.mixer.gridOffset = 0.0;
     state.mixer.markers = Array.isArray(stemMeta.markers) ? [...stemMeta.markers] : [];
   }
+  if ($("daw-grid-origin-val")) $("daw-grid-origin-val").textContent = `Grid: ${Number(state.mixer.gridOffset || 0).toFixed(2)}s`;
   if ($("mixer-master")) { $("mixer-master").value = String(state.mixer.master); }
   if ($("mixer-master-val")) $("mixer-master-val").textContent = `${Math.round(state.mixer.master * 100)}%`;
   state.mixer.targetBpm = Math.max(40, Math.min(260, Math.round((state.mixer.baseBpm || 120) * (state.mixer.speed || 1.0))));
@@ -4528,6 +4567,7 @@ function openMixer(stemMeta) {
 
     const strip = document.createElement("div");
     strip.className = "stem-strip";
+    strip.style.setProperty("--track-color", color);
     if (isEmptyTrack) strip.classList.add("is-empty-track");
 
     const labelWrap = document.createElement("div");
@@ -4923,7 +4963,8 @@ function openMixer(stemMeta) {
       const cur = getCurrentMixerTime();
       const ratio = dur > 0 ? cur / dur : 0;
       for (const tr of state.mixer.tracks) {
-        if (!tr.empty) drawWaveform(tr, ratio, true);
+        if (!tr.empty && tr.audio) drawWaveform(tr, ratio, true);
+        if (tr.previewEl) positionVirtualClip(tr, dur);
       }
       if (state.mixer.playing) syncTracksToGlobalTime(cur, true);
       if (persist) saveDawStateToServer(true);
@@ -5168,25 +5209,58 @@ function openMixer(stemMeta) {
       const lane = document.createElement("div");
       lane.className = isMidiTrack ? "midi-lane-preview" : "drum-lane-preview";
       lane.dataset.trackKey = track.key;
+      lane.title = "Arraste para alinhar o início da faixa no tempo da música (≥ 0.00s) • Clique para editar";
       const info = document.createElement("div");
       const strong = document.createElement("strong");
       strong.textContent = isMidiTrack
         ? `MIDI • ${track.instrument || "piano"} (${track.notes ? track.notes.size : 0} notas)`
-        : `Bateria • 16 steps (sincronizado ao BPM)`;
+        : `Bateria • 16 steps`;
       const small = document.createElement("small");
       small.style.display = "block";
       small.className = "muted-sm";
-      small.textContent = "Clique para abrir o editor sincronizado com a música";
+      small.textContent = "Arraste para sincronizar • Clique para editar";
       info.append(strong, small);
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.className = "btn btn-secondary btn-xs";
       editBtn.textContent = "Editar";
       lane.append(info, editBtn);
-      lane.addEventListener("click", () => window.MusiqueStudioPro?.selectVirtualTrack?.(track));
+
+      // Drag virtual clip horizontally (>= 0.00s) directly on the timeline!
+      let vDrag = null;
+      lane.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button")) return;
+        const dur = getMasterDuration();
+        if (dur <= 0) return;
+        vDrag = { id: e.pointerId, startX: e.clientX, startOffset: Number(track.offset || 0), moved: false, w: waveCol.getBoundingClientRect().width || 1, dur };
+        lane.setPointerCapture?.(e.pointerId);
+      });
+      lane.addEventListener("pointermove", (e) => {
+        if (!vDrag || e.pointerId !== vDrag.id) return;
+        const dx = e.clientX - vDrag.startX;
+        if (!vDrag.moved && Math.abs(dx) > 4) { vDrag.moved = true; lane.classList.add("is-dragging"); }
+        if (vDrag.moved) {
+          const nextOff = Math.max(0, Math.min(600, vDrag.startOffset + (dx / vDrag.w) * vDrag.dur));
+          applyTrackOffset(nextOff, false);
+        }
+      });
+      const endVDrag = (e) => {
+        if (!vDrag || (e && e.pointerId !== vDrag.id)) return;
+        const wasMoved = vDrag.moved;
+        vDrag = null;
+        lane.classList.remove("is-dragging");
+        if (wasMoved) saveDawStateToServer(true);
+        else window.MusiqueStudioPro?.selectVirtualTrack?.(track);
+      };
+      lane.addEventListener("pointerup", endVDrag);
+      lane.addEventListener("pointercancel", endVDrag);
+      editBtn.addEventListener("click", (e) => { e.stopPropagation(); window.MusiqueStudioPro?.selectVirtualTrack?.(track); });
+
       track.previewEl = lane;
       track.previewTitleEl = strong;
+      track.waveColEl = waveCol;
       waveCol.appendChild(lane);
+      requestAnimationFrame(() => positionVirtualClip(track, getMasterDuration()));
     } else if (isEmptyTrack) {
       const emptyLane = document.createElement("div");
       emptyLane.className = "empty-track-lane";
@@ -5243,6 +5317,7 @@ function openMixer(stemMeta) {
   if ($("daw-project-select")) $("daw-project-select").value = stemMeta.folder;
   $("mixer-panel").classList.remove("hidden");
   switchTab("daw");
+  syncDawFullscreenMode();
   syncDawFloatingBar();
   if (state.mixer.pitch !== 0) {
     applyProcessedPitch(state.mixer.pitch);
@@ -5283,7 +5358,7 @@ function toggleMixerPlay() {
   if ($("btn-play-pause")) $("btn-play-pause").innerHTML = SP_ICON_PAUSE;
   if ($("daw-playing-dot")) $("daw-playing-dot").classList.remove("hidden");
   syncTracksToGlobalTime(target, true);
-  if (state.mixer.metronomeEnabled) startMetronome();
+  // Metronome clicks now run sample-accurately inside studio_pro.js onPlaybackTick() locked to gridOffset!
   updateMixerTimeline();
 }
 
@@ -5379,6 +5454,7 @@ function bindEvents() {
   }
   window.addEventListener("resize", () => {
     if (snowState.running) resizeSnowCanvas();
+    syncDawFullscreenMode();
   });
 
   document.querySelectorAll(".accent-dot").forEach((dot) => {
@@ -6922,6 +6998,7 @@ async function submitAuthForm() {
       if (currentTab === "hub") {
     renderHub();
   }
+  syncDawFullscreenMode();
   if (currentTab === "community") {
         loadCommunity();
         loadCommunityChat();
@@ -7606,9 +7683,8 @@ function toggleMetronome() {
     btn.classList.toggle("is-metronome-on", state.mixer.metronomeEnabled);
     btn.setAttribute("aria-pressed", String(state.mixer.metronomeEnabled));
   }
-  if (state.mixer.metronomeEnabled && (state.mixer.playing || state.mixer.recording)) startMetronome();
-  else stopMetronome();
-  showToast(state.mixer.metronomeEnabled ? "Metrônomo ativado" : "Metrônomo desativado", "info");
+  if ($("btn-daw-pro-metro")) $("btn-daw-pro-metro").classList.toggle("is-metronome-on", state.mixer.metronomeEnabled);
+  showToast(state.mixer.metronomeEnabled ? "Metrônomo ativado (sincronizado ao 1.1)" : "Metrônomo desativado", "info");
 }
 
 async function toggleDawRecording() {
@@ -7819,6 +7895,30 @@ async function loadDiskUsage(manual = false) {
   }
 }
 
+function syncDawFullscreenMode() {
+  const active = currentTab === "daw" && $("mixer-panel") && !$("mixer-panel").classList.contains("hidden") && window.innerWidth > 820;
+  document.body.classList.toggle("is-daw-fullscreen", Boolean(active));
+}
+
+function positionVirtualClip(track, totalDur) {
+  if (!track?.previewEl) return;
+  const dur = Math.max(1, Number(totalDur || getMasterDuration() || 60));
+  const effStart = Math.max(0, Number(state.mixer.gridOffset || 0)) + Math.max(0, Number(track.offset || 0));
+  const pct = Math.max(0, Math.min(88, (effStart / dur) * 100));
+  track.previewEl.style.marginLeft = `${pct.toFixed(2)}%`;
+}
+
+function setGridOffset(seconds) {
+  state.mixer.gridOffset = Math.max(0, Math.round(Number(seconds || 0) * 1000) / 1000);
+  if ($("daw-grid-origin-val")) $("daw-grid-origin-val").textContent = `Grid: ${state.mixer.gridOffset.toFixed(2)}s`;
+  const dur = getMasterDuration();
+  buildDawRuler(dur);
+  for (const t of state.mixer.tracks) {
+    if (t.previewEl) positionVirtualClip(t, dur);
+  }
+  saveDawStateToServer(true);
+}
+
 function adjustTimelineZoom(delta) {
   state.mixer.timelineZoom = Math.max(1.0, Math.min(4.0, Math.round(((state.mixer.timelineZoom || 1.0) + delta) * 100) / 100));
   const inner = $("daw-timeline-inner");
@@ -7830,6 +7930,7 @@ function adjustTimelineZoom(delta) {
   const ratio = dur > 0 ? cur / dur : 0;
   for (const t of state.mixer.tracks) {
     if (!t.empty && t.audio) { syncWaveformCanvasSize(t); drawWaveform(t, ratio, true); }
+    if (t.previewEl) positionVirtualClip(t, dur);
   }
 }
 
@@ -7845,6 +7946,8 @@ window.__MUSIQUE_APP__ = {
   toggleMetronome,
   toggleDawRecording,
   saveDawStateToServer,
+  setGridOffset,
+  positionVirtualClip,
   switchTab,
   apiJson,
   showToast,

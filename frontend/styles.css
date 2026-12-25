@@ -7430,3 +7430,376 @@ body.has-daw-floating-bar {
   .daw-horizontal .daw-timeline-head,
   .daw-horizontal .stem-strip { grid-template-columns: 200px 1fr; }
 }
+
+/* ==================== V5.3 FULL-SCREEN REAPER 4-ZONE DAW LAYOUT ==================== */
+body.is-daw-fullscreen {
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+body.is-daw-fullscreen .app-shell {
+  max-width: none !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  margin: 0 !important;
+  gap: 0 !important;
+}
+
+body.is-daw-fullscreen .topbar {
+  display: none !important;
+}
+
+body.is-daw-fullscreen .app-workspace {
+  gap: 0 !important;
+  height: 100vh !important;
+  display: grid !important;
+  grid-template-columns: 58px minmax(0, 1fr) !important;
+}
+
+body.is-daw-fullscreen .sidebar-nav {
+  width: 58px !important;
+  padding: 8px 4px !important;
+  border-radius: 0 !important;
+  border-right: 1px solid var(--border);
+  gap: 6px !important;
+  position: static !important;
+}
+
+body.is-daw-fullscreen .sidebar-nav .tab {
+  padding: 8px 2px !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+}
+
+body.is-daw-fullscreen .sidebar-nav .tab-label {
+  font-size: 0.58rem !important;
+}
+
+body.is-daw-fullscreen .workspace-content {
+  width: 100% !important;
+  height: 100vh !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+body.is-daw-fullscreen #tab-daw.active {
+  height: 100vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+body.is-daw-fullscreen #tab-daw .daw-topbar-picker {
+  display: none !important;
+}
+
+body.is-daw-fullscreen #daw-floating-bar {
+  display: none !important;
+}
+
+body.is-daw-fullscreen #mixer-panel.daw-horizontal {
+  flex: 1 1 auto !important;
+  height: 100vh !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  gap: 0 !important;
+}
+
+/* Zone 1: Top Action Bar */
+#mixer-panel.daw-horizontal .daw-top-unified {
+  flex: 0 0 auto;
+  margin: 0;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  padding: 5px 10px;
+}
+
+/* Zone 2: Full-Width Arrangement Canvas */
+#mixer-panel.daw-horizontal .daw-arrangement {
+  flex: 1 1 auto;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+}
+
+#mixer-panel.daw-horizontal .daw-timeline-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  border: none;
+  border-radius: 0;
+}
+
+#mixer-panel.daw-horizontal .daw-timeline-head {
+  grid-template-columns: 248px 1fr;
+  position: sticky;
+  top: 0;
+  z-index: 8;
+}
+
+#mixer-panel.daw-horizontal .stem-strip {
+  grid-template-columns: 248px 1fr;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#mixer-panel.daw-horizontal .track-header-col,
+#mixer-panel.daw-horizontal .track-head-col {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  padding: 7px 9px 7px 14px;
+  background: color-mix(in srgb, var(--track-color, var(--accent)) 18%, var(--surface)) !important;
+  border-left: 5px solid var(--track-color, var(--accent)) !important;
+  border-right: 1px solid var(--border);
+}
+
+#mixer-panel.daw-horizontal .track-wave-col {
+  padding: 4px 0;
+  background-color: #16181d;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.045) 0px,
+    rgba(255, 255, 255, 0.045) 1px,
+    transparent 1px,
+    transparent 40px
+  );
+  overflow: hidden;
+}
+
+#mixer-panel.daw-horizontal .track-wave-col .stem-wave {
+  height: 62px;
+  border-radius: 4px;
+}
+
+#mixer-panel.daw-horizontal .midi-lane-preview,
+#mixer-panel.daw-horizontal .drum-lane-preview {
+  min-height: 54px;
+  margin: 2px 0;
+  padding: 6px 12px;
+  width: 280px;
+  max-width: 100%;
+  flex-shrink: 0;
+  border-radius: 6px;
+  cursor: grab;
+  border: 1px solid var(--track-color, var(--accent));
+  border-top: 4px solid var(--track-color, var(--accent));
+  background: color-mix(in srgb, var(--track-color, var(--accent)) 22%, #181a20);
+  user-select: none;
+}
+
+#mixer-panel.daw-horizontal .midi-lane-preview.is-dragging,
+#mixer-panel.daw-horizontal .drum-lane-preview.is-dragging {
+  cursor: grabbing;
+  opacity: 0.88;
+}
+
+/* Zone 3: Middle REAPER Transport Bar */
+.daw-mid-transport {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+}
+
+.daw-mid-left,
+.daw-mid-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.daw-big-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 2px 12px;
+  border-radius: 7px;
+  background: #090b0f;
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.daw-lcd-barbeat {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.daw-lcd-sep {
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+.daw-big-readout .daw-lcd-time {
+  font-size: 0.96rem;
+  color: #f1f5f9;
+}
+
+.daw-play-status {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-left: 4px;
+}
+
+.daw-play-status.is-playing {
+  color: #22c55e;
+  font-weight: 700;
+}
+
+.daw-grid-sync-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.daw-grid-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Zone 4: Bottom REAPER Mixer Dock (always visible by default!) */
+#mixer-panel.daw-horizontal .daw-studio-dock {
+  flex: 0 0 232px;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #14161a;
+}
+
+#mixer-panel.daw-horizontal .daw-studio-dock.is-collapsed {
+  flex: 0 0 auto;
+}
+
+#mixer-panel.daw-horizontal .daw-dock-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 8px 10px;
+}
+
+.reaper-mixer-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  height: 100%;
+  min-height: 168px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.reaper-strip {
+  flex: 0 0 88px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #1e2128;
+  overflow: hidden;
+}
+
+.reaper-strip.master {
+  flex: 0 0 96px;
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  border-color: var(--accent);
+  background: #17191f;
+}
+
+.reaper-strip-top {
+  padding: 5px 5px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.reaper-strip-btns {
+  display: flex;
+  gap: 3px;
+}
+
+.reaper-strip-mid {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 6px;
+  min-height: 82px;
+}
+
+.reaper-vu-track {
+  width: 8px;
+  height: 84px;
+  border-radius: 3px;
+  background: #0c0d11;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.reaper-vu-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: linear-gradient(0deg, #22c55e 0%, #eab308 75%, #ef4444 100%);
+  transition: height 0.06s linear;
+}
+
+.reaper-strip-mid .console-fader {
+  height: 86px;
+  width: 20px;
+}
+
+.reaper-strip-foot {
+  padding: 5px 4px;
+  background: var(--track-color, var(--accent));
+  color: #0b0d11;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reaper-strip.master .reaper-strip-foot {
+  background: #272b34;
+  color: #f8fafc;
+}
+
+.reaper-strip-num {
+  font-size: 0.62rem;
+  opacity: 0.78;
+  display: block;
+}
