@@ -3158,6 +3158,16 @@ input[type="range"]:hover::-moz-range-thumb {
   border-color: var(--accent);
 }
 
+.community-card.is-installed {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+
+.badge-installed {
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
+}
+
 .community-card-title {
   font-weight: 700;
   font-size: 0.96rem;

@@ -6,11 +6,13 @@ import gc
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import uuid
 import zipfile
 from pathlib import Path
@@ -3951,6 +3953,186 @@ def _supabase_insert_track(row: dict) -> dict:
         raise RuntimeError(f"HTTP {err.code} ao registrar faixa: {detail or err.reason}") from err
 
 
+_DAW_EXPORT_SUFFIXES = tuple(
+    p["folder_suffix"] for p in DAW_PROFILES.values() if p.get("folder_suffix")
+)
+
+
+def _normalize_community_match_key(name: str) -> str:
+    raw = str(name or "").strip()
+    if not raw:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", raw)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    collapsed = re.sub(r"[_\s]+", " ", stripped.lower())
+    return collapsed.strip(" .-_")
+
+
+def _build_local_community_index() -> dict:
+    by_track_id: dict[str, dict] = {}
+    by_stem_key: dict[str, dict] = {}
+    by_dl_folder: dict[str, str] = {}
+    by_dl_file: dict[str, str] = {}
+
+    if STEMS_DIR.exists():
+        for folder in STEMS_DIR.iterdir():
+            if not folder.is_dir():
+                continue
+            audio_files = [
+                p for p in sorted(folder.iterdir())
+                if p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
+            ]
+            if not audio_files:
+                continue
+
+            meta_file = folder / "meta.json"
+            meta: dict = {}
+            if meta_file.is_file():
+                try:
+                    loaded = json.loads(meta_file.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        meta = loaded
+                except Exception:
+                    meta = {}
+
+            meta["folder"] = folder.name
+            meta["full_path"] = str(folder.resolve())
+            meta.setdefault("created_at", folder.stat().st_mtime)
+            existing_stems = [
+                s for s in (meta.get("stems") or [])
+                if isinstance(s, dict) and s.get("filename") and (folder / str(s.get("filename"))).is_file()
+            ]
+            if not existing_stems:
+                existing_stems = [
+                    {
+                        "key": p.stem.lower(),
+                        "label": p.stem.capitalize(),
+                        "filename": p.name,
+                        "size_bytes": p.stat().st_size,
+                    }
+                    for p in audio_files
+                ]
+            meta["stems"] = existing_stems
+            meta["total_size_bytes"] = sum(
+                (folder / s["filename"]).stat().st_size for s in existing_stems
+            )
+            meta.setdefault("source_name", folder.name.split("__")[0])
+
+            track_id = str(meta.get("community_track_id") or "").strip()
+            if track_id and track_id not in by_track_id:
+                by_track_id[track_id] = meta
+
+            source_name = str(meta.get("source_name") or "")
+            candidates = (
+                folder.name,
+                folder.name.split("__")[0],
+                source_name,
+                sanitize_filename(source_name, max_length=70) if source_name else "",
+            )
+            for cand in candidates:
+                key = _normalize_community_match_key(cand)
+                if key and key not in by_stem_key:
+                    by_stem_key[key] = meta
+
+    dl_dir = get_downloads_dir()
+    if dl_dir.exists():
+        for entry in dl_dir.iterdir():
+            if entry.is_dir():
+                dir_key = _normalize_community_match_key(entry.name)
+                if dir_key and dir_key not in by_dl_folder:
+                    by_dl_folder[dir_key] = entry.name
+                entry_lower = entry.name.lower()
+                for suffix in _DAW_EXPORT_SUFFIXES:
+                    marker = f" - {suffix.lower()}"
+                    if entry_lower.endswith(marker):
+                        stripped = entry.name[: len(entry.name) - len(marker)]
+                        stripped_key = _normalize_community_match_key(stripped)
+                        if stripped_key and stripped_key not in by_dl_folder:
+                            by_dl_folder[stripped_key] = entry.name
+            elif entry.is_file() and entry.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS:
+                file_key = _normalize_community_match_key(entry.stem)
+                if file_key and file_key not in by_dl_file:
+                    by_dl_file[file_key] = entry.name
+                if re.fullmatch(r".+_[0-9a-f]{4}", entry.stem, re.IGNORECASE):
+                    stripped = entry.stem[:-5]
+                    stripped_key = _normalize_community_match_key(stripped)
+                    if stripped_key:
+                        by_dl_file.setdefault(stripped_key, entry.name)
+
+    return {
+        "by_track_id": by_track_id,
+        "by_stem_key": by_stem_key,
+        "by_dl_folder": by_dl_folder,
+        "by_dl_file": by_dl_file,
+    }
+
+
+def _find_local_community_match(track: dict, index: dict) -> dict:
+    title = str(track.get("title") or "").strip()
+    raw_keys = (
+        _normalize_community_match_key(title),
+        _normalize_community_match_key(sanitize_filename(title, max_length=70)) if title else "",
+        _normalize_community_match_key(sanitize_filename(title, max_length=85)) if title else "",
+    )
+    keys: list[str] = []
+    for k in raw_keys:
+        if k and k not in keys:
+            keys.append(k)
+
+    track_id = str(track.get("id") or "").strip()
+    kind = str(track.get("kind") or "mp3")
+
+    if kind == "stems_zip":
+        if track_id and track_id in index["by_track_id"]:
+            meta = index["by_track_id"][track_id]
+            return {
+                "installed": True,
+                "installed_in": "stems",
+                "local_folder": meta["folder"],
+                "local_filename": "",
+                "local_stems": meta,
+            }
+        for k in keys:
+            if k in index["by_stem_key"]:
+                meta = index["by_stem_key"][k]
+                return {
+                    "installed": True,
+                    "installed_in": "stems",
+                    "local_folder": meta["folder"],
+                    "local_filename": "",
+                    "local_stems": meta,
+                }
+        for k in keys:
+            if k in index["by_dl_folder"]:
+                folder_name = index["by_dl_folder"][k]
+                return {
+                    "installed": True,
+                    "installed_in": "downloads_folder",
+                    "local_folder": folder_name,
+                    "local_filename": "",
+                    "local_stems": None,
+                }
+    else:
+        for k in keys:
+            if k in index["by_dl_file"]:
+                fname = index["by_dl_file"][k]
+                return {
+                    "installed": True,
+                    "installed_in": "downloads",
+                    "local_folder": "",
+                    "local_filename": fname,
+                    "local_stems": None,
+                }
+
+    return {
+        "installed": False,
+        "installed_in": "",
+        "local_folder": "",
+        "local_filename": "",
+        "local_stems": None,
+    }
+
+
 @app.get("/api/community/tracks")
 def api_community_tracks(q: str = "", kind: str = "") -> dict:
     import urllib.parse
@@ -3970,6 +4152,22 @@ def api_community_tracks(q: str = "", kind: str = "") -> dict:
         with urllib.request.urlopen(req, timeout=15) as resp:
             tracks = json.loads(resp.read().decode("utf-8"))
         tracks_list = tracks if isinstance(tracks, list) else []
+
+        local_index = _build_local_community_index()
+        installed_count = 0
+        pending_count = 0
+        for tr in tracks_list:
+            if not isinstance(tr, dict):
+                continue
+            m = _find_local_community_match(tr, local_index)
+            tr["installed"] = m["installed"]
+            tr["installed_in"] = m["installed_in"]
+            tr["local_folder"] = m["local_folder"]
+            tr["local_filename"] = m["local_filename"]
+            if m["installed"]:
+                installed_count += 1
+            else:
+                pending_count += 1
 
         # Calculate total storage used across all shared tracks
         if not clean_q and kind not in {"mp3", "stems_zip"} and len(tracks_list) < 60:
@@ -3994,6 +4192,12 @@ def api_community_tracks(q: str = "", kind: str = "") -> dict:
                 "used_bytes": used_bytes,
                 "quota_bytes": _COMMUNITY_QUOTA_BYTES,
                 "free_bytes": max(0, _COMMUNITY_QUOTA_BYTES - used_bytes),
+            },
+            "local_summary": {
+                "installed_count": installed_count,
+                "pending_count": pending_count,
+                "downloads_dir": str(get_downloads_dir()),
+                "stems_dir": str(STEMS_DIR),
             },
         }
     except Exception as exc:
@@ -4262,6 +4466,15 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
             "public_url": public_url,
             "size_bytes": size,
         })
+        if isinstance(row, dict) and row.get("id") and meta_path.is_file():
+            try:
+                local_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(local_meta, dict):
+                    local_meta["community_track_id"] = str(row["id"])
+                    meta_path.write_text(json.dumps(local_meta, ensure_ascii=False, indent=2), encoding="utf-8")
+                    _invalidate_library_cache()
+            except Exception:
+                pass
         return {"ok": True, "track": row, "zip_bytes": size}
     except HTTPException:
         raise
@@ -4292,15 +4505,59 @@ def api_community_import(track_id: str) -> dict:
         if not public_url.startswith(expected_prefix):
             raise HTTPException(status_code=400, detail="URL de arquivo invÃ¡lida.")
 
+        kind = str(track.get("kind") or "mp3")
+        title = str(track.get("title") or "musica").strip()
+        resolved_track_id = str(track.get("id") or track_id).strip()
+
+        local_match = _find_local_community_match(track, _build_local_community_index())
+        if local_match["installed"]:
+            if kind == "stems_zip":
+                return {
+                    "ok": True,
+                    "already_installed": True,
+                    "kind": "stems_zip",
+                    "installed_in": local_match["installed_in"],
+                    "folder": local_match["local_folder"],
+                    "stems": local_match["local_stems"],
+                }
+            return {
+                "ok": True,
+                "already_installed": True,
+                "kind": "mp3",
+                "installed_in": "downloads",
+                "filename": local_match["local_filename"],
+            }
+
+        dl_dir = get_downloads_dir()
+        ext = Path(str(track.get("file_path") or ".mp3")).suffix.lower() or ".mp3"
+        if kind != "stems_zip":
+            out_name = f"{sanitize_filename(title, max_length=85)}{ext}"
+            out_path = safe_resolve(dl_dir, out_name)
+            if out_path.exists():
+                return {
+                    "ok": True,
+                    "already_installed": True,
+                    "kind": "mp3",
+                    "installed_in": "downloads",
+                    "filename": out_name,
+                }
+
         dl_req = urllib.request.Request(public_url, headers={"User-Agent": "Musique-App/3.1"})
         with urllib.request.urlopen(dl_req, timeout=120) as dl_resp:
             data = dl_resp.read()
 
-        kind = str(track.get("kind") or "mp3")
-        title = str(track.get("title") or "musica").strip()
         if kind == "stems_zip":
-            folder_name = f"{sanitize_filename(title, max_length=70)}__shared_{uuid.uuid4().hex[:5]}"
+            base_name = sanitize_filename(title, max_length=70)
+            folder_name = base_name
             dest_dir = STEMS_DIR / folder_name
+            has_audio = dest_dir.exists() and any(
+                p.is_file() and p.suffix.lower() in {".mp3", ".wav"}
+                for p in dest_dir.iterdir()
+            )
+            if has_audio:
+                suffix = resolved_track_id[:8] if resolved_track_id else uuid.uuid4().hex[:5]
+                folder_name = f"{base_name}__{suffix}"
+                dest_dir = STEMS_DIR / folder_name
             dest_dir.mkdir(parents=True, exist_ok=True)
             tmp_zip = TEMP_DIR / f"imp_{uuid.uuid4().hex[:8]}.zip"
             tmp_zip.write_bytes(data)
@@ -4331,6 +4588,8 @@ def api_community_import(track_id: str) -> dict:
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
                 meta["folder"] = folder_name
                 meta["source_name"] = title
+                if resolved_track_id:
+                    meta["community_track_id"] = resolved_track_id
                 if loaded_daw_state is not None and not meta.get("daw_state"):
                     meta["daw_state"] = loaded_daw_state
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -4353,20 +4612,40 @@ def api_community_import(track_id: str) -> dict:
                     "created_at": time.time(),
                     "stems": stems,
                 }
+                if resolved_track_id:
+                    meta["community_track_id"] = resolved_track_id
                 if loaded_daw_state is not None:
                     meta["daw_state"] = loaded_daw_state
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-            return {"ok": True, "kind": "stems_zip", "stems": meta}
+            _invalidate_library_cache()
+            return {
+                "ok": True,
+                "already_installed": False,
+                "kind": "stems_zip",
+                "installed_in": "stems",
+                "folder": folder_name,
+                "stems": meta,
+            }
         else:
-            dl_dir = get_downloads_dir()
-            ext = Path(str(track.get("file_path") or ".mp3")).suffix.lower() or ".mp3"
             out_name = f"{sanitize_filename(title, max_length=85)}{ext}"
             out_path = safe_resolve(dl_dir, out_name)
             if out_path.exists():
-                out_name = f"{sanitize_filename(title, max_length=75)}_{uuid.uuid4().hex[:4]}{ext}"
-                out_path = safe_resolve(dl_dir, out_name)
+                return {
+                    "ok": True,
+                    "already_installed": True,
+                    "kind": "mp3",
+                    "installed_in": "downloads",
+                    "filename": out_name,
+                }
             out_path.write_bytes(data)
-            return {"ok": True, "kind": "mp3", "filename": out_name}
+            _invalidate_library_cache()
+            return {
+                "ok": True,
+                "already_installed": False,
+                "kind": "mp3",
+                "installed_in": "downloads",
+                "filename": out_name,
+            }
     except HTTPException:
         raise
     except Exception as exc:

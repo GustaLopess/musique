@@ -935,6 +935,7 @@ async function pickDownloadsFolder() {
     }
     if (!data.cancelled) {
       await loadLibrary();
+      if (currentTab === "community") loadCommunity();
       showToast("Pasta de downloads atualizada!");
     }
   } catch (err) {
@@ -2632,6 +2633,51 @@ function createMusiqueAudioPlayer(src) {
   return wrap;
 }
 
+function updateCommunitySyncButton(tracks) {
+  const btn = $("btn-community-sync-new");
+  if (!btn || communitySyncing) return;
+  const list = Array.isArray(tracks) ? tracks : [];
+  if (!list.length) {
+    btn.disabled = true;
+    btn.textContent = "Baixar só os novos";
+    btn.classList.add("btn-primary");
+    btn.classList.remove("btn-secondary");
+    return;
+  }
+  const pending = list.filter((t) => !t.installed);
+  if (pending.length === 0) {
+    btn.disabled = true;
+    btn.textContent = "Tudo no PC ✓";
+    btn.classList.remove("btn-primary");
+    btn.classList.add("btn-secondary");
+  } else {
+    btn.disabled = false;
+    btn.textContent = `Baixar novos (${pending.length})`;
+    btn.classList.add("btn-primary");
+    btn.classList.remove("btn-secondary");
+  }
+}
+
+async function openInstalledCommunityTrack(tr) {
+  if (tr.kind === "stems_zip" && tr.installed_in === "stems") {
+    let stem = (state.library.stems || []).find((s) => s.folder === tr.local_folder);
+    if (!stem) {
+      await loadLibrary();
+      stem = (state.library.stems || []).find((s) => s.folder === tr.local_folder);
+    }
+    if (stem) {
+      openMixer(stem);
+    } else {
+      showToast("Pasta local não encontrada. Atualizando lista...", "info");
+      loadCommunity();
+    }
+  } else if (tr.kind === "stems_zip" && tr.installed_in === "downloads_folder") {
+    openFolder("downloads", tr.local_folder);
+  } else {
+    openFolder("downloads", null, tr.local_filename);
+  }
+}
+
 async function loadCommunity() {
   const container = $("community-list");
   if (!container) return;
@@ -2654,6 +2700,7 @@ async function loadCommunity() {
     }
     const tracks = data.tracks || [];
     state.communityTracks = tracks;
+    updateCommunitySyncButton(tracks);
     container.innerHTML = "";
     if (!tracks.length) {
       container.innerHTML = '<p class="empty-state">Nenhuma música compartilhada ainda. Seja o primeiro a enviar!</p>';
@@ -2662,6 +2709,7 @@ async function loadCommunity() {
     for (const tr of tracks) {
       const card = document.createElement("div");
       card.className = "community-card";
+      if (tr.installed) card.classList.add("is-installed");
 
       const title = document.createElement("div");
       title.className = "community-card-title";
@@ -2673,6 +2721,13 @@ async function loadCommunity() {
       kindBadge.className = "mode-badge";
       kindBadge.textContent = tr.kind === "stems_zip" ? `Sessão DAW (ZIP)${tr.stem_mode ? ` • ${MODE_SHORT[tr.stem_mode] || tr.stem_mode}` : ""}` : "MP3";
       meta.appendChild(kindBadge);
+
+      if (tr.installed) {
+        const instBadge = document.createElement("span");
+        instBadge.className = "mode-badge badge-installed";
+        instBadge.textContent = tr.installed_in === "downloads_folder" ? "✓ Na pasta" : "✓ Já instalado";
+        meta.appendChild(instBadge);
+      }
 
       const author = document.createElement("span");
       author.textContent = `por ${tr.shared_by || "Anônimo"}`;
@@ -2722,9 +2777,21 @@ async function loadCommunity() {
       actions.className = "lib-actions";
       const impBtn = document.createElement("button");
       impBtn.type = "button";
-      impBtn.className = "btn btn-primary btn-sm";
-      impBtn.textContent = tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App";
-      impBtn.addEventListener("click", () => importCommunityTrack(tr, impBtn));
+      const installedLabel =
+        tr.kind === "stems_zip" && tr.installed_in === "stems"
+          ? "Abrir na DAW"
+          : tr.kind === "stems_zip" && tr.installed_in === "downloads_folder"
+          ? "Abrir Pasta"
+          : "Já no PC • Abrir";
+      if (tr.installed) {
+        impBtn.className = "btn btn-secondary btn-sm";
+        impBtn.textContent = installedLabel;
+        impBtn.addEventListener("click", () => openInstalledCommunityTrack(tr));
+      } else {
+        impBtn.className = "btn btn-primary btn-sm";
+        impBtn.textContent = tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App";
+        impBtn.addEventListener("click", () => importCommunityTrack(tr, impBtn));
+      }
 
       const buildCommunityCtx = () => {
         const menu = [];
@@ -2745,11 +2812,19 @@ async function loadCommunity() {
             },
           });
         }
-        menu.push({
-          icon: "↓",
-          label: tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App",
-          onClick: () => importCommunityTrack(tr, impBtn),
-        });
+        if (tr.installed) {
+          menu.push({
+            icon: "↗",
+            label: installedLabel,
+            onClick: () => openInstalledCommunityTrack(tr),
+          });
+        } else {
+          menu.push({
+            icon: "↓",
+            label: tr.kind === "stems_zip" ? "Baixar e Abrir na DAW" : "Baixar pro App",
+            onClick: () => importCommunityTrack(tr, impBtn),
+          });
+        }
         if (tr.public_url) {
           menu.push({
             icon: "↗",
@@ -2778,6 +2853,7 @@ async function loadCommunity() {
             rows: [
               ["Enviado por", tr.shared_by || "Anônimo"],
               ["Tipo", tr.kind === "stems_zip" ? `Sessão DAW (${MODE_SHORT[tr.stem_mode] || tr.stem_mode || "stems"})` : "MP3"],
+              ["Status no PC", tr.installed ? `Instalado (${tr.local_folder || tr.local_filename})` : "Não instalado"],
               ["Tom", tr.key_label || "—"],
               ["BPM", tr.bpm ? `${Math.round(Number(tr.bpm))} BPM` : "—"],
               ["Tamanho", formatBytes(tr.size_bytes || 0)],
@@ -3075,6 +3151,51 @@ async function submitCommunityUpload() {
   }
 }
 
+let communitySyncing = false;
+
+async function downloadMissingCommunityTracks() {
+  if (communitySyncing) return;
+  const btn = $("btn-community-sync-new");
+  await loadCommunity();
+  const missing = (state.communityTracks || []).filter((t) => !t.installed);
+  if (!missing.length) {
+    showToast("Tudo da Comunidade já está instalado no seu PC!", "info");
+    return;
+  }
+  communitySyncing = true;
+  if (btn) btn.disabled = true;
+  let downloaded = 0;
+  let skipped = 0;
+  let failed = 0;
+  try {
+    for (let i = 0; i < missing.length; i += 1) {
+      const tr = missing[i];
+      if (btn) btn.textContent = `Baixando ${i + 1}/${missing.length}...`;
+      try {
+        const res = await apiJson(`/api/community/import/${encodeSegment(tr.id)}`, { method: "POST" });
+        if (res && res.already_installed) skipped += 1;
+        else downloaded += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+  } finally {
+    communitySyncing = false;
+    await loadLibrary();
+    await loadCommunity();
+  }
+  const parts = [];
+  if (downloaded > 0) parts.push(`${downloaded} baixado(s)`);
+  if (skipped > 0) parts.push(`${skipped} já estavam no PC`);
+  if (failed > 0) parts.push(`${failed} com erro`);
+  showToastCard({
+    title: failed > 0 ? "Sincronização parcial" : "Comunidade sincronizada!",
+    message: parts.join(" • ") || "Nenhum item novo.",
+    type: failed > 0 ? "info" : "success",
+    duration: 6000,
+  });
+}
+
 async function importCommunityTrack(tr, btn) {
   const old = btn.textContent;
   btn.disabled = true;
@@ -3082,12 +3203,25 @@ async function importCommunityTrack(tr, btn) {
   try {
     const res = await apiJson(`/api/community/import/${encodeSegment(tr.id)}`, { method: "POST" });
     await loadLibrary();
-    if (res.kind === "stems_zip" && res.stems) {
+    if (res.already_installed) {
+      if (res.kind === "stems_zip") {
+        if (res.stems) {
+          showToastCard({ title: "Já está no seu PC!", message: "Abrindo na DAW...", type: "info", duration: 4000 });
+          openMixer(res.stems);
+        } else if (res.installed_in === "downloads_folder") {
+          showToastCard({ title: "Já está no seu PC!", message: "Pasta já existe na sua Pasta de Downloads.", type: "info", duration: 4500 });
+          openFolder("downloads", res.folder);
+        }
+      } else {
+        showToastCard({ title: "Já está no seu PC!", message: "Esta música já está na sua Pasta de Downloads.", type: "info", duration: 4500 });
+      }
+    } else if (res.kind === "stems_zip" && res.stems) {
       showToastCard({ title: "Faixas importadas!", message: "Abrindo na DAW...", type: "success", duration: 4000 });
       openMixer(res.stems);
     } else {
       showToastCard({ title: "Música adicionada!", message: `"${tr.title}" salva na aba Início.`, type: "success", duration: 5000 });
     }
+    loadCommunity();
   } catch (err) {
     showToast(err.message, "error");
   } finally {
@@ -4731,6 +4865,9 @@ function bindEvents() {
   }
   if ($("btn-community-refresh")) {
     $("btn-community-refresh").addEventListener("click", loadCommunity);
+  }
+  if ($("btn-community-sync-new")) {
+    $("btn-community-sync-new").addEventListener("click", downloadMissingCommunityTracks);
   }
   if ($("community-search")) {
     let ct = null;
