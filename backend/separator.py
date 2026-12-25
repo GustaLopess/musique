@@ -684,6 +684,34 @@ def separate_audio(
         torch_cache.mkdir(parents=True, exist_ok=True)
         env["TORCH_HOME"] = str(torch_cache)
     else:
+        # Match _ai_status() fallback discovery: if default venv lacks CUDA but an external D: install has it,
+        # prepend it to PYTHONPATH so separation actually uses CUDA instead of silently running CPU torch.
+        import importlib.util
+
+        default_has_cuda = False
+        try:
+            t_spec = importlib.util.find_spec("torch")
+            if t_spec and t_spec.origin:
+                t_lib = Path(t_spec.origin).parent / "lib"
+                t_ver = Path(t_spec.origin).parent / "version.py"
+                if t_ver.is_file() and "+cu" in t_ver.read_text(encoding="utf-8", errors="ignore"):
+                    default_has_cuda = True
+                elif t_lib.is_dir() and any((t_lib / dll).is_file() for dll in ("torch_cuda.dll", "c10_cuda.dll")):
+                    default_has_cuda = True
+        except Exception:
+            pass
+
+        if not default_has_cuda:
+            for fallback in (Path(r"D:\MusiqueAI"), Path(r"D:\video-mp3-env\.venv\Lib\site-packages")):
+                if fallback.is_dir() and (fallback / "torch" / "__init__.py").is_file():
+                    fb_lib = fallback / "torch" / "lib"
+                    if fb_lib.is_dir() and any((fb_lib / dll).is_file() for dll in ("torch_cuda.dll", "c10_cuda.dll")):
+                        env["PYTHONPATH"] = str(fallback) + os.pathsep + env.get("PYTHONPATH", "")
+                        fb_cache = fallback / "torch_cache"
+                        if fb_cache.is_dir():
+                            env["TORCH_HOME"] = str(fb_cache)
+                        break
+
         d_torch_cache = Path("D:/video-mp3-env/torch_cache")
         if d_torch_cache.exists() and "TORCH_HOME" not in env:
             env["TORCH_HOME"] = str(d_torch_cache)

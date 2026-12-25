@@ -53,7 +53,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.5.2")
+app = FastAPI(title="Musique", version="4.5.3")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -579,19 +579,10 @@ def _parse_torch_version_file(torch_dir: Path) -> tuple[str | None, str | None]:
 
 
 def _ai_status() -> dict:
-    """Fast check if torch (CPU or CUDA) + demucs are installed in site-packages, ai_dir, or fallback D: dirs."""
+    """Fast, accurate check of the EXACT torch/demucs/roformer that separation will import."""
     import importlib.util
 
-    search_roots: list[Path] = []
     ai_dir = get_ai_dir()
-    if ai_dir is not None:
-        search_roots.append(ai_dir)
-    else:
-        for fallback in (Path(r"D:\MusiqueAI"), Path(r"D:\video-mp3-env\.venv\Lib\site-packages")):
-            if fallback.is_dir():
-                search_roots.append(fallback)
-
-    # Default python site-packages
     torch_spec = importlib.util.find_spec("torch")
     demucs_spec = importlib.util.find_spec("demucs")
     roformer_spec = importlib.util.find_spec("audio_separator")
@@ -606,26 +597,34 @@ def _ai_status() -> dict:
     if torch_spec and torch_spec.origin:
         torch_version, cuda_build = _parse_torch_version_file(Path(torch_spec.origin).parent)
 
-    # Prefer custom ai_dir (or auto-discovered D: CUDA install) when present
-    for root in search_roots:
-        r_torch = (root / "torch" / "__init__.py").is_file()
-        r_demucs = (root / "demucs" / "__init__.py").is_file()
-        r_rof = (root / "audio_separator" / "__init__.py").is_file()
+    # Check custom ai_dir ONLY if explicitly configured (so status strictly matches separate_audio())
+    if ai_dir is not None:
+        r_torch = (ai_dir / "torch" / "__init__.py").is_file()
+        r_demucs = (ai_dir / "demucs" / "__init__.py").is_file()
+        r_rof = (ai_dir / "audio_separator" / "__init__.py").is_file()
         if r_torch:
-            r_ver, r_cuda = _parse_torch_version_file(root / "torch")
-            # Override default CPU if fallback root actually has CUDA, or if ai_dir was explicitly set
-            if ai_dir is not None or (not has_torch) or (r_cuda and not cuda_build):
-                has_torch = True
-                torch_version = r_ver
-                cuda_build = r_cuda
-                location = str(root)
-                if r_demucs:
-                    has_demucs = True
-        if ai_dir is not None or not has_demucs:
-            if r_demucs:
-                has_demucs = True
+            torch_version, cuda_build = _parse_torch_version_file(ai_dir / "torch")
+            has_torch = True
+            location = str(ai_dir)
+        if r_demucs:
+            has_demucs = True
         if r_rof:
             has_roformer = True
+    elif not cuda_build:
+        # Only fall back to external D: installs if we also add that path in separate_audio()
+        for fallback in (Path(r"D:\MusiqueAI"), Path(r"D:\video-mp3-env\.venv\Lib\site-packages")):
+            if fallback.is_dir() and (fallback / "torch" / "__init__.py").is_file():
+                r_ver, r_cuda = _parse_torch_version_file(fallback / "torch")
+                if r_cuda:
+                    has_torch = True
+                    torch_version = r_ver
+                    cuda_build = r_cuda
+                    location = str(fallback)
+                    if (fallback / "demucs" / "__init__.py").is_file():
+                        has_demucs = True
+                    if (fallback / "audio_separator" / "__init__.py").is_file():
+                        has_roformer = True
+                    break
 
     engine_type = "none"
     if has_torch and has_demucs:
@@ -672,20 +671,28 @@ def health() -> dict:
     }
 
 
+def _parse_driver_major(driver_ver: str) -> int | None:
+    try:
+        return int(driver_ver.strip().split(".")[0])
+    except Exception:
+        return None
+
+
 def _pick_cuda_wheel() -> tuple[str, str, float | None]:
-    """Select the exact PyTorch CUDA wheel compatible with the user's NVIDIA GPU.
+    """Select the exact PyTorch CUDA wheel compatible with the user's NVIDIA GPU & driver.
 
     Returns (index_url, label, compute_cap).
     """
     gpu = detect_gpu()
     gpu_name = str(gpu.get("name") or "").upper()
     cc: float | None = None
+    driver_ver = ""
 
     smi = shutil.which("nvidia-smi")
     if smi:
         try:
             cc_proc = subprocess.run(
-                [smi, "--query-gpu=compute_cap", "--format=csv,noheader"],
+                [smi, "--query-gpu=compute_cap,driver_version", "--format=csv,noheader"],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -693,17 +700,30 @@ def _pick_cuda_wheel() -> tuple[str, str, float | None]:
             )
             if cc_proc.returncode == 0 and cc_proc.stdout.strip():
                 first = cc_proc.stdout.strip().splitlines()[0].strip()
-                cc = float(first)
+                parts = [p.strip() for p in first.split(",")]
+                if parts and parts[0]:
+                    cc = float(parts[0])
+                if len(parts) > 1:
+                    driver_ver = parts[1]
         except Exception:
             cc = None
 
-    # Primary check: exact compute capability
+    drv_major = _parse_driver_major(driver_ver)
+
+    # Primary check: exact compute capability + driver compatibility
     if cc is not None:
         if cc >= 10.0:
+            # RTX 50xx / Blackwell (sm_120) requires CUDA 12.8+
             return "https://download.pytorch.org/whl/cu128", "CUDA 12.8", cc
-        if cc >= 7.0:
+        if cc >= 7.5:
+            # RTX 20xx/30xx/40xx & GTX 16xx
+            if drv_major is not None and drv_major < 530:
+                return "https://download.pytorch.org/whl/cu118", "CUDA 11.8", cc
+            if drv_major is not None and drv_major < 550:
+                return "https://download.pytorch.org/whl/cu121", "CUDA 12.1", cc
             return "https://download.pytorch.org/whl/cu124", "CUDA 12.4", cc
-        if cc >= 3.7:
+        if cc >= 5.0:
+            # GTX 9xx / 10xx (Maxwell/Pascal/Volta) — full kernel support in cu118
             return "https://download.pytorch.org/whl/cu118", "CUDA 11.8", cc
         return "https://download.pytorch.org/whl/cpu", "CPU", cc
 
@@ -711,6 +731,8 @@ def _pick_cuda_wheel() -> tuple[str, str, float | None]:
     if "RTX 50" in gpu_name:
         return "https://download.pytorch.org/whl/cu128", "CUDA 12.8", None
     if any(tag in gpu_name for tag in ("GTX 9", "GTX 10", "GTX 7", "GTX 8", "MX", "GT 10")):
+        return "https://download.pytorch.org/whl/cu118", "CUDA 11.8", None
+    if drv_major is not None and drv_major < 550:
         return "https://download.pytorch.org/whl/cu118", "CUDA 11.8", None
     return "https://download.pytorch.org/whl/cu124", "CUDA 12.4", None
 class InstallAiRequest(BaseModel):
@@ -843,16 +865,56 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
     free_gb = get_drive_free_gb(disk_check_path)
     drive_label = disk_check_path.resolve().anchor or str(disk_check_path)
 
+    def _estimate_existing_torch_gb() -> float:
+        """Estimate space freed by uninstalling existing torch/torchaudio on the target drive."""
+        import importlib.util
+
+        total = 0
+        target_root = disk_check_path.resolve().anchor.lower()
+        seen: set[Path] = set()
+        for pkg_name in ("torch", "torchaudio"):
+            cand_dirs: list[Path] = []
+            if ai_dir is not None:
+                cand_dirs.append(ai_dir / pkg_name)
+            else:
+                spec = importlib.util.find_spec(pkg_name)
+                if spec and spec.origin:
+                    cand_dirs.append(Path(spec.origin).parent)
+            for d in cand_dirs:
+                try:
+                    rd = d.resolve()
+                    if rd in seen or not rd.is_dir():
+                        continue
+                    if rd.anchor.lower() != target_root:
+                        continue
+                    seen.add(rd)
+                    for f in rd.rglob("*"):
+                        if f.is_file():
+                            total += f.stat().st_size
+                except Exception:
+                    pass
+        return round(total / (1024 ** 3), 2)
+
+    will_uninstall_old = bool(ai_dir is None and current_ai["torch"])
+    reclaim_gb = _estimate_existing_torch_gb() if (will_uninstall_old or ai_dir is not None) else 0.0
+
     # STRICT: never silently downgrade CUDA to CPU when the user asked for GPU!
+    # Account for space reclaimed by uninstalling the existing torch/torchaudio BEFORE downloading.
     min_gb = 7.0 if target_mode == "cuda" else 1.5
-    if free_gb is not None and free_gb < min_gb:
+    effective_free = (free_gb + reclaim_gb) if free_gb is not None else None
+    if effective_free is not None and effective_free < min_gb:
         kind_label = "GPU (CUDA)" if target_mode == "cuda" else "CPU leve"
+        reclaim_note = (
+            f" (mesmo liberando ~{reclaim_gb:.1f} GB do PyTorch antigo)"
+            if reclaim_gb >= 0.2
+            else ""
+        )
         raise HTTPException(
             status_code=400,
             detail=(
-                f"EspaÃ§o insuficiente em {drive_label} ({free_gb:.1f} GB livres). "
+                f"Espaço insuficiente em {drive_label} ({free_gb:.1f} GB livres{reclaim_note}). "
                 f"O modo {kind_label} precisa de pelo menos {min_gb:.0f} GB. "
-                "Clique em 'Escolher Pasta / Disco de IA' para instalar em outro disco."
+                "Clique em 'Trocar Disco' para instalar em outro disco."
             ),
         )
 
@@ -874,19 +936,38 @@ def api_ai_install(payload: InstallAiRequest) -> dict:
             label = f"GPU {cuda_label}" if use_cuda else "CPU leve"
             target_args = ["--target", str(ai_dir), "--upgrade"] if ai_dir is not None else ["--force-reinstall"]
 
-            # Remove previous conflicting torch wheel in default venv when switching/reinstalling CUDA
-            if ai_dir is None and current_ai["torch"] and (payload.force or (use_cuda and not current_ai["has_cuda"])):
+            # ALWAYS remove previous torch/torchaudio FIRST (and purge pip cache) to free disk space before downloading
+            if current_ai["torch"] and (payload.force or (use_cuda and not current_ai["has_cuda"]) or (free_gb is not None and free_gb < min_gb)):
                 job_manager.update(
                     job.id,
                     status="downloading",
-                    progress=10.0,
-                    message=f"Removendo versÃ£o anterior do PyTorch antes de instalar {label}...",
+                    progress=6.0,
+                    message=f"Liberando espaço: removendo versão anterior do PyTorch antes de instalar {label}...",
                 )
+                if ai_dir is None:
+                    subprocess.run(
+                        [get_python_executable(), "-m", "pip", "uninstall", "-y", "torch", "torchaudio"],
+                        capture_output=True,
+                        check=False,
+                    )
+                else:
+                    for old_name in ("torch", "torchaudio"):
+                        old_p = ai_dir / old_name
+                        if old_p.is_dir():
+                            shutil.rmtree(old_p, ignore_errors=True)
                 subprocess.run(
-                    [get_python_executable(), "-m", "pip", "uninstall", "-y", "torch", "torchaudio"],
+                    [get_python_executable(), "-m", "pip", "cache", "purge"],
                     capture_output=True,
                     check=False,
                 )
+
+                # Re-check real free space after freeing old PyTorch
+                post_free = get_drive_free_gb(disk_check_path)
+                if post_free is not None and post_free < min_gb:
+                    raise RuntimeError(
+                        f"Espaço ainda insuficiente em {drive_label} ({post_free:.1f} GB livres após remover o PyTorch antigo). "
+                        f"O modo {label} precisa de pelo menos {min_gb:.0f} GB — clique em 'Trocar Disco' para usar outro disco."
+                    )
 
             # Try installing uv (~10 MB) first for 5-10x faster parallel CUDA downloads & extraction
             use_uv = False
@@ -1113,26 +1194,54 @@ def api_roformer_log() -> dict:
 
 @app.post("/api/ai/install-roformer")
 def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> dict:
-    """Install or reinstall audio-separator (BS-RoFormer SW 6-stem engine)."""
+    """Install or reinstall audio-separator (BS-RoFormer SW 6-stem engine) WITHOUT clobbering CUDA torch."""
     import traceback
     from .separator import append_roformer_log
 
     force = bool(payload.force) if payload else False
     current = _ai_status()
     if current.get("has_roformer") and not force:
-        raise HTTPException(status_code=409, detail="O motor EstÃºdio (BS-RoFormer) jÃ¡ estÃ¡ instalado!")
+        raise HTTPException(status_code=409, detail="O motor Estúdio (BS-RoFormer) já está instalado!")
 
     ai_dir = get_ai_dir()
-    pkg = "audio-separator[gpu]" if current.get("has_cuda") else "audio-separator[cpu]"
+    want_gpu = bool(current.get("gpu_available")) and (
+        bool(current.get("has_cuda")) or current.get("engine_type") != "cpu"
+    )
+    pkg = "audio-separator[gpu]" if want_gpu else "audio-separator[cpu]"
+    cuda_index_url = ""
+    cuda_label = ""
+    if want_gpu:
+        cuda_index_url, cuda_label, _cc = _pick_cuda_wheel()
+        if cuda_index_url.endswith("/cpu"):
+            want_gpu = False
+            pkg = "audio-separator[cpu]"
+
     job = job_manager.create_job("install_ai")
 
     def _worker() -> None:
+        constraint_file = TEMP_DIR / f"torch_constraint_{job.id}.txt"
         try:
+            extra_args: list[str] = []
+            # CRITICAL: protect an existing CUDA torch/torchaudio from being replaced by CPU-only PyPI torch!
+            torch_ver = str(current.get("torch_version") or "").strip()
+            if want_gpu and cuda_index_url:
+                extra_args.extend(["--extra-index-url", cuda_index_url])
+            if current.get("has_cuda") and torch_ver and "+cu" in torch_ver:
+                constraint_file.write_text(
+                    f"torch=={torch_ver}\ntorchaudio=={torch_ver}\n",
+                    encoding="utf-8",
+                )
+                extra_args.extend(["-c", str(constraint_file)])
+                # Avoid --force-reinstall wiping torch+cuXXX when reinstalling audio-separator
+                reinstall_flags = ["--upgrade", "--upgrade-strategy", "only-if-needed"] if force else []
+            else:
+                reinstall_flags = ["--force-reinstall"] if force else []
+
             job_manager.update(
                 job.id,
                 status="downloading",
                 progress=10.0,
-                message=f"{'Reinstalando' if force else 'Instalando'} {pkg} (BS-RoFormer SW)...",
+                message=f"{'Reinstalando' if force else 'Instalando'} {pkg} (BS-RoFormer SW{' • ' + cuda_label if want_gpu else ''})...",
             )
             cmd = [
                 get_python_executable(),
@@ -1142,9 +1251,10 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
                 "--no-cache-dir",
                 "--no-compile",
                 "--prefer-binary",
-                *(["--force-reinstall"] if force else []),
+                *reinstall_flags,
                 "--progress-bar",
                 "off",
+                *extra_args,
                 *(["--target", str(ai_dir)] if ai_dir is not None else []),
                 pkg,
             ]
@@ -1152,12 +1262,44 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
             rc, tail = _run_pip_with_progress(cmd, job.id, 12.0, 96.0, "BS-RoFormer SW")
             append_roformer_log(f"INSTALL EXIT rc={rc}\n" + "\n".join(tail[-30:]))
             if rc != 0:
-                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou cÃ³digo {rc}")
+                raise RuntimeError(" | ".join(tail[-8:])[-500:] or f"pip retornou código {rc}")
+
+            # Safety guard: if a GPU machine ended up with CPU-only torch after installing audio-separator,
+            # automatically restore the exact GPU-compatible PyTorch CUDA wheel!
+            after_status = _ai_status()
+            if want_gpu and cuda_index_url and not after_status.get("has_cuda"):
+                job_manager.update(
+                    job.id,
+                    status="downloading",
+                    progress=90.0,
+                    message=f"Restaurando PyTorch {cuda_label} compatível com sua GPU...",
+                )
+                restore_cmd = [
+                    get_python_executable(),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-cache-dir",
+                    "--no-compile",
+                    "--prefer-binary",
+                    "--force-reinstall",
+                    "--progress-bar",
+                    "off",
+                    *(["--target", str(ai_dir)] if ai_dir is not None else []),
+                    "torch",
+                    "torchaudio",
+                    "--index-url",
+                    cuda_index_url,
+                ]
+                append_roformer_log(f"RESTORE CUDA CMD: {' '.join(restore_cmd)}")
+                rc_r, tail_r = _run_pip_with_progress(restore_cmd, job.id, 90.0, 99.0, f"PyTorch {cuda_label}")
+                append_roformer_log(f"RESTORE CUDA EXIT rc={rc_r}\n" + "\n".join(tail_r[-20:]))
+
             job_manager.update(
                 job.id,
                 status="done",
                 progress=100.0,
-                message="Motor EstÃºdio (BS-RoFormer SW) pronto!",
+                message="Motor Estúdio (BS-RoFormer SW) pronto!",
                 result={"ai": _ai_status()},
             )
         except Exception as exc:
@@ -1168,6 +1310,8 @@ def api_ai_install_roformer(payload: InstallRoformerRequest | None = None) -> di
                 message="Falha ao instalar BS-RoFormer SW.",
                 error=str(exc),
             )
+        finally:
+            constraint_file.unlink(missing_ok=True)
 
     threading.Thread(target=_worker, daemon=True).start()
     return {"job_id": job.id}

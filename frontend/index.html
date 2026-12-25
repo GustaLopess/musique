@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.2" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.2" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.5.2" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.5.3" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.5.3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.5.3" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.5.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.5.3" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -29,7 +29,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <img src="/static/favicon.png?v=4.5.2" alt="Logo" width="38" height="38" />
+          <img src="/static/favicon.png?v=4.5.3" alt="Logo" width="38" height="38" />
         </div>
         <div class="brand-text">
           <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
@@ -764,7 +764,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.2</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.5.3</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -812,7 +812,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.5.2</h3>
+                  <h3>Novidades da v4.5.3</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1036,8 +1036,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.5.2</span>
+            <span class="mode-badge">v4.5.3</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>CUDA certo para cada placa NVIDIA + proteção no BS-RoFormer:</strong> detecta <code>compute_cap</code> e versão do driver para baixar automaticamente <code>cu128</code> (RTX 50xx), <code>cu124</code>/<code>cu121</code> (RTX 20–40 / GTX 16xx) ou <code>cu118</code> (GTX 9xx/10xx), e impede o <code>audio-separator[gpu]</code> de substituir o PyTorch CUDA por CPU.</li>
+            <li><strong>Desinstala antes de baixar (libera espaço primeiro):</strong> ao trocar/reinstalar IA, remove o PyTorch antigo e limpa o cache do <code>pip</code> antes de checar espaço e iniciar o download.</li>
+            <li><strong>Status e separação 100% sincronizados:</strong> se o CUDA estiver em pasta externa (ex.: <code>D:\MusiqueAI</code>), o subprocesso agora usa exatamente o mesmo <code>PYTHONPATH</code> que o check.</li>
+            <li><strong>Pasta padrão sempre Musique:</strong> instalador atualizado com <code>UsePreviousAppDir=no</code> e limpeza da referência legada <code>StudioMP3</code>.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.2</span>
           </div>
           <ul>
             <li><strong>Responsividade mobile 100% refeita (zero corte lateral):</strong> todos os blocos CSS antigos de mobile foram unificados em uma única camada limpa para celular (<code>&lt;= 860px</code>), mantendo o desktop intacto e sem remover nenhum recurso.</li>
@@ -1273,6 +1284,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.5.2"></script>
+  <script src="/static/app.js?v=4.5.3"></script>
 </body>
 </html>

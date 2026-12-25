@@ -1,7 +1,7 @@
 {
-  "version": "4.5.2",
-  "tag": "v4.5.2",
-  "notes": "Responsividade mobile 100% refeita (360px e 390px sem corte lateral em nenhuma tela ou modal), zoom do desktop isolado do celular, barras flutuantes compactas, botão ↓ Baixar explícito em Downloads/Nuvem e guia de instalação PWA no Android/iPhone. Desktop mantido intacto.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.2/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.2/Musique-Setup.exe"
+  "version": "4.5.3",
+  "tag": "v4.5.3",
+  "notes": "Fix definitivo do CUDA em 0%: seleciona automaticamente o CUDA certo por placa/driver (cu128/cu124/cu121/cu118), impede o BS-RoFormer de sobrescrever PyTorch CUDA por CPU, desinstala/limpa cache ANTES de baixar para liberar espaço, sincroniza PYTHONPATH do CUDA externo e força pasta padrão Musique no instalador (sem StudioMP3).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.3/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.5.3/Musique-Setup.exe"
 }

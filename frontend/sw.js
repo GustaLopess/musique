@@ -1,4 +1,4 @@
-const CACHE_NAME = "musique-shell-v4.5.2";
+const CACHE_NAME = "musique-shell-v4.5.3";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
