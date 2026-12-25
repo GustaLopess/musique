@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.2.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.2.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.2.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.2.0";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.2.1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.2.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.2.1" />
+  <script>window.__MUSIQUE_VERSION__ = "5.2.1";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.2.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.2.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1077,7 +1077,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.2.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.2.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1163,7 +1163,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.2.0</h3>
+                  <h3>Novidades da v5.2.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1410,8 +1410,16 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.2.0</span>
+            <span class="mode-badge">v5.2.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Hotfix crítico de inicialização:</strong> corrigido o <code>ReferenceError: shareCurrentDawToCommunity</code> que impedia o carregamento de temas, paletas, biblioteca, status da IA, drivers ASIO e botões da interface.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.2.0</span>
           </div>
           <ul>
             <li><strong>DAW horizontal e enxuta:</strong> todas as barras superiores foram unificadas em uma única barra horizontal compacta com transporte, LCD, BPM, tom, adição de faixas, EQ, VST3, Nuvem e Áudio.</li>
@@ -1929,7 +1937,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=5.2.0"></script>
-  <script src="/static/studio_pro.js?v=5.2.0"></script>
+  <script src="/static/app.js?v=5.2.1"></script>
+  <script src="/static/studio_pro.js?v=5.2.1"></script>
 </body>
 </html>

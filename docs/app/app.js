@@ -5539,7 +5539,7 @@ function bindEvents() {
   if ($("btn-daw-cloud-toggle")) $("btn-daw-cloud-toggle").addEventListener("click", () => window.MusiqueStudioPro?.toggleCloudDrawer?.());
   if ($("btn-daw-cloud-close")) $("btn-daw-cloud-close").addEventListener("click", () => $("daw-cloud-drawer")?.classList.add("hidden"));
   if ($("btn-daw-cloud-open-tab")) $("btn-daw-cloud-open-tab").addEventListener("click", () => switchTab("community"));
-  if ($("btn-daw-cloud-share")) $("btn-daw-cloud-share").addEventListener("click", shareCurrentDawToCommunity);
+  if ($("btn-daw-cloud-share")) $("btn-daw-cloud-share").addEventListener("click", openCommunityUploadModal);
   if ($("btn-tl-zoom-in")) $("btn-tl-zoom-in").addEventListener("click", () => adjustTimelineZoom(0.25));
   if ($("btn-tl-zoom-out")) $("btn-tl-zoom-out").addEventListener("click", () => adjustTimelineZoom(-0.25));
   if ($("btn-hub-open-studio")) $("btn-hub-open-studio").addEventListener("click", () => switchTab("daw"));
@@ -6024,7 +6024,7 @@ function bindEvents() {
     });
   }
   if ($("btn-mixer-export")) $("btn-mixer-export").addEventListener("click", () => exportMixerMix("mp3"));
-  if ($("btn-mixer-share-cloud")) $("btn-mixer-share-cloud").addEventListener("click", shareCurrentDawToCommunity);
+  if ($("btn-mixer-share-cloud")) $("btn-mixer-share-cloud").addEventListener("click", openCommunityUploadModal);
   if ($("btn-mixer-folder")) {
     $("btn-mixer-folder").addEventListener("click", () => {
       if (state.mixer.folder) openFolder("stems", state.mixer.folder);

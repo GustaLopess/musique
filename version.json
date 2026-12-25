@@ -1,7 +1,7 @@
 {
-  "version": "5.2.0",
-  "tag": "v5.2.0",
-  "notes": "Studio DAW Horizontal v5.2: barra única horizontal compacta, driver ASIO/WASAPI/DirectSound + Sample Rate + Buffer Size reais (tanto em Config quanto na DAW), arraste de faixas travado em >= 0.00s com timeline expansível e zoom, faixas MIDI (Piano Roll) e Bateria (16 steps) vivas e sincronizadas em tempo real com o playhead da música, Hub limpo com 3 portais diretos e gaveta de Nuvem/Comunidade integrada dentro do projeto.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.0/Musique-Setup.exe"
+  "version": "5.2.1",
+  "tag": "v5.2.1",
+  "notes": "Hotfix crítico v5.2.1: corrige o erro ReferenceError (shareCurrentDawToCommunity) que interrompia bindEvents() na inicialização da v5.2.0 (travando temas, paletas, biblioteca, detecção de IA e drivers ASIO). Verificado em Edge headless com zero erros no console.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.1/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.2.1/Musique-Setup.exe"
 }
