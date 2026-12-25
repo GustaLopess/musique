@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark" data-palette="mono">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0a0a0d" />
+  <meta name="theme-color" content="#0a0a0a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Musique" />
@@ -12,165 +12,1541 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=4.9.1" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=4.9.1" />
-  <link rel="stylesheet" href="./styles.css?v=4.9.1" />
-  <script>window.__MUSIQUE_WEB_VERSION__ = "4.9.1";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=4.9.2" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=4.9.2" />
+  <link rel="stylesheet" href="./styles.css?v=4.9.2" />
+  <script>window.__MUSIQUE_VERSION__ = "4.9.2";</script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="./favicon.png?v=4.9.1" alt="Musique" width="32" height="32" />
-      <span>Musique</span>
+  <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
+  <div id="app-splash" class="app-splash" aria-hidden="true">
+    <img src="./icon-512.png?v=4.9.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
+  </div>
+
+  <!-- Neve sutil opcional (Tema Natalino) -->
+  <canvas id="snow-canvas" class="snow-canvas hidden" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <img src="./favicon.png?v=4.5.3" alt="Logo" width="38" height="38" />
+        </div>
+        <div class="brand-text">
+          <h1>Musique <span class="holiday-badge" aria-hidden="true" title="Modo Natalino ativo">🎄</span></h1>
+        </div>
+      </div>
+      <div class="status-badges">
+        <button type="button" id="btn-update-badge" class="badge badge-accent hidden" title="Nova versão disponível!">
+          Atualização!
+        </button>
+        <div class="ambient-control" title="Música ambiente de fundo (pausa ao tocar na DAW ou no player)">
+          <button type="button" id="btn-ambient-toggle" class="btn btn-secondary btn-sm ambient-btn" aria-pressed="false">
+            <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="ambient-label">Ambiente</span>
+          </button>
+          <input type="range" id="ambient-vol" min="0" max="0.4" step="0.01" value="0.18" title="Volume da música ambiente" />
+        </div>
+        <button type="button" id="btn-topbar-mobile" class="btn btn-secondary btn-sm topbar-mobile-btn" title="Abrir no Celular (QR Code)" aria-label="Abrir no celular">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="6" y="2" width="12" height="20" rx="2.5"/>
+            <line x1="12" y1="18" x2="12.01" y2="18"/>
+          </svg>
+          <span>Celular</span>
+        </button>
+        <button type="button" id="btn-account-open" class="btn btn-secondary btn-sm topbar-account-btn" title="Conta Musique (opcional — obrigatória para publicar na Comunidade)">
+          Entrar
+        </button>
+        <button type="button" id="btn-theme-toggle" class="btn btn-secondary btn-sm" title="Alternar tema claro/escuro">
+          Claro
+        </button>
+        <button type="button" id="btn-shutdown" class="btn btn-ghost btn-sm" title="Encerrar o aplicativo">
+          Encerrar
+        </button>
+      </div>
+    </header>
+
+    <div id="app-announcement-banner" class="app-announcement hidden" role="status" aria-live="polite">
+      <span id="app-announcement-text"></span>
+      <button type="button" id="btn-announcement-close" class="btn btn-ghost btn-xs" aria-label="Fechar aviso">&times;</button>
     </div>
-    <div class="topbar-actions">
-      <a id="btn-admin-link" href="../" class="icon-btn hidden" title="Painel Admin" aria-label="Painel Admin">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      </a>
-      <button type="button" id="btn-account" class="btn-account" title="Conta Musique">Entrar</button>
+
+    <main class="app-workspace">
+      <nav class="tabs sidebar-nav" role="tablist" aria-label="Navegação principal">
+        <button type="button" class="tab active" data-tab="home" role="tab" aria-selected="true" title="Baixar, Separar e Downloads">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5" />
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+          </svg>
+          <span class="tab-label">Início</span>
+        </button>
+        <button type="button" class="tab" data-tab="daw" role="tab" aria-selected="false" title="DAW — Faixas Separadas, Mixer e Equalizador">
+          <span id="daw-playing-dot" class="nav-live-dot hidden" aria-hidden="true"></span>
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14" />
+            <line x1="4" y1="10" x2="4" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12" y2="3" />
+            <line x1="20" y1="21" x2="20" y2="16" />
+            <line x1="20" y1="12" x2="20" y2="3" />
+            <line x1="2" y1="14" x2="6" y2="14" />
+            <line x1="10" y1="8" x2="14" y2="8" />
+            <line x1="18" y1="16" x2="22" y2="16" />
+          </svg>
+          <span class="tab-label">DAW</span>
+        </button>
+        <button type="button" class="tab" data-tab="community" role="tab" aria-selected="false" title="Servidor Compartilhado — Músicas e Sessões DAW">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+          </svg>
+          <span class="tab-label">Nuvem</span>
+        </button>
+        <button type="button" class="tab" data-tab="settings" role="tab" aria-selected="false" title="Configurações, Temas e Motores de IA">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+          </svg>
+          <span class="tab-label">Config</span>
+        </button>
+        <button type="button" class="tab" data-tab="version" role="tab" aria-selected="false" title="Versão e Atualizações">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 10v6M12 7h.01" />
+          </svg>
+          <span class="tab-label">Versão</span>
+        </button>
+      </nav>
+
+      <div class="workspace-content">
+        <!-- ==================== ABA 1: INÍCIO ==================== -->
+        <section id="tab-home" class="tab-content active" role="tabpanel">
+          <div class="home-split-grid">
+            <!-- Card Esquerdo: Baixar -->
+            <div class="panel home-card">
+              <div class="home-card-head">
+                <div class="home-card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                </div>
+                <div>
+                  <h2>Baixar</h2>
+                  <p class="muted-sm">YouTube e Instagram em MP3 ou MP4</p>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="yt-url">Link(s) ou playlist (1 por linha)</label>
+                <div class="url-row url-row-top">
+                  <textarea
+                    id="yt-url"
+                    rows="2"
+                    placeholder="Cole o link do YouTube ou Instagram..."
+                    autocomplete="off"
+                  ></textarea>
+                  <div class="url-btn-stack">
+                    <button type="button" id="btn-paste-url" class="btn btn-secondary btn-sm">Colar</button>
+                    <button type="button" id="btn-analyze" class="btn btn-secondary btn-sm">Analisar</button>
+                    <button type="button" id="btn-clear-form" class="btn btn-ghost btn-sm" title="Limpar links e trecho">Limpar</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="video-preview" class="video-preview hidden">
+                <img id="preview-thumb" src="" alt="Thumbnail do vídeo" />
+                <div class="preview-meta">
+                  <h3 id="preview-title">Título</h3>
+                  <p id="preview-uploader">Canal</p>
+                  <div class="preview-pills">
+                    <span id="preview-platform" class="duration-pill hidden"></span>
+                    <span id="preview-duration" class="duration-pill">0:00</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="options-grid-2">
+                <div class="field-group">
+                  <label for="yt-format">Formato</label>
+                  <select id="yt-format">
+                    <option value="mp3" selected>MP3 (áudio)</option>
+                    <option value="mp4">MP4 (vídeo)</option>
+                  </select>
+                </div>
+                <div id="yt-bitrate-group" class="field-group">
+                  <label for="yt-bitrate">Qualidade</label>
+                  <select id="yt-bitrate">
+                    <option value="128">128 kbps</option>
+                    <option value="192" selected>192 kbps</option>
+                    <option value="320">320 kbps</option>
+                  </select>
+                </div>
+                <div id="yt-video-quality-group" class="field-group hidden">
+                  <label for="yt-video-quality">Resolução</label>
+                  <select id="yt-video-quality">
+                    <option value="best" selected>Melhor disponível</option>
+                    <option value="1080">Até 1080p</option>
+                    <option value="720">Até 720p</option>
+                    <option value="480">Até 480p</option>
+                    <option value="360">Até 360p</option>
+                  </select>
+                </div>
+              </div>
+
+              <details class="compact-details">
+                <summary>Opções de corte, capa e playlist</summary>
+                <div class="details-body">
+                  <div class="options-grid-2">
+                    <div class="field-group">
+                      <label for="yt-start-time">Início (opcional)</label>
+                      <input type="text" id="yt-start-time" placeholder="ex.: 0:30" autocomplete="off" />
+                    </div>
+                    <div class="field-group">
+                      <label for="yt-end-time">Fim (opcional)</label>
+                      <input type="text" id="yt-end-time" placeholder="ex.: 1:45" autocomplete="off" />
+                    </div>
+                  </div>
+                  <div class="inline-checks">
+                    <label id="yt-embed-meta-wrap" class="check-label">
+                      <input type="checkbox" id="yt-embed-meta" checked />
+                      <span>Capa e tags ID3 no MP3</span>
+                    </label>
+                    <label class="check-label">
+                      <input type="checkbox" id="yt-expand-playlist" checked />
+                      <span>Expandir playlists (até 25)</span>
+                    </label>
+                  </div>
+                </div>
+              </details>
+
+              <div id="yt-separate-card" class="toggle-card">
+                <label class="switch-row" for="yt-separate-toggle">
+                  <input type="checkbox" id="yt-separate-toggle" />
+                  <span class="switch-ui" aria-hidden="true"></span>
+                  <span class="switch-text">
+                    <strong>Separar faixas ao baixar</strong>
+                    <small>1 link por vez</small>
+                  </span>
+                </label>
+
+                <div id="yt-stem-options" class="stem-options hidden">
+                  <div class="options-grid-2">
+                    <div class="field-group">
+                      <label for="yt-stem-mode">Faixas</label>
+                      <select id="yt-stem-mode">
+                        <option value="bs_roformer_sw">BS-RoFormer SW (6 Faixas — Estúdio)</option>
+                        <option value="4stems_ft" selected>4 Faixas Pro (htdemucs_ft)</option>
+                        <option value="6stems">6 Faixas (Demucs)</option>
+                        <option value="4stems">4 Faixas (Demucs)</option>
+                        <option value="4stems_mdx">4 Faixas MDX Extra</option>
+                        <option value="2stems">2 Faixas (Voz + Playback)</option>
+                        <option value="2stems_guitar">2 Faixas (Guitarra/Violão)</option>
+                        <option value="2stems_piano">2 Faixas (Teclado/Piano)</option>
+                        <option value="2stems_drums">2 Faixas (Bateria)</option>
+                        <option value="2stems_bass">2 Faixas (Baixo)</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="yt-stem-quality">Qualidade (Demucs)</label>
+                      <select id="yt-stem-quality">
+                        <option value="fast">Rápida</option>
+                        <option value="high" selected>Alta</option>
+                        <option value="max">Máxima</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="yt-stem-format">Formato</label>
+                      <select id="yt-stem-format">
+                        <option value="mp3" selected>MP3 320 kbps</option>
+                        <option value="wav">WAV sem perdas</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="yt-device">Processamento</label>
+                      <select id="yt-device">
+                        <option value="auto" selected>Automático</option>
+                        <option value="cuda">Forçar GPU</option>
+                        <option value="cpu">Forçar CPU</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="action-row home-card-cta">
+                <button type="button" id="btn-download" class="btn btn-primary btn-lg">
+                  Baixar MP3
+                </button>
+              </div>
+            </div>
+
+            <!-- Card Direito: Separar -->
+            <div class="panel home-card">
+              <div class="home-card-head">
+                <div class="home-card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>
+                </div>
+                <div>
+                  <h2>Separar</h2>
+                  <p class="muted-sm">Envie um áudio local para dividir faixas</p>
+                </div>
+              </div>
+
+              <div id="drop-zone" class="drop-zone" tabindex="0">
+                <input
+                  type="file"
+                  id="local-file-input"
+                  accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,.webm,.wma"
+                  hidden
+                />
+                <div class="drop-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                    <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                </div>
+                <p class="drop-title">Arraste um áudio ou clique</p>
+                <p class="drop-hint">MP3, WAV, M4A, FLAC, OGG</p>
+                <p id="selected-file-label" class="selected-file hidden"></p>
+              </div>
+
+              <div class="options-grid-2">
+                <div class="field-group">
+                  <label for="local-stem-mode">Faixas</label>
+                  <select id="local-stem-mode">
+                    <option value="bs_roformer_sw">BS-RoFormer SW (6 Faixas — Estúdio)</option>
+                    <option value="4stems_ft" selected>4 Faixas Pro (htdemucs_ft)</option>
+                    <option value="6stems">6 Faixas (Demucs)</option>
+                    <option value="4stems">4 Faixas (Demucs)</option>
+                    <option value="4stems_mdx">4 Faixas MDX Extra</option>
+                    <option value="2stems">2 Faixas (Voz + Playback)</option>
+                    <option value="2stems_guitar">2 Faixas (Guitarra/Violão)</option>
+                    <option value="2stems_piano">2 Faixas (Teclado/Piano)</option>
+                    <option value="2stems_drums">2 Faixas (Bateria)</option>
+                    <option value="2stems_bass">2 Faixas (Baixo)</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="local-stem-quality">Qualidade (Demucs)</label>
+                  <select id="local-stem-quality">
+                    <option value="fast">Rápida</option>
+                    <option value="high" selected>Alta</option>
+                    <option value="max">Máxima</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="local-stem-format">Formato</label>
+                  <select id="local-stem-format">
+                    <option value="mp3" selected>MP3 320 kbps</option>
+                    <option value="wav">WAV sem perdas</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="local-device">Processamento</label>
+                  <select id="local-device">
+                    <option value="auto" selected>Automático</option>
+                    <option value="cuda">Forçar GPU</option>
+                    <option value="cpu">Forçar CPU</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="action-row home-card-cta">
+                <button type="button" id="btn-separate-local" class="btn btn-primary btn-lg" disabled>
+                  Separar Faixas
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dock de Progresso -->
+          <div class="progress-dock">
+            <div id="progress-banner" class="progress-banner is-idle" aria-live="polite">
+              <div class="progress-header">
+                <span id="progress-message">Pronto — nenhuma tarefa em andamento</span>
+                <div class="progress-right">
+                  <span id="progress-eta" class="muted" style="font-size:0.78rem;"></span>
+                  <span id="progress-pct">0%</span>
+                  <button type="button" id="btn-cancel-job" class="btn btn-danger btn-sm hidden">Cancelar</button>
+                </div>
+              </div>
+              <div class="progress-track">
+                <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <p id="progress-error" class="progress-error hidden"></p>
+            </div>
+          </div>
+
+          <!-- Downloads em faixa horizontal compacta (SEM Faixas Separadas na aba Início) -->
+          <div class="downloads-horizontal-shell library-card-box">
+            <div class="panel-header-row">
+              <h2>Downloads <span id="downloads-count" class="count-pill">0</span></h2>
+              <button type="button" id="btn-open-downloads" class="btn btn-ghost btn-sm">Abrir Pasta</button>
+            </div>
+            <div class="library-filter-row">
+              <input type="text" id="lib-search" placeholder="Buscar por nome..." autocomplete="off" />
+              <select id="lib-sort" class="compact-select" title="Ordenar downloads">
+                <option value="recent" selected>Recentes</option>
+                <option value="name">Nome A–Z</option>
+                <option value="size">Maior tamanho</option>
+              </select>
+              <div class="filter-pills">
+                <button type="button" class="filter-pill active" data-filter="all">Todos</button>
+                <button type="button" class="filter-pill" data-filter="mp3">MP3</button>
+                <button type="button" class="filter-pill" data-filter="mp4">MP4</button>
+              </div>
+            </div>
+            <div id="downloads-list" class="downloads-strip">
+              <p class="empty-state">Nenhum arquivo baixado ainda.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 2: DAW ==================== -->
+        <section id="tab-daw" class="tab-content" role="tabpanel">
+          <div class="daw-topbar-picker">
+            <div>
+              <span class="eyebrow">DAW • ESTÚDIO MULTITRACK</span>
+              <h2 class="daw-page-title">Faixas Separadas <span id="stems-count" class="count-pill">0</span></h2>
+            </div>
+            <div class="daw-picker-controls">
+              <button type="button" id="btn-daw-import-project" class="btn btn-primary btn-icon-sq" title="Importar projeto REAPER (.RPP), ZIP ou pasta de áudios" aria-label="Importar projeto">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></svg>
+              </button>
+              <input type="file" id="daw-import-file-input" accept=".rpp,.zip,.mp3,.wav,.m4a,.flac,.ogg,.opus,.aac" multiple hidden />
+              <input type="file" id="daw-track-upload-input" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac" hidden />
+              <select id="daw-project-select" class="compact-select daw-select" aria-label="Escolher música separada">
+                <option value="">Selecionar sessão...</option>
+              </select>
+              <button type="button" id="btn-open-stems" class="btn btn-ghost btn-icon-sq" title="Abrir pasta de faixas" aria-label="Abrir pasta de faixas">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Lista completa de Faixas Separadas (gerenciamento dentro da própria DAW) -->
+          <div id="daw-empty-state" class="panel daw-empty-state">
+            <div id="daw-quick-list" class="daw-quick-grid"></div>
+            <button type="button" id="btn-daw-go-home" class="btn btn-secondary btn-sm">Ir para Início separar nova música</button>
+          </div>
+
+          <!-- Console DAW ativo -->
+          <div id="mixer-panel" class="panel mixer-panel daw-panel hidden">
+            <div class="daw-console-bar">
+              <div class="daw-session-info">
+                <div class="daw-title-row">
+                  <h2 id="mixer-title" class="daw-editable-title" title="Clique para renomear">Música</h2>
+                  <input type="text" id="mixer-title-input" class="daw-title-input hidden" maxlength="120" aria-label="Renomear sessão" />
+                  <button type="button" id="btn-mixer-rename" class="btn btn-ghost btn-xs daw-rename-btn" title="Renomear faixa" aria-label="Renomear faixa">✎</button>
+                </div>
+                <p id="mixer-subtitle" class="muted-sm">6 faixas</p>
+              </div>
+
+              <div class="mixer-actions">
+                <button type="button" id="btn-daw-export-open" class="btn btn-primary btn-icon-sq" title="Exportar projeto REAPER, Mix MP3/WAV ou ZIP" aria-label="Exportar">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg>
+                </button>
+                <button type="button" id="btn-mixer-folder" class="btn btn-secondary btn-icon-sq" title="Abrir pasta da sessão" aria-label="Abrir pasta da sessão">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+                </button>
+                <button type="button" id="btn-mixer-close" class="btn btn-ghost btn-icon-sq" title="Fechar sessão" aria-label="Fechar sessão">&times;</button>
+              </div>
+
+              <!-- Círculo Grande do Tom no canto da DAW -->
+              <div class="daw-key-circle-wrap">
+                <button type="button" id="daw-key-circle" class="daw-key-circle" title="Clique para recalcular ou ajustar o tom">
+                  <span id="daw-key-circle-note">--</span>
+                  <small id="daw-key-circle-sub">Tom</small>
+                  <span id="daw-key-circle-shift" class="daw-key-shift hidden"></span>
+                </button>
+                <div id="daw-key-popover" class="daw-key-popover hidden">
+                  <button type="button" id="btn-recalc-key" class="btn btn-secondary btn-sm">↻ Recalcular (HPCP)</button>
+                  <select id="manual-key-select" class="compact-select" aria-label="Escolher tom manualmente">
+                    <option value="">Ajustar manualmente...</option>
+                    <option value="0:major">C Major (Dó Maior)</option>
+                    <option value="1:major">C# Major (Dó# Maior)</option>
+                    <option value="2:major">D Major (Ré Maior)</option>
+                    <option value="3:major">D# Major (Ré# Maior)</option>
+                    <option value="4:major">E Major (Mi Maior)</option>
+                    <option value="5:major">F Major (Fá Maior)</option>
+                    <option value="6:major">F# Major (Fá# Maior)</option>
+                    <option value="7:major">G Major (Sol Maior)</option>
+                    <option value="8:major">G# Major (Sol# Maior)</option>
+                    <option value="9:major">A Major (Lá Maior)</option>
+                    <option value="10:major">A# Major (Lá# Maior)</option>
+                    <option value="11:major">B Major (Si Maior)</option>
+                    <option value="0:minor">C minor (Dó menor)</option>
+                    <option value="1:minor">C# minor (Dó# menor)</option>
+                    <option value="2:minor">D minor (Ré menor)</option>
+                    <option value="3:minor">D# minor (Ré# menor)</option>
+                    <option value="4:minor">E minor (Mi menor)</option>
+                    <option value="5:minor">F minor (Fá menor)</option>
+                    <option value="6:minor">F# minor (Fá# menor)</option>
+                    <option value="7:minor">G minor (Sol menor)</option>
+                    <option value="8:minor">G# minor (Sol# menor)</option>
+                    <option value="9:minor">A minor (Lá menor)</option>
+                    <option value="10:minor">A# minor (Lá# menor)</option>
+                    <option value="11:minor">B minor (Si menor)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Velocidade em BPM real + Tom em Tempo Real NA HORA -->
+            <div class="mixer-fx-bar">
+              <div class="fx-control fx-bpm-control">
+                <label for="mixer-speed">Andamento: <strong id="mixer-bpm-val">120 BPM</strong></label>
+                <div class="bpm-slider-row">
+                  <button type="button" id="btn-bpm-dec" class="btn btn-secondary btn-xs" title="-1 BPM">&minus;</button>
+                  <input type="range" id="mixer-speed" min="60" max="220" step="1" value="120" />
+                  <button type="button" id="btn-bpm-inc" class="btn btn-secondary btn-xs" title="+1 BPM">+</button>
+                </div>
+              </div>
+              <div class="fx-control fx-pitch-control">
+                <label for="mixer-pitch">Tom: <strong id="mixer-pitch-val">0 st</strong> <span id="mixer-pitch-status" class="daw-pitch-status">Original</span></label>
+                <div class="bpm-slider-row">
+                  <button type="button" id="btn-pitch-dec" class="btn btn-secondary btn-xs" title="-1 semitom">&minus;</button>
+                  <input type="range" id="mixer-pitch" min="-12" max="12" step="1" value="0" />
+                  <button type="button" id="btn-pitch-inc" class="btn btn-secondary btn-xs" title="+1 semitom">+</button>
+                </div>
+              </div>
+              <div class="fx-actions">
+                <button type="button" id="btn-fx-reset" class="btn btn-ghost btn-icon-sq" title="Resetar andamento e tom" aria-label="Resetar andamento e tom">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                </button>
+              </div>
+              <span class="shortcut-hint" title="Espaço: Play/Pause • W: Início • M: Marcador • 1–6: Mute • Shift+1–6: Solo • ←/→: ±5s • Arraste a onda para alinhar no tempo">Espaço • W • M • 1–6 • Arraste onda</span>
+            </div>
+
+            <!-- Equalizador Master de 5 Bandas (RECOLHIDO POR PADRÃO) -->
+            <div id="daw-eq-rack" class="daw-eq-rack">
+              <div class="daw-eq-head">
+                <div class="daw-eq-title">
+                  <span class="eq-led" id="eq-led" aria-hidden="true"></span>
+                  <strong>EQUALIZADOR MASTER (5 BANDAS)</strong>
+                </div>
+                <div class="daw-eq-actions">
+                  <button type="button" id="btn-eq-bypass" class="btn btn-secondary btn-icon-sq eq-active-btn is-active" title="Ativar / Bypass EQ Master" aria-label="Ativar ou bypass EQ">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+                  </button>
+                  <button type="button" id="btn-eq-reset" class="btn btn-ghost btn-icon-sq" title="Flat (zerar EQ)" aria-label="Zerar EQ">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/></svg>
+                  </button>
+                  <button type="button" id="btn-eq-toggle" class="btn btn-ghost btn-icon-sq" title="Expandir / Recolher EQ" aria-label="Expandir ou recolher EQ">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div id="daw-eq-body" class="daw-eq-body hidden">
+                <canvas id="eq-curve-canvas" class="eq-curve-canvas" width="900" height="130"></canvas>
+                <div class="eq-bands-grid">
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="0">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="0" min="-12" max="12" step="0.5" value="0" aria-label="60 Hz Sub" />
+                    <strong>60 Hz</strong>
+                    <small>Sub</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="1">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="1" min="-12" max="12" step="0.5" value="0" aria-label="250 Hz Corpo" />
+                    <strong>250 Hz</strong>
+                    <small>Corpo</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="2">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="2" min="-12" max="12" step="0.5" value="0" aria-label="1 kHz Médios" />
+                    <strong>1 kHz</strong>
+                    <small>Médios</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="3">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="3" min="-12" max="12" step="0.5" value="0" aria-label="4 kHz Presença" />
+                    <strong>4 kHz</strong>
+                    <small>Presença</small>
+                  </div>
+                  <div class="eq-band">
+                    <span class="eq-db-val" data-eq-val="4">0.0 dB</span>
+                    <input type="range" class="eq-slider" data-eq-band="4" min="-12" max="12" step="0.5" value="0" aria-label="12 kHz Brilho" />
+                    <strong>12 kHz</strong>
+                    <small>Brilho</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Barra de Estúdio (ícones compactos) -->
+            <div class="daw-studio-toolbar">
+              <div class="daw-studio-toolbar-left">
+                <button type="button" id="btn-daw-add-empty" class="btn btn-secondary btn-icon-sq" title="Nova track vazia (pronta para exportar)" aria-label="Nova track vazia">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                </button>
+                <button type="button" id="btn-daw-add-audio" class="btn btn-secondary btn-icon-sq" title="Adicionar faixa de áudio" aria-label="Adicionar faixa de áudio">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                </button>
+                <button type="button" id="btn-daw-add-marker" class="btn btn-secondary btn-icon-sq" title="Adicionar marcador na posição atual (atalho: M)" aria-label="Adicionar marcador">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4"/><path d="M4 5h12l-2.5 4L16 13H4"/></svg>
+                </button>
+              </div>
+              <div class="daw-studio-toolbar-right">
+                <button type="button" id="btn-daw-save-state" class="btn btn-ghost btn-icon-sq" title="Salvar sessão (ordem, nomes, offset, mix e marcadores)" aria-label="Salvar sessão">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Área de Arranjo -->
+            <div class="daw-arrangement">
+              <div class="daw-timeline-head">
+                <div class="daw-track-head-label">FAIXAS / MIX (M • S • E)</div>
+                <div id="daw-ruler" class="daw-ruler" title="Clique na régua para posicionar a agulha"></div>
+              </div>
+              <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
+              <div class="daw-tracks-wrap">
+                <div id="mixer-tracks" class="mixer-tracks"></div>
+                <div id="daw-global-playhead" class="daw-global-playhead" aria-hidden="true"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 3: COMUNIDADE (MINIMALISTA) ==================== -->
+        <section id="tab-community" class="tab-content" role="tabpanel">
+          <div class="panel community-panel">
+            <div class="community-head">
+              <h2>Comunidade</h2>
+              <div class="community-head-right">
+                <div id="community-auth-status" class="community-auth-status"></div>
+                <button type="button" id="btn-community-upload-open" class="btn btn-primary btn-sm">+ Compartilhar</button>
+              </div>
+            </div>
+
+            <div class="community-toolbar">
+              <input type="text" id="community-search" placeholder="Buscar no servidor compartilhado..." autocomplete="off" />
+              <div class="filter-pills">
+                <button type="button" class="filter-pill community-filter active" data-cfilter="all">Todos</button>
+                <button type="button" class="filter-pill community-filter" data-cfilter="mp3">MP3</button>
+                <button type="button" class="filter-pill community-filter" data-cfilter="stems_zip">Sessões DAW</button>
+              </div>
+              <button type="button" id="btn-community-refresh" class="btn btn-secondary btn-sm">Atualizar</button>
+              <button type="button" id="btn-community-sync-new" class="btn btn-primary btn-sm" title="Baixar apenas o que ainda não está instalado no seu PC">Baixar só os novos</button>
+            </div>
+
+            <div id="community-list" class="community-grid">
+              <p class="empty-state">Carregando servidor compartilhado...</p>
+            </div>
+
+            <div id="community-chat-card" class="community-chat-card">
+              <div class="community-chat-head">
+                <div>
+                  <h3>Chat da Comunidade</h3>
+                  <p class="muted-sm">Converse com outros músicos, combine gravações e peça feedback.</p>
+                </div>
+                <button type="button" id="btn-community-chat-refresh" class="btn btn-ghost btn-xs">Atualizar</button>
+              </div>
+              <div id="community-chat-list" class="community-chat-list">
+                <p class="empty-state">Carregando mensagens...</p>
+              </div>
+              <div id="community-chat-compose" class="community-chat-compose">
+                <input type="text" id="community-chat-input" maxlength="500" placeholder="Escreva uma mensagem para a comunidade..." autocomplete="off" />
+                <button type="button" id="btn-community-chat-send" class="btn btn-primary btn-sm">Enviar</button>
+              </div>
+              <div id="community-chat-login-gate" class="community-chat-login-gate hidden">
+                <span class="muted-sm">Entre na sua conta para participar do chat.</span>
+                <button type="button" id="btn-community-chat-login" class="btn btn-secondary btn-sm">Entrar / Criar Conta</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 4: CONFIGURAÇÕES ==================== -->
+        <section id="tab-settings" class="tab-content" role="tabpanel">
+          <div class="panel settings-panel">
+            <div class="settings-head">
+              <h2>Configurações</h2>
+            </div>
+
+            <!-- Aparência, Checklist e Paletas -->
+            <div class="theme-settings-card">
+              <div class="theme-settings-head">
+                <div>
+                  <span class="eyebrow">APARÊNCIA &amp; TEMAS</span>
+                  <p class="muted-sm" style="margin-top:4px;">Títulos, botões, sliders e bordas seguem exatamente o tema ativo.</p>
+                </div>
+                <div class="theme-controls-row">
+                  <div class="zoom-controls" title="Zoom da interface (Ctrl +/- / Ctrl 0)">
+                    <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" title="Diminuir zoom">&minus;</button>
+                    <button type="button" id="btn-zoom-reset" class="btn btn-ghost btn-sm" title="Resetar zoom">100%</button>
+                    <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" title="Aumentar zoom">+</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-checklist">
+                <label class="switch-row settings-check-item" for="toggle-light-theme">
+                  <input type="checkbox" id="toggle-light-theme" />
+                  <span class="switch-ui" aria-hidden="true"></span>
+                  <span class="switch-text">
+                    <strong>Modo Claro</strong>
+                    <small>Alterna entre o visual escuro padrão e o modo claro.</small>
+                  </span>
+                </label>
+
+                <label class="switch-row settings-check-item" for="toggle-christmas">
+                  <input type="checkbox" id="toggle-christmas" />
+                  <span class="switch-ui" aria-hidden="true"></span>
+                  <span class="switch-text">
+                    <strong>🎄 Modo Natalino (opcional)</strong>
+                    <small>Paleta festiva (rubi, dourado e pinheiro) com luzinhas sutis e neve leve.</small>
+                  </span>
+                </label>
+              </div>
+
+              <div class="theme-palette-grid" role="group" aria-label="Paletas de tema">
+                <button type="button" class="palette-chip" data-palette="mono">
+                  <span class="swatch swatch-mono"></span>
+                  <strong>Preto &amp; Branco</strong>
+                </button>
+                <button type="button" class="palette-chip" data-palette="graphite">
+                  <span class="swatch swatch-graphite"></span>
+                  <strong>Grafite</strong>
+                </button>
+                <button type="button" class="palette-chip" data-palette="amber">
+                  <span class="swatch swatch-amber"></span>
+                  <strong>Âmbar</strong>
+                </button>
+                <button type="button" class="palette-chip" data-palette="emerald">
+                  <span class="swatch swatch-emerald"></span>
+                  <strong>Esmeralda</strong>
+                </button>
+                <button type="button" class="palette-chip" data-palette="sapphire">
+                  <span class="swatch swatch-sapphire"></span>
+                  <strong>Safira</strong>
+                </button>
+                <button type="button" class="palette-chip" data-palette="ruby">
+                  <span class="swatch swatch-ruby"></span>
+                  <strong>Rubi</strong>
+                </button>
+              </div>
+            </div>
+
+            <!-- Motores de IA (Checklist) -->
+            <div class="ai-panel-card">
+              <div class="ai-panel-head">
+                <div>
+                  <span class="eyebrow">MOTORES DE IA (SEPARAÇÃO DE FAIXAS)</span>
+                  <h3 id="ai-status-title" style="margin:4px 0;">Verificando...</h3>
+                  <p class="muted-sm">Marque ou instale apenas o que precisar — dá para usar outro disco se o C: estiver cheio.</p>
+                </div>
+              </div>
+
+              <div class="ai-checklist">
+                <div class="ai-checklist-row">
+                  <span id="ai-check-cpu" class="ai-check-box" aria-hidden="true"></span>
+                  <div class="ai-check-meta">
+                    <strong>Motor CPU leve (~600 MB)</strong>
+                    <small id="ai-desc-cpu">Funciona em qualquer PC sem placa de vídeo dedicada.</small>
+                  </div>
+                  <button type="button" id="btn-install-ai-cpu" class="btn btn-secondary btn-sm">Instalar CPU</button>
+                </div>
+                <div class="ai-checklist-row">
+                  <span id="ai-check-cuda" class="ai-check-box" aria-hidden="true"></span>
+                  <div class="ai-check-meta">
+                    <strong>Motor GPU NVIDIA (CUDA)</strong>
+                    <small id="ai-desc-cuda">Muito mais rápido para quem tem placa NVIDIA.</small>
+                  </div>
+                  <button type="button" id="btn-install-ai-cuda" class="btn btn-primary btn-sm">Instalar GPU</button>
+                </div>
+                <div class="ai-checklist-row">
+                  <span id="ai-check-roformer" class="ai-check-box" aria-hidden="true"></span>
+                  <div class="ai-check-meta">
+                    <strong>BS-RoFormer SW (6 faixas — Estúdio)</strong>
+                    <small id="ai-desc-roformer">Qualidade máxima de separação.</small>
+                  </div>
+                  <button type="button" id="btn-install-roformer" class="btn btn-secondary btn-sm">Instalar RoFormer</button>
+                </div>
+              </div>
+
+              <div class="ai-dir-row">
+                <div class="settings-col-main">
+                  <span class="version-label">Pasta / Disco da IA e Modelos</span>
+                  <p id="settings-ai-dir" class="path-text">Padrão do aplicativo</p>
+                  <span id="settings-ai-free" class="version-label"></span>
+                </div>
+                <div class="btn-row-wrap">
+                  <button type="button" id="btn-open-ai-dir" class="btn btn-ghost btn-sm">Abrir</button>
+                  <button type="button" id="btn-pick-ai-folder" class="btn btn-secondary btn-sm">Trocar Disco</button>
+                  <button type="button" id="btn-uninstall-ai" class="btn btn-danger btn-sm hidden">Desinstalar IA</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pastas e Celular (compacto) -->
+            <div class="settings-util-card">
+              <div class="settings-util-row">
+                <div class="settings-col-main">
+                  <span class="eyebrow">PASTA DE DOWNLOADS</span>
+                  <p id="settings-downloads-dir" class="muted-sm path-text">Carregando...</p>
+                  <span id="settings-downloads-free" class="version-label"></span>
+                </div>
+                <div class="btn-row-wrap">
+                  <button type="button" id="btn-pick-folder" class="btn btn-secondary btn-sm">Trocar Pasta</button>
+                  <button type="button" id="btn-clear-cache" class="btn btn-ghost btn-sm">Limpar Cache</button>
+                </div>
+              </div>
+              <div class="settings-util-row">
+                <div class="settings-col-main">
+                  <span class="eyebrow">CELULAR (PWA)</span>
+                  <p class="muted-sm" style="margin:2px 0 4px;">Abra no mesmo Wi-Fi e adicione à tela inicial.</p>
+                  <code id="mobile-lan-url" style="font-size:0.84rem;">http://127.0.0.1:8765</code>
+                </div>
+                <div class="btn-row-wrap">
+                  <button type="button" id="btn-open-mobile-modal" class="btn btn-primary btn-sm">Mostrar QR Code</button>
+                  <button type="button" id="btn-copy-mobile-url" class="btn btn-ghost btn-sm">Copiar Link</button>
+                  <button type="button" id="btn-pwa-install" class="btn btn-secondary btn-sm hidden">Instalar App</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 5: VERSÃO ==================== -->
+        <section id="tab-version" class="tab-content" role="tabpanel">
+          <div class="panel version-panel-clean">
+            <div class="version-hero">
+              <div>
+                <span class="eyebrow">SOBRE O APLICATIVO</span>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.9.2</span></h2>
+                <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
+              </div>
+              <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
+                Atualizar yt-dlp
+              </button>
+            </div>
+
+            <div class="version-grid">
+              <div class="version-card">
+                <span class="version-label">Motor de download (yt-dlp)</span>
+                <strong id="ver-ytdlp">Verificando...</strong>
+              </div>
+              <div class="version-card">
+                <span class="version-label">FFmpeg</span>
+                <strong id="ver-ffmpeg">Verificando...</strong>
+              </div>
+              <div class="version-card">
+                <span class="version-label">Processamento IA</span>
+                <strong id="ver-gpu">Verificando...</strong>
+              </div>
+            </div>
+
+            <div class="version-hero">
+              <div class="settings-col-main">
+                <span class="eyebrow">ATUALIZAÇÕES OFICIAIS</span>
+                <h3 id="upd-status-title" style="margin:4px 0;">Verificando...</h3>
+                <p id="upd-notes" class="muted" style="margin-bottom:6px;">
+                  Repositório oficial: <code>GustaLopess/musique</code>
+                </p>
+                <span class="version-label">Verificação automática a cada 10 min</span>
+              </div>
+              <div class="btn-row-wrap version-upd-actions">
+                <button type="button" id="btn-upd-check" class="btn btn-secondary">Verificar Agora</button>
+                <button type="button" id="btn-upd-install" class="btn btn-primary hidden">Baixar e Atualizar</button>
+              </div>
+            </div>
+
+            <button type="button" id="btn-open-changelog" class="changelog-square-card">
+              <div class="changelog-sq-left">
+                <div class="changelog-sq-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z" />
+                    <path d="M19 16l.8 2 .2.1 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" />
+                  </svg>
+                </div>
+                <div>
+                  <span class="eyebrow">HISTÓRICO</span>
+                  <h3>Novidades da v4.9.2</h3>
+                  <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
+                </div>
+              </div>
+              <span class="changelog-sq-arrow" aria-hidden="true">&rarr;</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Barra Flutuante da DAW (ilha flutuante com transporte, LCD, seek, loop e Master VU) -->
+  <div id="daw-floating-bar" class="daw-floating-bar hidden" role="region" aria-label="Controles da DAW">
+    <div class="daw-fb-left">
+      <div class="daw-fb-lcd">
+        <span id="time-current" class="timecode daw-fb-time">0:00.0</span>
+        <span class="daw-lcd-sep">/</span>
+        <span id="time-total" class="timecode daw-fb-time muted">0:00.0</span>
+      </div>
+      <div class="daw-fb-meta">
+        <span id="mixer-bpm" class="daw-pill hidden">BPM: --</span>
+        <div class="loop-controls daw-fb-loop" title="Loop A–B">
+          <button type="button" id="btn-loop-a" class="btn btn-secondary btn-xs">A</button>
+          <button type="button" id="btn-loop-b" class="btn btn-secondary btn-xs">B</button>
+          <button type="button" id="btn-loop-clear" class="btn btn-ghost btn-xs hidden">&times;</button>
+        </div>
+      </div>
     </div>
-  </header>
 
-  <div id="banner" class="banner hidden" role="status"></div>
+    <div class="daw-fb-center">
+      <div class="sp-btns">
+        <button type="button" id="btn-rewind" class="sp-icon-btn" title="Voltar ao início" aria-label="Voltar ao início">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="5" width="2.4" height="14" rx="1"/>
+            <path d="M18.5 5.4v13.2a.8.8 0 0 1-1.26.65L8.2 12.65a.8.8 0 0 1 0-1.3l9.04-6.6a.8.8 0 0 1 1.26.65Z"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-play-pause" class="sp-play-btn" title="Tocar / Pausar (Espaço)" aria-label="Tocar / Pausar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-stop" class="sp-icon-btn" title="Parar" aria-label="Parar">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="5" width="14" height="14" rx="2.5"/>
+          </svg>
+        </button>
+      </div>
+      <div class="daw-fb-seek">
+        <input type="range" id="seek-bar" class="sp-range" min="0" max="100" step="0.05" value="0" aria-label="Linha do tempo da DAW" />
+      </div>
+    </div>
 
-  <main class="main">
-    <!-- COMUNIDADE -->
-    <section id="tab-community" class="tab-view">
-      <div class="toolbar">
-        <input id="search-input" type="search" placeholder="Buscar música ou artista..." aria-label="Buscar" />
-        <div class="filter-row">
-          <button type="button" class="pill active" data-filter="all">Todos</button>
-          <button type="button" class="pill" data-filter="stems_zip">DAW</button>
-          <button type="button" class="pill" data-filter="mp3">MP3</button>
+    <div class="daw-fb-right">
+      <div class="daw-fb-master-top">
+        <span class="version-label">MASTER</span>
+        <strong id="mixer-master-val">100%</strong>
+      </div>
+      <input type="range" id="mixer-master" class="sp-range" min="0" max="1" step="0.01" value="1.0" aria-label="Volume Master" />
+      <div class="daw-fb-vu" title="Medidor VU Estéreo L/R">
+        <div class="master-vu-row"><span>L</span><div class="vu-meter"><div id="master-vu-l" class="vu-fill"></div></div></div>
+        <div class="master-vu-row"><span>R</span><div class="vu-meter"><div id="master-vu-r" class="vu-fill"></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Player Flutuante Estilo Spotify (ilha flutuante) -->
+  <div id="spotify-player" class="spotify-player-bar hidden" role="region" aria-label="Reprodutor de música">
+    <audio id="sp-audio" preload="metadata"></audio>
+    <div class="sp-left">
+      <div class="sp-art" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l12-2v13"/>
+          <circle cx="6" cy="18" r="3"/>
+          <circle cx="18" cy="16" r="3"/>
+        </svg>
+      </div>
+      <div class="sp-meta">
+        <strong id="sp-title">Música</strong>
+        <small id="sp-sub">Musique</small>
+      </div>
+    </div>
+    <div class="sp-center">
+      <div class="sp-btns">
+        <button type="button" id="sp-prev" class="sp-icon-btn" title="Anterior" aria-label="Faixa anterior">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="5" width="2.4" height="14" rx="1"/>
+            <path d="M18.5 5.4v13.2a.8.8 0 0 1-1.26.65L8.2 12.65a.8.8 0 0 1 0-1.3l9.04-6.6a.8.8 0 0 1 1.26.65Z"/>
+          </svg>
+        </button>
+        <button type="button" id="sp-play" class="sp-play-btn" title="Tocar / Pausar" aria-label="Tocar / Pausar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/>
+          </svg>
+        </button>
+        <button type="button" id="sp-next" class="sp-icon-btn" title="Próxima" aria-label="Próxima faixa">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <rect x="16.6" y="5" width="2.4" height="14" rx="1"/>
+            <path d="M5.5 5.4v13.2a.8.8 0 0 0 1.26.65l9.04-6.6a.8.8 0 0 0 0-1.3L6.76 4.75A.8.8 0 0 0 5.5 5.4Z"/>
+          </svg>
+        </button>
+        <button type="button" id="sp-loop" class="sp-icon-btn sp-loop-btn" title="Repetir faixa" aria-label="Repetir faixa" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="17 2 21 6 17 10"/>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+            <polyline points="7 22 3 18 7 14"/>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sp-seek-row">
+        <span id="sp-cur" class="sp-time">0:00</span>
+        <input type="range" id="sp-seek" class="sp-range" min="0" max="100" step="0.1" value="0" aria-label="Progresso da música" />
+        <span id="sp-dur" class="sp-time">0:00</span>
+      </div>
+    </div>
+    <div class="sp-right">
+      <button type="button" id="sp-mute" class="sp-icon-btn" title="Silenciar / Ativar som" aria-label="Silenciar" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+          <path d="M19 5a9.9 9.9 0 0 1 0 14"/>
+        </svg>
+      </button>
+      <input type="range" id="sp-vol" class="sp-range" min="0" max="1" step="0.02" value="0.9" title="Volume do player" aria-label="Volume" />
+      <button type="button" id="sp-close" class="sp-icon-btn sp-close-btn" title="Fechar player" aria-label="Fechar player">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Barra de progresso flutuante -->
+  <div id="floating-job-bar" class="floating-job-bar hidden" aria-live="polite">
+    <div class="floating-job-info">
+      <span id="floating-job-msg">Processando...</span>
+      <strong id="floating-job-pct">0%</strong>
+    </div>
+    <div class="progress-track">
+      <div id="floating-job-fill" class="progress-fill" style="width: 0%"></div>
+    </div>
+    <button type="button" id="btn-floating-open-home" class="btn btn-ghost btn-sm">Ver</button>
+  </div>
+
+  <!-- Modal: Exportar da DAW -->
+  <div id="daw-export-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="daw-export-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">EXPORTAR PROJETO DA DAW</span>
+          <h2 id="daw-export-modal-title">Escolha como deseja exportar</h2>
+        </div>
+        <button type="button" id="btn-daw-export-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="export-dest-banner">
+        <div class="export-dest-info">
+          <span class="version-label">SALVANDO EM</span>
+          <code id="export-dest-path" class="export-dest-path">Pasta de Downloads</code>
+        </div>
+        <div class="btn-row-wrap">
+          <button type="button" id="btn-export-pick-dir" class="btn btn-secondary btn-xs">Trocar Pasta</button>
+          <button type="button" id="btn-export-open-dir" class="btn btn-ghost btn-xs">Abrir Pasta</button>
         </div>
       </div>
-      <div id="tracks-list" class="tracks-grid">
-        <div class="empty">Carregando comunidade...</div>
-      </div>
-    </section>
-
-    <!-- DAW / MIXER -->
-    <section id="tab-daw" class="tab-view hidden">
-      <div class="daw-header">
-        <div class="daw-title-wrap">
-          <h2 id="daw-title">DAW</h2>
-          <span id="daw-meta" class="muted">Abra uma faixa da Comunidade ou adicione áudios do celular</span>
+      <div class="export-option-grid">
+        <div class="export-option-card export-option-featured">
+          <div class="export-option-info">
+            <span id="exp-daw-badge" class="mode-badge">REAPER (.RPP)</span>
+            <h3>Exportar para DAW (Multitrack)</h3>
+            <div class="export-daw-select-row">
+              <label for="exp-daw-target" class="version-label">PROGRAMA / FORMATO</label>
+              <select id="exp-daw-target" class="compact-select">
+                <option value="reaper" selected>REAPER (.RPP — Projeto Nativo)</option>
+                <option value="fl_studio">FL Studio (WAV 44.1kHz + Tempo MIDI)</option>
+                <option value="ableton">Ableton Live (WAV 44.1kHz + Tempo MIDI)</option>
+                <option value="logic">Logic Pro / GarageBand (WAV + Tempo MIDI)</option>
+                <option value="dawproject">DAWproject (Studio One / Bitwig / Cubase 14+)</option>
+                <option value="cubase_protools">Cubase / Pro Tools / Outras DAWs (WAV + MIDI)</option>
+              </select>
+            </div>
+            <p id="exp-daw-desc" class="muted-sm">No PC, cria a pasta <code>&lt;Música&gt; - REAPER</code> com <code>.rpp</code> + <code>Audio/</code> pronta e já abre o Explorer selecionando o arquivo. No celular, baixa em ZIP.</p>
+            <label class="export-check-row" for="exp-reaper-bake">
+              <input type="checkbox" id="exp-reaper-bake" />
+              <span>Renderizar EQ/Tom/BPM nos áudios (opcional)</span>
+            </label>
+          </div>
+          <button type="button" id="btn-exp-reaper" class="btn btn-primary">Exportar para REAPER</button>
         </div>
-        <div class="daw-actions">
-          <button type="button" id="daw-rewind" class="icon-btn" title="Voltar ao início (W)" aria-label="Voltar ao início">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-          </button>
-          <button type="button" id="daw-play" class="icon-btn primary" title="Tocar / Pausar" aria-label="Tocar ou pausar">
-            <svg id="daw-play-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-          </button>
-          <button type="button" id="daw-add-empty" class="icon-btn" title="Adicionar faixa vazia" aria-label="Adicionar faixa vazia">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          </button>
-          <label class="icon-btn" title="Importar áudio do aparelho" aria-label="Importar áudio">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <input id="daw-file-input" type="file" accept="audio/*" multiple hidden />
-          </label>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
+            <span class="mode-badge">MP3</span>
+            <h3>Mixagem Final — MP3 (320 kbps)</h3>
+            <p class="muted-sm">Áudio único pronto para ouvir e compartilhar, com seus volumes, EQ, tom e BPM.</p>
+          </div>
+          <button type="button" id="btn-exp-mp3" class="btn btn-secondary">Exportar MP3</button>
+        </div>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
+            <span class="mode-badge">WAV</span>
+            <h3>Mixagem Final — WAV (Sem perdas)</h3>
+            <p class="muted-sm">Áudio único em qualidade de estúdio (PCM 16-bit) com todos os ajustes aplicados.</p>
+          </div>
+          <button type="button" id="btn-exp-wav" class="btn btn-secondary">Exportar WAV</button>
+        </div>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
+            <span class="mode-badge">ZIP</span>
+            <h3>Todas as Faixas Separadas</h3>
+            <p class="muted-sm">Baixa um pacote ZIP contendo todas as faixas individuais originais da pasta.</p>
+          </div>
+          <button type="button" id="btn-exp-zip" class="btn btn-secondary">Salvar Faixas (ZIP)</button>
         </div>
       </div>
+    </div>
+  </div>
 
-      <div class="daw-seek-bar">
-        <span id="daw-time">00:00</span>
-        <input id="daw-seek" type="range" min="0" max="100" step="0.1" value="0" />
-        <span id="daw-dur">00:00</span>
+  <!-- Modal: Novidades -->
+  <div id="changelog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="changelog-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">NOVIDADES DO MUSIQUE</span>
+          <h2 id="changelog-modal-title">Histórico de Atualizações</h2>
+        </div>
+        <button type="button" id="btn-changelog-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
       </div>
-
-      <div id="daw-loading" class="empty hidden">Baixando e descompactando faixas...</div>
-      <div id="daw-tracks" class="daw-tracks">
-        <div class="empty">Nenhuma sessão carregada. Separação de faixas por IA está disponível no app para PC.</div>
+      <div class="changelog-scroll">
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.9.2</span>
+            <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>App Web idêntico ao PC:</strong> <code>docs/app/</code> agora é gerado diretamente a partir do mesmo <code>frontend/</code> com <code>web_shim.js</code> — mesma UI, mesma DAW com waveforms/marcadores/offset e mesma Comunidade (apenas processamento de IA/YouTube fica exclusivo do PC).</li>
+            <li><strong>Azure Blob Storage:</strong> Edge Function segura <code>azure-storage</code> implantada no Supabase para URLs assinadas (SAS) de upload, download e medição de uso no Painel ADM.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.9.1</span>
+          </div>
+          <ul>
+            <li><strong>App Web / Celular no GitHub Pages:</strong> nova versão PWA estática em <code>https://gustalopess.github.io/musique/app/</code> com Comunidade, Chat, Comentários, Login (avatar circular) e DAW multitrack no navegador — sem hibernação e com atualização automática.</li>
+            <li><strong>Atalho no Painel ADM:</strong> botão <strong>App Web</strong> no topo do Centro de Controle para alternar rapidamente entre o painel e o app.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.9.0</span>
+          </div>
+          <ul>
+            <li><strong>Nuvem minimalista + Avatar circular:</strong> cards limpos com apenas o essencial (sem barra de storage nem lista de online para usuários comuns — ambos exclusivos do Painel ADM), e botão de perfil virou uma bolinha com a inicial.</li>
+            <li><strong>DAW mais limpa + Rolagem horizontal de tracks:</strong> botões de ação em ícones compactos, correção do <strong>Criar Track Vazia</strong> e novo ajuste de tempo (<code>offset</code>) arrastando a onda horizontalmente ou usando os botões <code>‹ 0.00s ›</code> — exportado para REAPER, DAWproject e mix!</li>
+            <li><strong>Painel ADM completo &amp; segurança reforçada:</strong> rate limit, cabeçalhos HTTP de segurança, proteção contra zip-bomb, trigger anti-spam no chat, aviso global no app, pausar uploads/chat, editar/renomear/excluir em lote, auditoria ADM e exportação CSV.</li>
+            <li><strong>Auto-atualização no celular (PWA):</strong> service worker network-first com verificação automática de versão e recarregamento transparente.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.8.0</span>
+          </div>
+          <ul>
+            <li><strong>Login opcional (obrigatório na Comunidade):</strong> use Baixar, Separar e DAW normalmente sem conta; entre ou crie conta para publicar músicas/sessões, comentar, conversar no chat e proteger suas faixas com RLS (só o autor ou ADM pode excluir).</li>
+            <li><strong>Comunidade mais viva:</strong> barra de <strong>músicos online agora</strong> em tempo real, <strong>chat geral</strong>, <strong>comentários por sessão</strong> e contador de downloads em cada faixa.</li>
+            <li><strong>Conta ADM &amp; Painel Web de Relatórios:</strong> acompanhe quem está online, usuários ativos (DAU/WAU), versões do app, gráficos de uso e moderação em tempo real pelo navegador em <code>https://gustalopess.github.io/musique/</code> (ou <code>/admin</code> local).</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.7.0</span>
+          </div>
+          <ul>
+            <li><strong>Importar projetos do REAPER (.RPP) e ZIP na DAW:</strong> abra sessões externas direto dentro do Musique preservando BPM, volume master, pan, mute/solo, tracks vazias e marcadores — ideal para trocar uma guitarra no REAPER e postar de volta na Comunidade.</li>
+            <li><strong>Gestão completa de tracks na DAW:</strong> renomeie com duplo clique, reordene com <code>↑</code>/<code>↓</code>, carregue/troque o áudio de qualquer faixa, adicione novas faixas de áudio e exclua tracks pelo menu de contexto.</li>
+            <li><strong>Track Vazia pronta para exportar:</strong> crie tracks vazias (ex.: Guitarra, Voz Lead) que são exportadas como faixas prontas para gravar no REAPER (<code>.RPP</code>), DAWproject e guia das demais DAWs.</li>
+            <li><strong>Atalho <code>W</code> e Marcadores (<code>M</code>):</strong> aperte <code>W</code> para voltar ao início instantaneamente e <code>M</code> para criar marcadores na timeline (visíveis na régua e exportados junto no projeto e na Comunidade).</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.6.1</span>
+          </div>
+          <ul>
+            <li><strong>Verificação automática na aba Comunidade:</strong> detecta se a sessão DAW ou MP3 já existe na pasta <code>stems/</code> ou na Pasta de Downloads escolhida (incluindo pastas de exportação de DAW) e marca com <code>✓ Já instalado</code> / <code>✓ Na pasta</code>.</li>
+            <li><strong>Zero duplicados:</strong> itens já presentes no PC abrem direto na DAW ou na pasta local em vez de baixar novamente, e novos downloads usam nomes limpos sem sufixos aleatórios.</li>
+            <li><strong>Botão Baixar só os novos:</strong> baixa em sequência apenas os itens da Comunidade que ainda não estão instalados no seu PC.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.6.0</span>
+          </div>
+          <ul>
+            <li><strong>Bandeja do Windows (System Tray):</strong> ao clicar no <code>X</code>, o Musique continua aberto discretamente na bandeja ao lado do relógio, liberando RAM. Use o botão direito no ícone para abrir, abrir no navegador, otimizar memória ou sair de vez.</li>
+            <li><strong>Menu de contexto estilo Windows + interface mais limpa:</strong> clique com o botão direito (ou no botão <code>⋯</code>) em qualquer download, projeto, faixa da DAW ou item da nuvem para acessar ações rápidas, submenus de separação/exportação e janela de <strong>Propriedades</strong>.</li>
+            <li><strong>Exportação para mais DAWs:</strong> além do REAPER (<code>.RPP</code>), agora exporta pacotes prontos para <strong>FL Studio</strong>, <strong>Ableton Live</strong>, <strong>Logic Pro / GarageBand</strong>, <strong>DAWproject</strong> (Studio One, Bitwig, Cubase 14+) e <strong>Cubase / Pro Tools</strong> com WAV 44.1 kHz, mapa de tempo MIDI e guia passo a passo.</li>
+            <li><strong>Correção definitiva do Explorer:</strong> ao exportar ou mostrar uma pasta, usa a API nativa do Windows (<code>SHOpenFolderAndSelectItems</code>) para abrir exatamente o arquivo certo em vez da pasta Documentos.</li>
+            <li><strong>Menos RAM ociosa e abertura mais rápida:</strong> carregamento sob demanda do <code>yt-dlp</code> (~55 MB a menos ao iniciar), pausa real de animações em segundo plano, liberação de buffers da DAW ao fechar e limpeza periódica de RAM ociosa.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.3</span>
+          </div>
+          <ul>
+            <li><strong>CUDA certo para cada placa NVIDIA + proteção no BS-RoFormer:</strong> detecta <code>compute_cap</code> e versão do driver para baixar automaticamente <code>cu128</code> (RTX 50xx), <code>cu124</code>/<code>cu121</code> (RTX 20–40 / GTX 16xx) ou <code>cu118</code> (GTX 9xx/10xx), e impede o <code>audio-separator[gpu]</code> de substituir o PyTorch CUDA por CPU.</li>
+            <li><strong>Desinstala antes de baixar (libera espaço primeiro):</strong> ao trocar/reinstalar IA, remove o PyTorch antigo e limpa o cache do <code>pip</code> antes de checar espaço e iniciar o download.</li>
+            <li><strong>Status e separação 100% sincronizados:</strong> se o CUDA estiver em pasta externa (ex.: <code>D:\MusiqueAI</code>), o subprocesso agora usa exatamente o mesmo <code>PYTHONPATH</code> que o check.</li>
+            <li><strong>Pasta padrão sempre Musique:</strong> instalador atualizado com <code>UsePreviousAppDir=no</code> e limpeza da referência legada <code>StudioMP3</code>.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.2</span>
+          </div>
+          <ul>
+            <li><strong>Responsividade mobile 100% refeita (zero corte lateral):</strong> todos os blocos CSS antigos de mobile foram unificados em uma única camada limpa para celular (<code>&lt;= 860px</code>), mantendo o desktop intacto e sem remover nenhum recurso.</li>
+            <li><strong>Zoom do desktop isolado do celular:</strong> o zoom salvo no PC (<code>settings.json</code>) não estoura mais a tela no smartphone.</li>
+            <li><strong>Todas as telas cabem na tela (Início, DAW, Nuvem, Config e Versão):</strong> barra inferior fixa de 5 abas, topo compacto, modais adaptáveis, player Spotify e barra flutuante da DAW compactos, EQ e faixas reorganizadas verticalmente.</li>
+            <li><strong>Downloads e instalação mais fáceis no celular:</strong> botão explícito <strong>↓ Baixar</strong> em Downloads, download direto de arquivos na Nuvem e botão <strong>Instalar App</strong> sempre disponível em Config (com passo a passo para Android e iPhone).</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.1</span>
+          </div>
+          <ul>
+            <li><strong>Fim definitivo do erro "Too Many Requests" do GitHub:</strong> a verificação de atualizações agora usa redirecionamento direto de <code>/releases/latest</code> + manifesto <code>version.json</code> via CDN (zero consumo da cota da API REST do GitHub).</li>
+            <li><strong>Cache local + intervalo otimizado:</strong> cache em memória de 3 min no backend (atualizado na hora em <strong>Verificar Agora</strong>), fallback automático com ETag (<code>If-None-Match</code>), proteção contra HTTP 403/429 e verificação automática ajustada para 10 min.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.5.0</span>
+          </div>
+          <ul>
+            <li><strong>Exportação com pasta visível + Explorer automático:</strong> no PC, o <strong>Exportar</strong> (REAPER, Mix MP3/WAV e ZIP) agora mostra exatamente onde será salvo, permite trocar/abrir a pasta na hora, salva direto na sua pasta de Downloads do Musique e abre o Explorer destacando o arquivo pronto.</li>
+            <li><strong>Projeto REAPER pronto para abrir:</strong> salvo como pasta <code>&lt;Música&gt; - REAPER</code> com <code>.rpp</code> + <code>Audio/</code> (sem precisar extrair ZIP no PC).</li>
+            <li><strong>Downloads nativos ativados no WebView2:</strong> <code>ALLOW_DOWNLOADS</code> habilitado em <code>run.py</code>.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.4.2</span>
+          </div>
+          <ul>
+            <li><strong>Fim definitivo do "Interface não encontrada" (porta zumbi):</strong> <code>run.py</code> não usa mais <code>SO_REUSEADDR</code> no Windows e encerra processos presos nas portas <code>8765/8766</code> antes de subir (o instalador também limpa portas zumbis).</li>
+            <li><strong>Detecção real de CUDA + checklist limpo (sem balões):</strong> verifica DLLs CUDA direto em <code>torch/lib</code>, reconhece instalações existentes em <code>D:</code> e mostra o nome exato da placa NVIDIA detectada com quadrados de check minimalistas.</li>
+            <li><strong>Responsividade mobile corrigida:</strong> removido o conflito de grid antigo na DAW, corrigida altura dos botões pequenos e ajustados Downloads, Comunidade, Config e barras flutuantes no celular.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.4.1</span>
+          </div>
+          <ul>
+            <li><strong>Correção de "Interface não encontrada":</strong> extração OTA atômica (<code>.upd_tmp</code> &rarr; <code>os.replace</code>), validação segura de caminhos no Windows, <code>appDir</code> priorizado no <code>PYTHONPATH</code> do <code>Musique.exe</code> e tela de <strong>Reparar Interface Agora</strong> em 1 clique caso <code>frontend/</code> falte.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.4.0</span>
+          </div>
+          <ul>
+            <li><strong>Tom instantâneo (0 ms, sem travar nem esperar):</strong> novo motor <strong>WSOLA stereo</strong> com alinhamento de fase rodando em <code>AudioWorklet</code> (e fallback automático no celular), sem baixar ou reprocessar nada a cada semitom.</li>
+            <li><strong>Usar no celular AGORA (Wi-Fi):</strong> o app já sobe aberto na sua rede local com botão <strong>Celular (QR Code)</strong> no topo, QR escaneável, botão para liberar Firewall do Windows e layout 100% responsivo no celular.</li>
+            <li><strong>Tema salvo para sempre:</strong> modo claro/escuro, paleta, modo natalino e zoom agora são gravados em <code>settings.json</code> no PC e nunca mais voltam ao padrão ao reabrir.</li>
+            <li><strong>Zero brilho/gradiente azul nos botões:</strong> removida a sombra azul/roxa legada de todos os botões primários e bordas.</li>
+            <li><strong>Nova fonte Futura:</strong> tipografia geométrica Futura / Jost aplicada em todo o aplicativo.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.3.0</span>
+          </div>
+          <ul>
+            <li><strong>Temas 100% congruentes:</strong> todos os títulos, eyebrows, badges e visores agora seguem a paleta ativa; removido o gradiente do logo no canto superior esquerdo.</li>
+            <li><strong>Mudança de tom blindada:</strong> probe real do <code>rubberband</code> + fallback automático universal (<code>aresample=44100,asetrate,atempo</code>) para nunca falhar em nenhum PC.</li>
+            <li><strong>Pop-ups 100% dentro do app:</strong> substituídos todos os avisos/perguntas/inputs nativos do Windows por um modal customizado no tema do Musique.</li>
+            <li><strong>Upload só na aba Nuvem:</strong> botão <strong>Compartilhar na Comunidade</strong> centralizado dentro da aba Nuvem (escolha Sessão DAW em ZIP ou MP3). Removidos botões redundantes na DAW e em Downloads.</li>
+            <li><strong>Downloads horizontais (meia largura):</strong> cards em formato horizontal em 2 colunas na aba Início.</li>
+            <li><strong>Configurações mais enxutas em checklist:</strong> aparência/temas e motores de IA organizados em lista limpa (sem "Ver Erro RoFormer").</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.2.0</span>
+          </div>
+          <ul>
+            <li><strong>Mudança de tom em estúdio (processado):</strong> trocamos o delay em tempo real pelo processamento real via <strong>FFmpeg Rubber Band</strong> (com formantes preservados e transientes nítidos) + cache paralelo de stems, sem som metálico ou robótico.</li>
+            <li><strong>Renomear direto no título da DAW:</strong> clique no título da música (ou no ícone ✎) para renomear na hora — o novo nome vale também nas exportações de Mix, REAPER e ZIP.</li>
+            <li><strong>Cabeçalho da DAW mais limpo:</strong> removido o texto "SESSÃO ATIVA" acima do título.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.1.0</span>
+          </div>
+          <ul>
+            <li><strong>Barra flutuante na DAW:</strong> o transporte (Voltar, Play/Pause, Stop, Loop A–B, LCD, seek e Master VU) agora desce para uma ilha flutuante limpa enquanto você mexe nas faixas.</li>
+            <li><strong>Botão único Exportar + Projeto REAPER (<code>.RPP</code>):</strong> agora todas as saídas ficam dentro de <strong>Exportar</strong> — Projeto REAPER com faixas, Mix MP3 320k, Mix WAV e ZIP de stems.</li>
+            <li><strong>Temas responsivos:</strong> grade de paletas corrigida e totalmente adaptada para telas menores e celulares.</li>
+            <li><strong>Atualização 100% silenciosa (zero CMD):</strong> reinício OTA via <code>pythonw.exe</code> e troca segura de <code>Musique.exe</code> sem abrir janelas de terminal.</li>
+            <li><strong>Ícone corrigido na janela e na atualização:</strong> <code>app_icon.ico</code> sincronizado na atualização e aplicado direto na janela do app via Win32.</li>
+            <li><strong>Pergunta de atualização ao abrir:</strong> verifica automaticamente ao iniciar e pergunta se você deseja atualizar agora.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.0.1</span>
+          </div>
+          <ul>
+            <li><strong>Ilha flutuante estilo Spotify:</strong> novo visual com capa quadrada, botões SVG limpos (Anterior, Play/Pause circular, Próxima, Loop), fila automática nos Downloads/Comunidade, barra fina de progresso e controle de volume com botão mudo.</li>
+            <li><strong>Tom para cima (Pitch Up) corrigido:</strong> ajuste matemático do dual-delay no Pitch Shifter em tempo real (delay base em <code>bufferTime</code> + janelas de fade sincronizadas com o sawtooth), funcionando perfeitamente tanto para cima quanto para baixo.</li>
+            <li><strong>Visor da DAW limpo:</strong> removidas as tags duplicadas de Tom dentro do LCD, mantendo apenas o timecode e o BPM (o tom continua em destaque no círculo grande da DAW).</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.0.0</span>
+          </div>
+          <ul>
+            <li><strong>Musique.exe nativo:</strong> agora aparece como aplicativo <strong>Musique</strong> (com ícone) no Gerenciador de Tarefas, e não mais como <code>python.exe</code>.</li>
+            <li><strong>Player flutuante estilo Spotify:</strong> barra voadora contínua para ouvir músicas dos Downloads e da Comunidade.</li>
+            <li><strong>Downloads horizontais limpos:</strong> faixa compacta horizontal sem ocupar a tela inteira; <strong>Faixas Separadas</strong> movidas para a aba <strong>DAW</strong>.</li>
+            <li><strong>Nomes limpos + tag <code>[S]</code>:</strong> downloads salvos como <em>Artista - Música</em> (sem ID do YouTube) e marcação <code>[S]</code> nas faixas splitadas.</li>
+            <li><strong>Tom em tempo real NA HORA:</strong> Web Audio Pitch Shifter instantâneo no slider, <strong>velocidade em BPM real</strong> e <strong>círculo grande do Tom</strong> no canto da DAW.</li>
+            <li><strong>EQ Master recolhido por padrão + EQ por faixa (botão <code>E</code>):</strong> equalizador de 3 bandas individual em cada track (ao vivo e na exportação FFmpeg).</li>
+            <li><strong>Comunidade mais completa:</strong> apelido obrigatório para publicar e botão <strong>Excluir</strong> para remover músicas compartilhadas.</li>
+            <li><strong>Temas congruentes (sem degradês):</strong> novo tema <strong>Preto &amp; Branco</strong> + Grafite, Âmbar, Esmeralda, Safira e Rubi com botões sólidos e consistência total.</li>
+            <li><strong>Introdução minimalista (sem tutorial):</strong> apenas a logo do Musique ficando transparente até revelar o app.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head"><span class="mode-badge">v3.2.1</span></div>
+          <ul>
+            <li>Correção do erro 400 (InvalidKey) no Supabase Storage, reinício in-app e player customizado.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head"><span class="mode-badge">v3.2.0</span></div>
+          <ul>
+            <li>Sessão DAW em ZIP leve (128k/96k), <code>daw_state.json</code>, medidor de espaço na Nuvem e atualização in-app.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head"><span class="mode-badge">v3.1.0 – v3.1.1</span></div>
+          <ul>
+            <li>DAW de estúdio real, EQ de 5 bandas, detector de tom HPCP, nuvem Supabase e bloqueio global de CMD.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head"><span class="mode-badge">v1.0.0 – v3.0.0</span></div>
+          <ul>
+            <li>Nova interface, nova logo, tema Natalino, downloads YouTube/Instagram, Demucs, BS-RoFormer SW e PWA mobile.</li>
+          </ul>
+        </div>
       </div>
-    </section>
+    </div>
+  </div>
 
-    <!-- CHAT -->
-    <section id="tab-chat" class="tab-view hidden">
-      <div id="chat-messages" class="chat-list">
-        <div class="empty">Carregando chat...</div>
-      </div>
-      <form id="chat-form" class="chat-form">
-        <input id="chat-input" type="text" maxlength="500" placeholder="Mensagem para a comunidade..." autocomplete="off" />
-        <button type="submit" class="btn-primary">Enviar</button>
-      </form>
-    </section>
-  </main>
-
-  <nav class="bottom-nav" role="tablist">
-    <button type="button" class="nav-btn active" data-tab="community">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-      <span>Comunidade</span>
-    </button>
-    <button type="button" class="nav-btn" data-tab="daw">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-      <span>DAW</span>
-    </button>
-    <button type="button" class="nav-btn" data-tab="chat">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-      <span>Chat</span>
-    </button>
-  </nav>
-
-  <!-- MODAL CONTA -->
-  <div id="modal-auth" class="modal hidden" role="dialog" aria-modal="true">
+  <!-- Modal: Alerta de atualização -->
+  <div id="update-alert-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title">
     <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="auth-title">Conta Musique</h3>
-        <button type="button" class="icon-btn sm" data-close="modal-auth">&times;</button>
+      <span class="eyebrow">NOVA ATUALIZAÇÃO DISPONÍVEL</span>
+      <h2 id="upd-modal-title">Nova versão do Musique!</h2>
+      <p class="muted-sm" style="margin:4px 0 8px;">Deseja atualizar o Musique agora? A atualização é feita dentro do app, sem abrir telas de terminal.</p>
+      <p id="upd-modal-notes" class="muted" style="white-space:pre-line;max-height:180px;overflow:auto;"></p>
+      <div class="modal-actions-row">
+        <button type="button" id="btn-upd-modal-later" class="btn btn-secondary">Agora não</button>
+        <button type="button" id="btn-upd-modal-install" class="btn btn-primary">Atualizar Agora</button>
       </div>
-      <div id="auth-logged-out">
-        <div class="auth-tabs">
-          <button type="button" class="pill active" data-authmode="login">Entrar</button>
-          <button type="button" class="pill" data-authmode="signup">Criar conta</button>
+    </div>
+  </div>
+
+  <!-- Modal: Compartilhar na Comunidade (centralizado na aba Nuvem) -->
+  <div id="community-upload-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="comm-upload-modal-title">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">COMUNIDADE</span>
+          <h2 id="comm-upload-modal-title">Compartilhar na Comunidade</h2>
         </div>
-        <div id="auth-username-wrap" class="field hidden">
-          <label for="auth-username">Nome</label>
-          <input id="auth-username" type="text" placeholder="Seu nome artístico" />
+        <button type="button" id="btn-comm-upload-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="community-upload-tabs" role="tablist">
+        <button type="button" class="filter-pill comm-upload-kind active" data-kind="stems">Sessão DAW (ZIP)</button>
+        <button type="button" class="filter-pill comm-upload-kind" data-kind="mp3">Download MP3</button>
+      </div>
+      <div class="field-group">
+        <label for="comm-upload-select">Escolha o arquivo</label>
+        <select id="comm-upload-select" class="compact-select" style="width:100%;"></select>
+      </div>
+      <div class="field-group">
+        <label for="comm-upload-title">Título exibido na Comunidade</label>
+        <input type="text" id="comm-upload-title" maxlength="120" placeholder="Nome da música" />
+      </div>
+      <div class="field-group" id="comm-upload-author-group">
+        <label for="comm-upload-author">Publicando como</label>
+        <input type="text" id="comm-upload-author" maxlength="40" readonly />
+      </div>
+      <p id="comm-upload-hint" class="muted-sm"></p>
+      <div class="modal-actions-row">
+        <button type="button" id="btn-comm-upload-cancel" class="btn btn-secondary">Cancelar</button>
+        <button type="button" id="btn-comm-upload-submit" class="btn btn-primary">Compartilhar na Comunidade</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Conectar Celular (Wi-Fi + QR Code) -->
+  <div id="mobile-connect-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobile-modal-title">
+    <div class="modal-card mobile-connect-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">USAR NO CELULAR • AGORA</span>
+          <h2 id="mobile-modal-title">Escaneie com a câmera</h2>
         </div>
-        <div class="field">
+        <button type="button" id="btn-mobile-modal-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="mobile-qr-wrap">
+        <div id="mobile-qr-box" class="mobile-qr-box" aria-label="QR Code para abrir no celular"></div>
+        <code id="mobile-modal-url" class="mobile-modal-url">http://127.0.0.1:8765</code>
+      </div>
+      <ol class="mobile-steps">
+        <li>Conecte o celular no <strong>mesmo Wi-Fi</strong> deste PC.</li>
+        <li>Aponte a câmera para o QR Code acima e abra o link.</li>
+        <li>Toque em <strong>Adicionar à tela inicial</strong> para usar como app (tudo roda usando o PC).</li>
+      </ol>
+      <div class="modal-actions-row">
+        <button type="button" id="btn-mobile-firewall" class="btn btn-secondary btn-sm">Liberar Firewall (Wi-Fi)</button>
+        <button type="button" id="btn-mobile-modal-copy" class="btn btn-primary btn-sm">Copiar Link</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal genérico customizado (substitui alert/confirm/prompt do Windows) -->
+  <div id="app-dialog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
+    <div class="modal-card app-dialog-card">
+      <h2 id="app-dialog-title">Musique</h2>
+      <p id="app-dialog-message" class="muted" style="white-space:pre-line;margin:6px 0 12px;"></p>
+      <input type="text" id="app-dialog-input" class="app-dialog-input hidden" autocomplete="off" />
+      <div class="modal-actions-row">
+        <button type="button" id="btn-app-dialog-cancel" class="btn btn-secondary">Cancelar</button>
+        <button type="button" id="btn-app-dialog-ok" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Menu de Contexto estilo Windows (botão direito em qualquer item ou área) -->
+  <div id="app-context-menu" class="ctx-menu hidden" role="menu" aria-hidden="true"></div>
+
+  <!-- Modal: Propriedades estilo Windows -->
+  <div id="properties-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prop-title">
+    <div class="modal-card prop-modal-card">
+      <div class="modal-header-row">
+        <div class="prop-head-main">
+          <span id="prop-kind-badge" class="mode-badge">ARQUIVO</span>
+          <h2 id="prop-title">Propriedades</h2>
+        </div>
+        <button type="button" id="btn-prop-close-x" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div id="prop-grid" class="prop-grid"></div>
+      <div id="prop-path-wrap" class="prop-path-wrap hidden">
+        <span class="version-label">CAMINHO</span>
+        <code id="prop-path-text" class="prop-path-box"></code>
+      </div>
+      <div id="prop-stems-wrap" class="prop-stems-wrap hidden">
+        <span class="version-label">FAIXAS INCLUÍDAS</span>
+        <div id="prop-stems-list" class="prop-stems-list"></div>
+      </div>
+      <div class="modal-actions-row">
+        <button type="button" id="btn-prop-copy-path" class="btn btn-secondary btn-sm hidden">Copiar Caminho</button>
+        <button type="button" id="btn-prop-reveal" class="btn btn-secondary btn-sm hidden">Abrir no Explorer</button>
+        <button type="button" id="btn-prop-close" class="btn btn-primary btn-sm">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Conta Musique (Login opcional / obrigatório para Comunidade) -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card auth-modal-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">CONTA MUSIQUE</span>
+          <h2 id="auth-modal-title">Entrar na Comunidade</h2>
+        </div>
+        <button type="button" id="btn-auth-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <p id="auth-modal-note" class="muted-sm" style="margin-bottom:8px;">
+        O login é <strong>opcional</strong> para baixar, separar e usar a DAW local — e <strong>obrigatório</strong> apenas para publicar, comentar e conversar na aba Comunidade.
+      </p>
+
+      <div id="auth-logged-out-view">
+        <div class="community-upload-tabs" role="tablist">
+          <button type="button" id="auth-tab-login" class="filter-pill active" data-auth-mode="login">Entrar</button>
+          <button type="button" id="auth-tab-signup" class="filter-pill" data-auth-mode="signup">Criar Conta</button>
+        </div>
+        <div class="field-group hidden" id="auth-username-group">
+          <label for="auth-username">Seu nome / apelido</label>
+          <input type="text" id="auth-username" maxlength="40" placeholder="Ex.: Gustavo Lopes" autocomplete="nickname" />
+        </div>
+        <div class="field-group">
           <label for="auth-email">E-mail</label>
-          <input id="auth-email" type="email" placeholder="voce@email.com" />
+          <input type="email" id="auth-email" placeholder="seu@email.com" autocomplete="email" />
         </div>
-        <div class="field">
+        <div class="field-group">
           <label for="auth-password">Senha</label>
-          <input id="auth-password" type="password" placeholder="••••••" />
+          <input type="password" id="auth-password" placeholder="Mínimo 6 caracteres" autocomplete="current-password" />
         </div>
-        <div id="auth-err" class="err hidden"></div>
-        <button type="button" id="btn-auth-submit" class="btn-primary full">Entrar</button>
+        <p id="auth-error-msg" class="progress-error hidden" style="margin-top:4px;"></p>
+        <div class="modal-actions-row">
+          <button type="button" id="btn-auth-submit" class="btn btn-primary" style="width:100%;">Entrar</button>
+        </div>
       </div>
-      <div id="auth-logged-in" class="hidden">
-        <div class="profile-summary">
-          <div id="profile-avatar-lg" class="avatar-lg">M</div>
+
+      <div id="auth-logged-in-view" class="hidden">
+        <div class="auth-profile-head">
+          <span id="auth-profile-avatar" class="auth-avatar">G</span>
           <div>
-            <strong id="profile-name">—</strong>
-            <div id="profile-role" class="muted">Membro</div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong id="auth-profile-email">usuario@email.com</strong>
+              <span id="auth-profile-role-badge" class="mode-badge badge-admin hidden">ADM</span>
+            </div>
+            <small class="muted-sm">Conectado à Comunidade Musique</small>
           </div>
         </div>
-        <button type="button" id="btn-logout" class="btn-danger full">Sair</button>
+        <div class="field-group">
+          <label for="auth-profile-username">Nome exibido</label>
+          <input type="text" id="auth-profile-username" maxlength="40" />
+        </div>
+        <div class="field-group">
+          <label for="auth-profile-bio">Bio (instrumento / estilo)</label>
+          <input type="text" id="auth-profile-bio" maxlength="160" placeholder="Ex.: Guitarrista, curto worship e soul" />
+        </div>
+        <div class="field-group">
+          <label for="auth-profile-color">Cor do avatar</label>
+          <input type="color" id="auth-profile-color" value="#e89c4f" style="width:56px;height:34px;padding:2px;cursor:pointer;" />
+        </div>
+        <div class="modal-actions-row" style="flex-wrap:wrap;">
+          <a id="btn-auth-admin-panel" href="https://gustalopess.github.io/musique/" target="_blank" rel="noopener" class="btn btn-secondary hidden">📊 Painel ADM (Relatórios)</a>
+          <button type="button" id="btn-auth-save-profile" class="btn btn-primary">Salvar Perfil</button>
+          <button type="button" id="btn-auth-logout" class="btn btn-danger btn-sm">Sair</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- MODAL COMENTÁRIOS -->
-  <div id="modal-comments" class="modal hidden" role="dialog" aria-modal="true">
+  <!-- Modal: Comentários de uma faixa da Comunidade -->
+  <div id="track-comments-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="track-comments-title">
     <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="comments-title">Comentários</h3>
-        <button type="button" class="icon-btn sm" data-close="modal-comments">&times;</button>
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">COMENTÁRIOS DA SESSÃO</span>
+          <h2 id="track-comments-title">Música</h2>
+        </div>
+        <button type="button" id="btn-track-comments-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
       </div>
-      <div id="comments-list" class="comments-list"></div>
-      <form id="comment-form" class="chat-form">
-        <input id="comment-input" type="text" maxlength="400" placeholder="Escreva um comentário..." autocomplete="off" />
-        <button type="submit" class="btn-primary">Enviar</button>
-      </form>
+      <div id="track-comments-list" class="community-chat-list" style="max-height:300px;"></div>
+      <div id="track-comment-compose" class="community-chat-compose">
+        <input type="text" id="track-comment-input" maxlength="500" placeholder="Escreva um comentário..." autocomplete="off" />
+        <button type="button" id="btn-track-comment-send" class="btn btn-primary btn-sm">Comentar</button>
+      </div>
+      <div id="track-comment-login-gate" class="community-chat-login-gate hidden">
+        <span class="muted-sm">Entre na sua conta para comentar nesta sessão.</span>
+        <button type="button" id="btn-track-comment-login" class="btn btn-secondary btn-sm">Entrar</button>
+      </div>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
-
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./app.js?v=4.9.1"></script>
+  <script src="./web_shim.js?v=4.9.2"></script>
+  <script src="./app.js?v=4.9.2"></script>
 </body>
 </html>

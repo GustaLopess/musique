@@ -1,7 +1,7 @@
 {
-  "version": "4.9.1",
-  "tag": "v4.9.1",
-  "notes": "App Web/Celular (PWA) hospedado diretamente no GitHub Pages em /musique/app/ com Comunidade, Chat, DAW multitrack no navegador e auto-atualização automática (sem Render hibernar). Link direto para o App Web adicionado no Painel ADM.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.1/Musique-Setup.exe"
+  "version": "4.9.2",
+  "tag": "v4.9.2",
+  "notes": "App Web/Celular agora é LITERALMENTE o mesmo frontend do PC (gerado via scripts/sync_web_app.py) com todas as abas, DAW completa com waveforms/marcadores/offset e Comunidade — apenas o processamento (download YT / separação IA) fica exclusivo do PC. Infraestrutura Azure Blob Storage (Edge Function azure-storage) ativada.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.2/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.9.2/Musique-Setup.exe"
 }

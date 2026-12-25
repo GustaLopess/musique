@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.9.1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.9.1" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.9.1" />
-  <script>window.__MUSIQUE_VERSION__ = "4.9.1";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.9.2" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.9.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.9.2" />
+  <script>window.__MUSIQUE_VERSION__ = "4.9.2";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.9.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.9.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -819,7 +819,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.9.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.9.2</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -867,7 +867,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.9.1</h3>
+                  <h3>Novidades da v4.9.2</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1102,8 +1102,17 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.9.1</span>
+            <span class="mode-badge">v4.9.2</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>App Web idêntico ao PC:</strong> <code>docs/app/</code> agora é gerado diretamente a partir do mesmo <code>frontend/</code> com <code>web_shim.js</code> — mesma UI, mesma DAW com waveforms/marcadores/offset e mesma Comunidade (apenas processamento de IA/YouTube fica exclusivo do PC).</li>
+            <li><strong>Azure Blob Storage:</strong> Edge Function segura <code>azure-storage</code> implantada no Supabase para URLs assinadas (SAS) de upload, download e medição de uso no Painel ADM.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.9.1</span>
           </div>
           <ul>
             <li><strong>App Web / Celular no GitHub Pages:</strong> nova versão PWA estática em <code>https://gustalopess.github.io/musique/app/</code> com Comunidade, Chat, Comentários, Login (avatar circular) e DAW multitrack no navegador — sem hibernação e com atualização automática.</li>
@@ -1534,6 +1543,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.9.1"></script>
+  <script src="/static/app.js?v=4.9.2"></script>
 </body>
 </html>

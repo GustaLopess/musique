@@ -1,13 +1,13 @@
 {
   "name": "Musique",
   "short_name": "Musique",
-  "description": "Comunidade, chat e mixer multitrack no celular.",
+  "description": "Musique no navegador — Comunidade, Chat e DAW multitrack.",
   "start_url": "/musique/app/",
   "scope": "/musique/app/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#0a0a0d",
-  "theme_color": "#0a0a0d",
+  "orientation": "any",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
   "lang": "pt-BR",
   "icons": [
     {
