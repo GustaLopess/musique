@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.7.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.7.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.7.0" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=4.8.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=4.8.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.8.0" />
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=4.7.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=4.8.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -52,6 +52,9 @@
             <line x1="12" y1="18" x2="12.01" y2="18"/>
           </svg>
           <span>Celular</span>
+        </button>
+        <button type="button" id="btn-account-open" class="btn btn-secondary btn-sm topbar-account-btn" title="Conta Musique (opcional — obrigatória para publicar na Comunidade)">
+          Entrar
         </button>
         <button type="button" id="btn-theme-toggle" class="btn btn-secondary btn-sm" title="Alternar tema claro/escuro">
           Claro
@@ -589,12 +592,18 @@
                 <p class="muted-sm">Envie e baixe músicas MP3 e Sessões DAW em ZIP leve (até 50 MB por arquivo).</p>
               </div>
               <div class="community-head-right">
-                <div class="community-author-wrap">
-                  <label for="community-author" class="version-label">Seu apelido <span class="req-star">*</span></label>
-                  <input type="text" id="community-author" placeholder="Obrigatório para postar" maxlength="40" autocomplete="off" />
+                <div id="community-auth-status" class="community-auth-status">
+                  <span class="muted-sm">Entre para publicar e conversar</span>
+                  <button type="button" id="btn-community-login" class="btn btn-secondary btn-sm">Entrar / Criar Conta</button>
                 </div>
                 <button type="button" id="btn-community-upload-open" class="btn btn-primary">Compartilhar na Comunidade</button>
               </div>
+            </div>
+
+            <div id="community-online-bar" class="community-online-bar">
+              <span class="online-dot" aria-hidden="true"></span>
+              <span id="community-online-text">Verificando músicos online...</span>
+              <div id="community-online-pills" class="community-online-pills"></div>
             </div>
 
             <div id="community-storage-bar" class="community-storage-box">
@@ -620,6 +629,27 @@
 
             <div id="community-list" class="community-grid">
               <p class="empty-state">Carregando servidor compartilhado...</p>
+            </div>
+
+            <div id="community-chat-card" class="community-chat-card">
+              <div class="community-chat-head">
+                <div>
+                  <h3>Chat da Comunidade</h3>
+                  <p class="muted-sm">Converse com outros músicos, combine gravações e peça feedback.</p>
+                </div>
+                <button type="button" id="btn-community-chat-refresh" class="btn btn-ghost btn-xs">Atualizar</button>
+              </div>
+              <div id="community-chat-list" class="community-chat-list">
+                <p class="empty-state">Carregando mensagens...</p>
+              </div>
+              <div id="community-chat-compose" class="community-chat-compose">
+                <input type="text" id="community-chat-input" maxlength="500" placeholder="Escreva uma mensagem para a comunidade..." autocomplete="off" />
+                <button type="button" id="btn-community-chat-send" class="btn btn-primary btn-sm">Enviar</button>
+              </div>
+              <div id="community-chat-login-gate" class="community-chat-login-gate hidden">
+                <span class="muted-sm">Entre na sua conta para participar do chat.</span>
+                <button type="button" id="btn-community-chat-login" class="btn btn-secondary btn-sm">Entrar / Criar Conta</button>
+              </div>
             </div>
           </div>
         </section>
@@ -781,7 +811,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v4.7.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v4.8.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -829,7 +859,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v4.7.0</h3>
+                  <h3>Novidades da v4.8.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1064,8 +1094,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v4.7.0</span>
+            <span class="mode-badge">v4.8.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Login opcional (obrigatório na Comunidade):</strong> use Baixar, Separar e DAW normalmente sem conta; entre ou crie conta para publicar músicas/sessões, comentar, conversar no chat e proteger suas faixas com RLS (só o autor ou ADM pode excluir).</li>
+            <li><strong>Comunidade mais viva:</strong> barra de <strong>músicos online agora</strong> em tempo real, <strong>chat geral</strong>, <strong>comentários por sessão</strong> e contador de downloads em cada faixa.</li>
+            <li><strong>Conta ADM &amp; Painel Web de Relatórios:</strong> acompanhe quem está online, usuários ativos (DAU/WAU), versões do app, gráficos de uso e moderação em tempo real pelo navegador em <code>https://gustalopess.github.io/musique/</code> (ou <code>/admin</code> local).</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v4.7.0</span>
           </div>
           <ul>
             <li><strong>Importar projetos do REAPER (.RPP) e ZIP na DAW:</strong> abra sessões externas direto dentro do Musique preservando BPM, volume master, pan, mute/solo, tracks vazias e marcadores — ideal para trocar uma guitarra no REAPER e postar de volta na Comunidade.</li>
@@ -1293,9 +1333,9 @@
         <label for="comm-upload-title">Título exibido na Comunidade</label>
         <input type="text" id="comm-upload-title" maxlength="120" placeholder="Nome da música" />
       </div>
-      <div class="field-group">
-        <label for="comm-upload-author">Seu apelido <span class="req-star">*</span></label>
-        <input type="text" id="comm-upload-author" maxlength="40" placeholder="Obrigatório para publicar" />
+      <div class="field-group" id="comm-upload-author-group">
+        <label for="comm-upload-author">Publicando como</label>
+        <input type="text" id="comm-upload-author" maxlength="40" readonly />
       </div>
       <p id="comm-upload-hint" class="muted-sm"></p>
       <div class="modal-actions-row">
@@ -1374,7 +1414,98 @@
     </div>
   </div>
 
+  <!-- Modal: Conta Musique (Login opcional / obrigatório para Comunidade) -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card auth-modal-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">CONTA MUSIQUE</span>
+          <h2 id="auth-modal-title">Entrar na Comunidade</h2>
+        </div>
+        <button type="button" id="btn-auth-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <p id="auth-modal-note" class="muted-sm" style="margin-bottom:8px;">
+        O login é <strong>opcional</strong> para baixar, separar e usar a DAW local — e <strong>obrigatório</strong> apenas para publicar, comentar e conversar na aba Comunidade.
+      </p>
+
+      <div id="auth-logged-out-view">
+        <div class="community-upload-tabs" role="tablist">
+          <button type="button" id="auth-tab-login" class="filter-pill active" data-auth-mode="login">Entrar</button>
+          <button type="button" id="auth-tab-signup" class="filter-pill" data-auth-mode="signup">Criar Conta</button>
+        </div>
+        <div class="field-group hidden" id="auth-username-group">
+          <label for="auth-username">Seu nome / apelido</label>
+          <input type="text" id="auth-username" maxlength="40" placeholder="Ex.: Gustavo Lopes" autocomplete="nickname" />
+        </div>
+        <div class="field-group">
+          <label for="auth-email">E-mail</label>
+          <input type="email" id="auth-email" placeholder="seu@email.com" autocomplete="email" />
+        </div>
+        <div class="field-group">
+          <label for="auth-password">Senha</label>
+          <input type="password" id="auth-password" placeholder="Mínimo 6 caracteres" autocomplete="current-password" />
+        </div>
+        <p id="auth-error-msg" class="progress-error hidden" style="margin-top:4px;"></p>
+        <div class="modal-actions-row">
+          <button type="button" id="btn-auth-submit" class="btn btn-primary" style="width:100%;">Entrar</button>
+        </div>
+      </div>
+
+      <div id="auth-logged-in-view" class="hidden">
+        <div class="auth-profile-head">
+          <span id="auth-profile-avatar" class="auth-avatar">G</span>
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong id="auth-profile-email">usuario@email.com</strong>
+              <span id="auth-profile-role-badge" class="mode-badge badge-admin hidden">ADM</span>
+            </div>
+            <small class="muted-sm">Conectado à Comunidade Musique</small>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="auth-profile-username">Nome exibido</label>
+          <input type="text" id="auth-profile-username" maxlength="40" />
+        </div>
+        <div class="field-group">
+          <label for="auth-profile-bio">Bio (instrumento / estilo)</label>
+          <input type="text" id="auth-profile-bio" maxlength="160" placeholder="Ex.: Guitarrista, curto worship e soul" />
+        </div>
+        <div class="field-group">
+          <label for="auth-profile-color">Cor do avatar</label>
+          <input type="color" id="auth-profile-color" value="#e89c4f" style="width:56px;height:34px;padding:2px;cursor:pointer;" />
+        </div>
+        <div class="modal-actions-row" style="flex-wrap:wrap;">
+          <a id="btn-auth-admin-panel" href="https://gustalopess.github.io/musique/" target="_blank" rel="noopener" class="btn btn-secondary hidden">📊 Painel ADM (Relatórios)</a>
+          <button type="button" id="btn-auth-save-profile" class="btn btn-primary">Salvar Perfil</button>
+          <button type="button" id="btn-auth-logout" class="btn btn-danger btn-sm">Sair</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Comentários de uma faixa da Comunidade -->
+  <div id="track-comments-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="track-comments-title">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">COMENTÁRIOS DA SESSÃO</span>
+          <h2 id="track-comments-title">Música</h2>
+        </div>
+        <button type="button" id="btn-track-comments-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div id="track-comments-list" class="community-chat-list" style="max-height:300px;"></div>
+      <div id="track-comment-compose" class="community-chat-compose">
+        <input type="text" id="track-comment-input" maxlength="500" placeholder="Escreva um comentário..." autocomplete="off" />
+        <button type="button" id="btn-track-comment-send" class="btn btn-primary btn-sm">Comentar</button>
+      </div>
+      <div id="track-comment-login-gate" class="community-chat-login-gate hidden">
+        <span class="muted-sm">Entre na sua conta para comentar nesta sessão.</span>
+        <button type="button" id="btn-track-comment-login" class="btn btn-secondary btn-sm">Entrar</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=4.7.0"></script>
+  <script src="/static/app.js?v=4.8.0"></script>
 </body>
 </html>

@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Musique Admin — Relatórios & Comunidade</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c0c0e;
+      --surface: #151518;
+      --surface-2: #1d1d22;
+      --border: #2c2c34;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #e89c4f;
+      --accent-soft: rgba(232, 156, 79, 0.16);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.14);
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Jost", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+    .hidden { display: none !important; }
+    button, input, select { font-family: inherit; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.88rem;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #111; }
+    .btn-danger { background: var(--danger-soft); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .btn-sm { padding: 5px 10px; font-size: 0.78rem; border-radius: 8px; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+    /* Auth Screen */
+    .auth-wrap {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .eyebrow {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 0.82rem; color: var(--muted); }
+    .error-box {
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--danger-soft);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+      font-size: 0.84rem;
+    }
+    .auth-mode-tabs { display: flex; gap: 6px; }
+    .auth-mode-tabs .btn { flex: 1; }
+    .auth-mode-tabs .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+    /* App Layout */
+    .shell { max-width: 1220px; margin: 0 auto; padding: 20px 18px 48px; display: flex; flex-direction: column; gap: 18px; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 1.35rem; font-weight: 800; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .pill-adm { background: var(--accent-soft); color: var(--accent); border-color: rgba(232,156,79,0.5); }
+    .pill-green { background: var(--green-soft); color: var(--green); border-color: rgba(34,197,94,0.4); }
+    .pill-danger { background: var(--danger-soft); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+    .dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.8); }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .nav-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav-tab { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-weight: 600; cursor: pointer; }
+    .nav-tab.active { background: var(--accent); border-color: var(--accent); color: #111; }
+
+    /* KPIs & Panels */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+    .kpi-value { font-size: 1.7rem; font-weight: 800; }
+    .kpi-sub { font-size: 0.78rem; color: var(--muted); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .panel h2 { font-size: 1.05rem; font-weight: 700; }
+    .muted { color: var(--muted); font-size: 0.84rem; }
+
+    /* Charts */
+    .bar-chart { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding-top: 12px; }
+    .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; min-width: 14px; }
+    .bar-fill { width: 100%; max-width: 34px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--accent), rgba(232,156,79,0.45)); min-height: 2px; }
+    .bar-num { font-size: 0.68rem; color: var(--text); font-weight: 700; }
+    .bar-lbl { font-size: 0.65rem; color: var(--muted); white-space: nowrap; }
+    .hbar-list { display: flex; flex-direction: column; gap: 8px; }
+    .hbar-row { display: grid; grid-template-columns: 145px 1fr 48px; align-items: center; gap: 8px; font-size: 0.82rem; }
+    .hbar-track { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .hbar-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.76rem; color: var(--accent); }
+    .actions-cell { display: flex; gap: 6px; flex-wrap: wrap; }
+    .storage-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .storage-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--accent)); border-radius: 999px; }
+
+    @media (max-width: 640px) {
+      .hbar-row { grid-template-columns: 110px 1fr 38px; font-size: 0.76rem; }
+      .kpi-value { font-size: 1.4rem; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Tela de Login Admin -->
+  <div id="auth-screen" class="auth-wrap">
+    <div class="auth-card">
+      <span class="eyebrow">MUSIQUE • PAINEL DO DONO</span>
+      <h1>Relatórios &amp; ADM</h1>
+      <p class="muted">Acesso protegido por banco de dados (RLS). Somente contas com cargo <code>admin</code> conseguem visualizar os relatórios e moderar a comunidade.</p>
+
+      <div class="auth-mode-tabs">
+        <button type="button" id="tab-login" class="btn active">Entrar</button>
+        <button type="button" id="tab-signup" class="btn">Criar Conta</button>
+      </div>
+
+      <div id="signup-username-wrap" class="field hidden">
+        <label for="inp-username">Seu nome</label>
+        <input type="text" id="inp-username" placeholder="Gustavo Lopes" />
+      </div>
+      <div class="field">
+        <label for="inp-email">E-mail de administrador</label>
+        <input type="email" id="inp-email" placeholder="seu@email.com" autocomplete="email" />
+      </div>
+      <div class="field">
+        <label for="inp-password">Senha</label>
+        <input type="password" id="inp-password" placeholder="••••••••" autocomplete="current-password" />
+      </div>
+      <div id="auth-error" class="error-box hidden"></div>
+      <button type="button" id="btn-auth" class="btn btn-primary">Entrar no Painel</button>
+    </div>
+  </div>
+
+  <!-- Dashboard Principal -->
+  <div id="dashboard" class="shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Musique Admin</h1>
+        <span class="pill pill-adm">ADM</span>
+        <span id="live-pill" class="pill pill-green"><span class="dot-live"></span><span id="live-count-pill">0 online</span></span>
+      </div>
+      <div class="topbar-right">
+        <select id="sel-period" style="width:auto;padding:6px 10px;font-size:0.82rem;">
+          <option value="7">Últimos 7 dias</option>
+          <option value="30" selected>Últimos 30 dias</option>
+          <option value="90">Últimos 90 dias</option>
+        </select>
+        <button type="button" id="btn-refresh" class="btn btn-sm">↻ Atualizar</button>
+        <button type="button" id="btn-logout" class="btn btn-danger btn-sm">Sair</button>
+      </div>
+    </header>
+
+    <nav class="nav-tabs" role="tablist">
+      <button type="button" class="nav-tab active" data-view="overview">Visão Geral &amp; Online</button>
+      <button type="button" class="nav-tab" data-view="users">Usuários</button>
+      <button type="button" class="nav-tab" data-view="moderation">Moderação</button>
+      <button type="button" class="nav-tab" data-view="events">Eventos</button>
+    </nav>
+
+    <div id="dash-error" class="error-box hidden"></div>
+
+    <!-- ABA: VISÃO GERAL -->
+    <section id="view-overview" class="view-pane" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Online Agora</span>
+          <span id="kpi-online" class="kpi-value">0</span>
+          <span class="kpi-sub">nos últimos 3 min</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Contas Criadas</span>
+          <span id="kpi-users" class="kpi-value">0</span>
+          <span id="kpi-new7" class="kpi-sub">+0 nos últimos 7d</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Ativos Hoje (DAU)</span>
+          <span id="kpi-dau" class="kpi-value">0</span>
+          <span id="kpi-wau" class="kpi-sub">0 nos últimos 7d</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Faixas Comunidade</span>
+          <span id="kpi-tracks" class="kpi-value">0</span>
+          <span id="kpi-msgs" class="kpi-sub">0 mensagens</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Storage Usado</span>
+          <span id="kpi-storage" class="kpi-value">0 MB</span>
+          <div class="storage-bar" style="margin-top:4px;"><div id="kpi-storage-fill" class="storage-fill" style="width:0%"></div></div>
+          <span id="kpi-storage-sub" class="kpi-sub">de 1.0 GB</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>🟢 Sessões Online Agora</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Usuário</th><th>Aba</th><th>Versão</th><th>Plataforma</th><th>Último Sinal</th></tr>
+            </thead>
+            <tbody id="tbl-online"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Atividade Diária (14 dias)</h2>
+          <div id="chart-daily" class="bar-chart"></div>
+        </div>
+        <div class="panel">
+          <h2>Ações no Período</h2>
+          <div id="chart-events" class="hbar-list"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Versões do App (14 dias)</h2>
+          <div id="chart-versions" class="hbar-list"></div>
+        </div>
+        <div class="panel">
+          <h2>Top Faixas da Comunidade</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Título</th><th>Autor</th><th>Downloads</th><th>Tamanho</th></tr></thead>
+              <tbody id="tbl-top-tracks"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA: USUÁRIOS -->
+    <section id="view-users" class="view-pane hidden">
+      <div class="panel">
+        <h2>Usuários Registrados</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Usuário</th><th>E-mail</th><th>Cargo</th><th>Versão</th><th>Faixas / Msgs</th><th>Visto por último</th><th>Ações</th></tr>
+            </thead>
+            <tbody id="tbl-users"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA: MODERAÇÃO -->
+    <section id="view-moderation" class="view-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="panel">
+        <h2>Faixas Compartilhadas na Comunidade</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Título</th><th>Tipo</th><th>Autor</th><th>Downloads</th><th>Tamanho</th><th>Ação</th></tr></thead>
+            <tbody id="tbl-mod-tracks"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Últimas Mensagens &amp; Comentários</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Autor</th><th>Mensagem</th><th>Quando</th><th>Ação</th></tr></thead>
+            <tbody id="tbl-mod-msgs"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA: EVENTOS -->
+    <section id="view-events" class="view-pane hidden">
+      <div class="panel">
+        <h2>Feed de Eventos Recentes</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Quando</th><th>Evento</th><th>Usuário</th><th>Versão</th><th>Detalhes</th></tr></thead>
+            <tbody id="tbl-events"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script>
+    const SUPABASE_URL = "https://zywclozlehmkqsaiwdmb.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_MpZ1-fSX9EQMja_W-97-xw_r7X8ufdK";
+    const BUCKET = "musique-shared";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const EVENT_LABELS = {
+      app_open: "Abriu o app",
+      download_mp3: "Download MP3",
+      download_mp4: "Download MP4",
+      separate_stems: "Separação IA",
+      export_mix: "Exportou Mix",
+      export_daw: "Exportou DAW",
+      import_daw: "Importou Projeto",
+      community_share: "Compartilhou",
+      community_import: "Baixou da Comunidade",
+      chat_message: "Mensagem / Comentário",
+      auth_login: "Login",
+      auth_signup: "Nova Conta",
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    const fmtBytes = (b) => {
+      b = Number(b || 0);
+      if (b < 1024) return `${b} B`;
+      if (b < 1048576) return `${(b / 1024).toFixed(0)} KB`;
+      if (b < 1073741824) return `${(b / 1048576).toFixed(1)} MB`;
+      return `${(b / 1073741824).toFixed(2)} GB`;
+    };
+    const fmtTimeAgo = (iso) => {
+      if (!iso) return "—";
+      const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+      if (diff < 60) return `${diff}s atrás`;
+      if (diff < 3600) return `${Math.floor(diff / 60)}m atrás`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}h atrás`;
+      return new Date(iso).toLocaleString("pt-BR");
+    };
+
+    let authMode = "login";
+    let currentUser = null;
+    let pollTimer = null;
+
+    function showErr(id, msg) {
+      const el = $(id);
+      if (!el) return;
+      if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      $("tab-login").classList.toggle("active", mode === "login");
+      $("tab-signup").classList.toggle("active", mode === "signup");
+      $("signup-username-wrap").classList.toggle("hidden", mode !== "signup");
+      $("btn-auth").textContent = mode === "signup" ? "Criar Conta" : "Entrar no Painel";
+      showErr("auth-error", "");
+    }
+
+    $("tab-login").addEventListener("click", () => setAuthMode("login"));
+    $("tab-signup").addEventListener("click", () => setAuthMode("signup"));
+
+    async function doAuth() {
+      const email = $("inp-email").value.trim().toLowerCase();
+      const password = $("inp-password").value;
+      const username = $("inp-username").value.trim();
+      showErr("auth-error", "");
+      $("btn-auth").disabled = true;
+      try {
+        if (authMode === "signup") {
+          const { error } = await sb.auth.signUp({ email, password, options: { data: { username } } });
+          if (error) throw error;
+          showErr("auth-error", "Conta criada! Se o Supabase exigir confirmação, verifique seu e-mail e depois faça login.");
+        } else {
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          await enterIfAdmin();
+        }
+      } catch (err) {
+        showErr("auth-error", err.message || "Falha ao autenticar.");
+      } finally {
+        $("btn-auth").disabled = false;
+      }
+    }
+
+    $("btn-auth").addEventListener("click", doAuth);
+    $("inp-password").addEventListener("keydown", (e) => { if (e.key === "Enter") doAuth(); });
+    $("btn-logout").addEventListener("click", async () => {
+      if (pollTimer) clearInterval(pollTimer);
+      await sb.auth.signOut();
+      currentUser = null;
+      $("dashboard").classList.add("hidden");
+      $("auth-screen").classList.remove("hidden");
+    });
+
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `view-${btn.dataset.view}`));
+        if (btn.dataset.view === "users") loadUsers();
+        if (btn.dataset.view === "moderation") loadModeration();
+      });
+    });
+
+    $("btn-refresh").addEventListener("click", () => refreshAll());
+    $("sel-period").addEventListener("change", () => loadSummary());
+
+    async function enterIfAdmin() {
+      const { data: sessData } = await sb.auth.getSession();
+      const user = sessData?.session?.user;
+      if (!user) return;
+      const { data: prof } = await sb.from("profiles").select("*").eq("id", user.id).single();
+      if (!prof || prof.role !== "admin" || prof.is_banned) {
+        showErr("auth-error", "Acesso negado: esta conta não é administradora.");
+        await sb.auth.signOut();
+        return;
+      }
+      currentUser = prof;
+      $("auth-screen").classList.add("hidden");
+      $("dashboard").classList.remove("hidden");
+      await refreshAll();
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(() => {
+        if (document.visibilityState === "visible") loadSummary();
+      }, 15000);
+    }
+
+    async function refreshAll() {
+      showErr("dash-error", "");
+      await loadSummary();
+      if (!$("view-users").classList.contains("hidden")) await loadUsers();
+      if (!$("view-moderation").classList.contains("hidden")) await loadModeration();
+    }
+
+    async function loadSummary() {
+      const days = Number($("sel-period").value || 30);
+      const { data, error } = await sb.rpc("admin_dashboard_summary", { p_days: days });
+      if (error) { showErr("dash-error", error.message); return; }
+      const d = data || {};
+      $("kpi-online").textContent = d.online_now_count ?? 0;
+      $("live-count-pill").textContent = `${d.online_now_count ?? 0} online`;
+      $("kpi-users").textContent = d.total_users ?? 0;
+      $("kpi-new7").textContent = `+${d.new_users_7d ?? 0} nos últimos 7d`;
+      $("kpi-dau").textContent = d.dau_today ?? 0;
+      $("kpi-wau").textContent = `${d.wau_7d ?? 0} nos últimos 7d`;
+      $("kpi-tracks").textContent = d.total_tracks ?? 0;
+      $("kpi-msgs").textContent = `${d.total_messages ?? 0} mensagens`;
+      const used = Number(d.storage_used_bytes || 0);
+      const quota = Number(d.storage_quota_bytes || 1073741824);
+      const pct = Math.min(100, quota > 0 ? (used / quota) * 100 : 0);
+      $("kpi-storage").textContent = fmtBytes(used);
+      $("kpi-storage-fill").style.width = `${pct.toFixed(1)}%`;
+      $("kpi-storage-sub").textContent = `${pct.toFixed(1)}% de ${fmtBytes(quota)}`;
+
+      // Online table
+      const online = d.online_sessions || [];
+      $("tbl-online").innerHTML = online.length
+        ? online.map((s) => `
+          <tr>
+            <td><strong>${esc(s.username)}</strong> ${s.user_id ? '<span class="pill pill-green">Logado</span>' : '<span class="pill">Visitante</span>'}</td>
+            <td>${esc(s.current_tab || "—")}</td>
+            <td><code>${esc(s.app_version || "—")}</code></td>
+            <td>${esc(s.platform || "—")}</td>
+            <td>${fmtTimeAgo(s.last_seen_at)}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="5" class="muted">Nenhuma sessão ativa nos últimos 3 minutos.</td></tr>`;
+
+      // Daily chart
+      const daily = d.daily_activity || [];
+      const maxD = Math.max(1, ...daily.map((x) => Number(x.events || 0)));
+      $("chart-daily").innerHTML = daily.map((x) => {
+        const h = Math.max(2, Math.round((Number(x.events || 0) / maxD) * 100));
+        const lbl = String(x.day || "").slice(5);
+        return `<div class="bar-col" title="${x.day}: ${x.events} eventos (${x.active_clients} ativos)">
+          <span class="bar-num">${x.events || ""}</span>
+          <div class="bar-fill" style="height:${h}%"></div>
+          <span class="bar-lbl">${esc(lbl)}</span>
+        </div>`;
+      }).join("");
+
+      // Events breakdown
+      const evMap = d.events_by_type || {};
+      const evEntries = Object.entries(evMap).sort((a, b) => Number(b[1]) - Number(a[1]));
+      const maxEv = Math.max(1, ...evEntries.map((x) => Number(x[1])));
+      $("chart-events").innerHTML = evEntries.length
+        ? evEntries.map(([k, v]) => `
+          <div class="hbar-row">
+            <span>${esc(EVENT_LABELS[k] || k)}</span>
+            <div class="hbar-track"><div class="hbar-fill" style="width:${Math.round((Number(v) / maxEv) * 100)}%"></div></div>
+            <strong>${v}</strong>
+          </div>`).join("")
+        : `<p class="muted">Nenhum evento registrado ainda.</p>`;
+
+      // Versions breakdown
+      const vers = d.versions_breakdown || [];
+      const maxV = Math.max(1, ...vers.map((x) => Number(x.cnt || 0)));
+      $("chart-versions").innerHTML = vers.length
+        ? vers.map((v) => `
+          <div class="hbar-row">
+            <span><code>${esc(v.version)}</code></span>
+            <div class="hbar-track"><div class="hbar-fill" style="width:${Math.round((Number(v.cnt) / maxV) * 100)}%"></div></div>
+            <strong>${v.cnt}</strong>
+          </div>`).join("")
+        : `<p class="muted">Sem dados de versão ainda.</p>`;
+
+      // Top tracks
+      const top = d.top_tracks || [];
+      $("tbl-top-tracks").innerHTML = top.length
+        ? top.map((t) => `
+          <tr>
+            <td><strong>${esc(t.title)}</strong></td>
+            <td>${esc(t.shared_by || "—")}</td>
+            <td>${Number(t.downloads_count || 0)}</td>
+            <td>${fmtBytes(t.size_bytes)}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="4" class="muted">Nenhuma faixa na comunidade.</td></tr>`;
+
+      // Recent events feed
+      const rec = d.recent_events || [];
+      $("tbl-events").innerHTML = rec.length
+        ? rec.map((e) => `
+          <tr>
+            <td>${fmtTimeAgo(e.created_at)}</td>
+            <td><strong>${esc(EVENT_LABELS[e.event_type] || e.event_type)}</strong></td>
+            <td>${esc(e.username)}</td>
+            <td><code>${esc(e.app_version || "—")}</code></td>
+            <td><code>${esc(JSON.stringify(e.meta || {}))}</code></td>
+          </tr>`).join("")
+        : `<tr><td colspan="5" class="muted">Sem eventos recentes.</td></tr>`;
+    }
+
+    async function loadUsers() {
+      const { data, error } = await sb.rpc("admin_list_users");
+      if (error) { showErr("dash-error", error.message); return; }
+      const rows = Array.isArray(data) ? data : [];
+      $("tbl-users").innerHTML = rows.length
+        ? rows.map((u) => `
+          <tr>
+            <td><strong>${esc(u.username)}</strong> ${u.is_banned ? '<span class="pill pill-danger">Banido</span>' : ""}</td>
+            <td>${esc(u.email || "—")}</td>
+            <td>${u.role === "admin" ? '<span class="pill pill-adm">ADM</span>' : '<span class="pill">User</span>'}</td>
+            <td><code>${esc(u.app_version || "—")}</code></td>
+            <td>${u.tracks_count || 0} / ${u.messages_count || 0}</td>
+            <td>${fmtTimeAgo(u.last_seen_at)}</td>
+            <td class="actions-cell">
+              ${u.id === currentUser?.id ? '<span class="muted">Você</span>' : `
+                <button class="btn btn-sm" onclick="toggleRole('${u.id}', '${u.role === "admin" ? "user" : "admin"}')">${u.role === "admin" ? "Remover ADM" : "Tornar ADM"}</button>
+                <button class="btn btn-danger btn-sm" onclick="toggleBan('${u.id}', ${!u.is_banned})">${u.is_banned ? "Desbanir" : "Banir"}</button>
+              `}
+            </td>
+          </tr>`).join("")
+        : `<tr><td colspan="7" class="muted">Nenhum usuário cadastrado ainda.</td></tr>`;
+    }
+
+    window.toggleRole = async (id, role) => {
+      const { error } = await sb.rpc("admin_set_user_status", { p_user_id: id, p_role: role });
+      if (error) alert(error.message);
+      await loadUsers();
+    };
+
+    window.toggleBan = async (id, ban) => {
+      const { error } = await sb.rpc("admin_set_user_status", { p_user_id: id, p_is_banned: ban });
+      if (error) alert(error.message);
+      await loadUsers();
+    };
+
+    async function loadModeration() {
+      const [trRes, msgRes] = await Promise.all([
+        sb.from("shared_tracks").select("*").order("created_at", { ascending: false }).limit(80),
+        sb.from("community_messages").select("*").order("created_at", { ascending: false }).limit(80),
+      ]);
+      const tracks = trRes.data || [];
+      $("tbl-mod-tracks").innerHTML = tracks.length
+        ? tracks.map((t) => `
+          <tr>
+            <td><strong>${esc(t.title)}</strong></td>
+            <td>${esc(t.kind)}</td>
+            <td>${esc(t.shared_by || "—")}</td>
+            <td>${t.downloads_count || 0}</td>
+            <td>${fmtBytes(t.size_bytes)}</td>
+            <td><button class="btn btn-danger btn-sm" onclick="deleteTrack('${t.id}', '${esc(t.file_path)}')">Excluir</button></td>
+          </tr>`).join("")
+        : `<tr><td colspan="6" class="muted">Nenhuma faixa.</td></tr>`;
+
+      const msgs = msgRes.data || [];
+      $("tbl-mod-msgs").innerHTML = msgs.length
+        ? msgs.map((m) => `
+          <tr>
+            <td><strong>${esc(m.username)}</strong> ${m.role === "admin" ? '<span class="pill pill-adm">ADM</span>' : ""}</td>
+            <td>${esc(m.body)}</td>
+            <td>${fmtTimeAgo(m.created_at)}</td>
+            <td><button class="btn btn-danger btn-sm" onclick="deleteMsg('${m.id}')">Apagar</button></td>
+          </tr>`).join("")
+        : `<tr><td colspan="4" class="muted">Nenhuma mensagem.</td></tr>`;
+    }
+
+    window.deleteTrack = async (id, filePath) => {
+      if (!confirm("Excluir esta faixa e o arquivo do Storage?")) return;
+      if (filePath) await sb.storage.from(BUCKET).remove([filePath]);
+      const { error } = await sb.from("shared_tracks").delete().eq("id", id);
+      if (error) alert(error.message);
+      await loadModeration();
+      await loadSummary();
+    };
+
+    window.deleteMsg = async (id) => {
+      if (!confirm("Apagar esta mensagem?")) return;
+      const { error } = await sb.from("community_messages").delete().eq("id", id);
+      if (error) alert(error.message);
+      await loadModeration();
+    };
+
+    enterIfAdmin();
+  </script>
+</body>
+</html>

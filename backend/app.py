@@ -28,6 +28,7 @@ from starlette.background import BackgroundTask
 
 from .config import (
     ALLOWED_AUDIO_EXTENSIONS,
+    AUTH_SESSION_FILE,
     BASE_DIR,
     DEFAULT_UPDATE_SOURCE,
     DOWNLOADS_DIR,
@@ -58,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="4.7.0")
+app = FastAPI(title="Musique", version="4.8.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -214,6 +215,33 @@ class CommunityShareStemsRequest(BaseModel):
     daw_state: dict | None = None
 
 
+class AuthSignupRequest(BaseModel):
+    email: str
+    password: str
+    username: str
+
+
+class AuthLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class AuthProfileUpdateRequest(BaseModel):
+    username: str
+    bio: str = ""
+    avatar_color: str = ""
+
+
+class CommunityChatCreateRequest(BaseModel):
+    body: str
+    track_id: str | None = None
+
+
+class HeartbeatRequest(BaseModel):
+    current_tab: str = "home"
+    platform: str = "windows"
+
+
 class OpenFolderRequest(BaseModel):
     target: Literal["downloads", "stems", "ai"]
     folder: str | None = None
@@ -242,6 +270,14 @@ def _resolve_frontend_dir() -> Path:
         if (cand / "index.html").is_file():
             return cand
     return FRONTEND_DIR
+
+
+@app.get("/admin", response_model=None)
+def serve_admin_dashboard() -> FileResponse | HTMLResponse:
+    admin_path = BASE_DIR / "docs" / "index.html"
+    if not admin_path.is_file():
+        return HTMLResponse("<h1>Painel Admin ainda não disponível localmente.</h1><p>Acesse <a href='https://gustalopess.github.io/musique/'>https://gustalopess.github.io/musique/</a></p>", status_code=404)
+    return FileResponse(admin_path, media_type="text/html")
 
 
 @app.get("/", response_model=None)
@@ -2762,6 +2798,7 @@ def api_download(payload: DownloadRequest) -> dict:
             dl_result = downloads[0]
 
             if not run_sep:
+                _track_event_async("download_mp4" if is_mp4 else "download_mp3", {"count": len(downloads), "format": payload.format})
                 done_msg = (
                     f"{len(downloads)}/{total_items} baixados com sucesso!"
                     if total_items > 1
@@ -2801,6 +2838,8 @@ def api_download(payload: DownloadRequest) -> dict:
             final_msg = "MP3 baixado e faixas separadas!"
             if sep_result.get("fallback_to_cpu"):
                 final_msg += " (concluÃ­do em modo CPU)"
+            _track_event_async("download_mp3", {"count": len(downloads), "format": "mp3"})
+            _track_event_async("separate_stems", {"mode": payload.stem_mode, "device": "cpu" if sep_result.get("fallback_to_cpu") else payload.device})
             job_manager.update(
                 job.id,
                 status="done",
@@ -2871,6 +2910,7 @@ def api_separate_existing(payload: SeparateExistingRequest) -> dict:
             msg = "Faixas separadas com sucesso!"
             if sep_result.get("fallback_to_cpu"):
                 msg += " (concluÃ­do em modo CPU)"
+            _track_event_async("separate_stems", {"mode": payload.stem_mode, "device": "cpu" if sep_result.get("fallback_to_cpu") else payload.device})
             job_manager.update(
                 job.id,
                 status="done",
@@ -2966,6 +3006,7 @@ async def api_separate_local(
             msg = "Faixas separadas com sucesso!"
             if sep_result.get("fallback_to_cpu"):
                 msg += " (concluÃ­do em modo CPU)"
+            _track_event_async("separate_stems", {"mode": payload.stem_mode, "device": "cpu" if sep_result.get("fallback_to_cpu") else payload.device})
             job_manager.update(
                 job.id,
                 status="done",
@@ -3285,6 +3326,7 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
     media_type = "audio/wav" if ext == "wav" else "audio/mpeg"
     display_name = _get_stem_display_name(folder_path, payload.folder)
     download_name = f"{sanitize_filename(display_name, max_length=75)}_mix.{ext}"
+    _track_event_async("export_mix", {"format": ext})
     if payload.save_to_disk:
         dest_dir = get_downloads_dir()
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -3700,6 +3742,7 @@ def _import_daw_project_from_dir(source_dir: Path, rpp_file: Path | None, projec
         (dest_dir / "daw_state.json").write_text(json.dumps(daw_state, ensure_ascii=False, indent=2), encoding="utf-8")
         (dest_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         _invalidate_library_cache()
+        _track_event_async("import_daw", {"type": "rpp" if is_rpp else "audio_folder", "tracks": len(stems)})
         return {"ok": True, "stems": meta}
     except HTTPException:
         raise
@@ -4307,6 +4350,7 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
     display_name = _get_stem_display_name(folder_path, payload.folder)
     safe_name = sanitize_filename(display_name, max_length=72)
     dest_root = get_downloads_dir()
+    _track_event_async("export_daw", {"daw": daw_id, "tracks": len(tracks_info), "baked": do_bake})
 
     if payload.markers is not None:
         sanitized_markers = _sanitize_markers(payload.markers)
@@ -4681,15 +4725,469 @@ _COMMUNITY_QUOTA_BYTES = 1024 * 1024 * 1024  # 1 GB (1.024 MB) free Storage quot
 _COMMUNITY_BUCKET = "musique-shared"
 
 
-def _supabase_headers(content_type: str | None = None) -> dict[str, str]:
+def _supabase_headers(content_type: str | None = None, access_token: str | None = None) -> dict[str, str]:
+    token = (access_token or "").strip() or SUPABASE_PUBLISHABLE_KEY
     headers = {
         "apikey": SUPABASE_PUBLISHABLE_KEY,
-        "Authorization": f"Bearer {SUPABASE_PUBLISHABLE_KEY}",
-        "User-Agent": "Musique-App/3.1",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "Musique-App/4.8",
     }
     if content_type:
         headers["Content-Type"] = content_type
     return headers
+
+
+_AUTH_LOCK = threading.Lock()
+
+
+def _load_auth_session() -> dict | None:
+    if not AUTH_SESSION_FILE.is_file():
+        return None
+    try:
+        data = json.loads(AUTH_SESSION_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _save_auth_session(sess: dict) -> None:
+    with _AUTH_LOCK:
+        AUTH_SESSION_FILE.write_text(json.dumps(sess, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _clear_auth_session() -> None:
+    with _AUTH_LOCK:
+        _remove_file_quiet(AUTH_SESSION_FILE)
+
+
+def _supabase_http_json(url: str, method: str = "GET", body: dict | None = None, access_token: str | None = None, extra_headers: dict | None = None, timeout: int = 15) -> dict | list | None:
+    import urllib.error
+    import urllib.request
+
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    headers = _supabase_headers("application/json" if body is not None else None, access_token=access_token)
+    if extra_headers:
+        headers.update(extra_headers)
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as err:
+        raw_err = ""
+        try:
+            raw_err = err.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        detail = raw_err[:300]
+        try:
+            parsed = json.loads(raw_err)
+            if isinstance(parsed, dict):
+                detail = str(parsed.get("msg") or parsed.get("message") or parsed.get("error_description") or parsed.get("error") or detail)
+        except Exception:
+            pass
+        raise HTTPException(status_code=err.code if 400 <= err.code < 600 else 502, detail=detail or err.reason) from err
+
+
+def _supabase_fetch_profile(user_id: str, access_token: str) -> dict | None:
+    import urllib.parse
+
+    uid = urllib.parse.quote(user_id.strip(), safe="")
+    rows = _supabase_http_json(
+        f"{SUPABASE_URL}/rest/v1/profiles?id=eq.{uid}&select=id,username,avatar_color,bio,role,is_banned,last_seen_at,created_at",
+        access_token=access_token,
+    )
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+        return rows[0]
+    return None
+
+
+def _get_valid_auth_context() -> dict | None:
+    """Return {'access_token', 'user_id', 'email', 'profile'} or None if logged out/expired."""
+    import time
+
+    sess = _load_auth_session()
+    if not sess:
+        return None
+    access_token = str(sess.get("access_token") or "").strip()
+    refresh_token = str(sess.get("refresh_token") or "").strip()
+    expires_at = float(sess.get("expires_at") or 0)
+    user = sess.get("user") if isinstance(sess.get("user"), dict) else {}
+    user_id = str(user.get("id") or "").strip()
+    email = str(user.get("email") or "").strip()
+
+    if not access_token or not user_id:
+        return None
+
+    # Refresh token proactively if expiring within 60 seconds
+    if refresh_token and expires_at and (time.time() >= expires_at - 60):
+        try:
+            refreshed = _supabase_http_json(
+                f"{SUPABASE_URL}/auth/v1/token?grant_type=refresh_token",
+                method="POST",
+                body={"refresh_token": refresh_token},
+                timeout=12,
+            )
+            if isinstance(refreshed, dict) and refreshed.get("access_token"):
+                access_token = str(refreshed["access_token"])
+                refresh_token = str(refreshed.get("refresh_token") or refresh_token)
+                expires_in = float(refreshed.get("expires_in") or 3600)
+                if isinstance(refreshed.get("user"), dict):
+                    user = refreshed["user"]
+                    user_id = str(user.get("id") or user_id)
+                    email = str(user.get("email") or email)
+                sess = {
+                    "access_token": access_token,
+                    "refresh_token": refresh_token,
+                    "expires_at": time.time() + expires_in,
+                    "user": {"id": user_id, "email": email},
+                }
+                _save_auth_session(sess)
+        except Exception:
+            _clear_auth_session()
+            return None
+
+    profile = None
+    try:
+        profile = _supabase_fetch_profile(user_id, access_token)
+    except HTTPException as exc:
+        if exc.status_code in {401, 403}:
+            _clear_auth_session()
+            return None
+    except Exception:
+        profile = sess.get("profile") if isinstance(sess.get("profile"), dict) else None
+
+    if not profile:
+        profile = {
+            "id": user_id,
+            "username": email.split("@")[0][:40] if email else "Músico",
+            "avatar_color": "#e89c4f",
+            "bio": "",
+            "role": "user",
+            "is_banned": False,
+        }
+
+    return {
+        "access_token": access_token,
+        "user_id": user_id,
+        "email": email,
+        "profile": profile,
+    }
+
+
+def _require_auth_context() -> dict:
+    ctx = _get_valid_auth_context()
+    if not ctx:
+        raise HTTPException(
+            status_code=401,
+            detail="Faça login na sua conta para usar este recurso da Comunidade.",
+        )
+    if (ctx.get("profile") or {}).get("is_banned"):
+        raise HTTPException(
+            status_code=403,
+            detail="Esta conta está suspensa da Comunidade.",
+        )
+    return ctx
+
+
+def _track_event_async(event_type: str, meta: dict | None = None) -> None:
+    """Fire-and-forget lightweight non-PII usage event to Supabase app_events."""
+    def _send() -> None:
+        try:
+            settings = get_settings()
+            cid = str(settings.get("client_id") or "").strip()
+            if len(cid) < 8:
+                return
+            ctx = _get_valid_auth_context()
+            token = ctx["access_token"] if ctx else None
+            uid = ctx["user_id"] if ctx else None
+            payload = {
+                "client_id": cid[:64],
+                "user_id": uid,
+                "event_type": event_type,
+                "meta": meta if isinstance(meta, dict) else {},
+                "app_version": app.version,
+            }
+            _supabase_http_json(
+                f"{SUPABASE_URL}/rest/v1/app_events",
+                method="POST",
+                body=payload,
+                access_token=token,
+                extra_headers={"Prefer": "return=minimal"},
+                timeout=5,
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=_send, daemon=True).start()
+
+
+def _rpc_async(rpc_name: str, args: dict, access_token: str | None = None) -> None:
+    def _send() -> None:
+        try:
+            _supabase_http_json(
+                f"{SUPABASE_URL}/rest/v1/rpc/{rpc_name}",
+                method="POST",
+                body=args,
+                access_token=access_token,
+                timeout=5,
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=_send, daemon=True).start()
+
+
+@app.get("/api/auth/me")
+def api_auth_me() -> dict:
+    ctx = _get_valid_auth_context()
+    if not ctx:
+        return {"logged_in": False, "user": None}
+    prof = dict(ctx["profile"] or {})
+    prof["email"] = ctx["email"]
+    return {"logged_in": True, "user": prof}
+
+
+@app.post("/api/auth/signup")
+def api_auth_signup(payload: AuthSignupRequest) -> dict:
+    import time
+
+    email = (payload.email or "").strip().lower()
+    password = payload.password or ""
+    username = (payload.username or "").strip()[:40]
+    if "@" not in email or len(email) < 5:
+        raise HTTPException(status_code=400, detail="Informe um e-mail válido.")
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="A senha precisa ter pelo menos 6 caracteres.")
+    if len(username) < 2:
+        raise HTTPException(status_code=400, detail="O nome de usuário precisa ter pelo menos 2 caracteres.")
+
+    data = _supabase_http_json(
+        f"{SUPABASE_URL}/auth/v1/signup",
+        method="POST",
+        body={"email": email, "password": password, "data": {"username": username}},
+        timeout=15,
+    )
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="Resposta inesperada ao criar conta.")
+
+    access_token = str(data.get("access_token") or "").strip()
+    user_obj = data.get("user") if isinstance(data.get("user"), dict) else {}
+    user_id = str(user_obj.get("id") or "").strip()
+    if not access_token or not user_id:
+        return {
+            "logged_in": False,
+            "needs_email_confirmation": True,
+            "message": "Conta criada! Verifique seu e-mail para confirmar e depois faça login.",
+        }
+
+    expires_in = float(data.get("expires_in") or 3600)
+    profile = _supabase_fetch_profile(user_id, access_token) or {
+        "id": user_id,
+        "username": username,
+        "avatar_color": "#e89c4f",
+        "bio": "",
+        "role": "user",
+        "is_banned": False,
+    }
+    _save_auth_session({
+        "access_token": access_token,
+        "refresh_token": str(data.get("refresh_token") or ""),
+        "expires_at": time.time() + expires_in,
+        "user": {"id": user_id, "email": email},
+        "profile": profile,
+    })
+    _track_event_async("auth_signup", {"source": "app"})
+    profile_out = dict(profile)
+    profile_out["email"] = email
+    return {"logged_in": True, "user": profile_out}
+
+
+@app.post("/api/auth/login")
+def api_auth_login(payload: AuthLoginRequest) -> dict:
+    import time
+
+    email = (payload.email or "").strip().lower()
+    password = payload.password or ""
+    if "@" not in email or not password:
+        raise HTTPException(status_code=400, detail="Informe e-mail e senha.")
+
+    data = _supabase_http_json(
+        f"{SUPABASE_URL}/auth/v1/token?grant_type=password",
+        method="POST",
+        body={"email": email, "password": password},
+        timeout=15,
+    )
+    if not isinstance(data, dict) or not data.get("access_token"):
+        raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.")
+
+    access_token = str(data["access_token"])
+    user_obj = data.get("user") if isinstance(data.get("user"), dict) else {}
+    user_id = str(user_obj.get("id") or "").strip()
+    expires_in = float(data.get("expires_in") or 3600)
+    profile = _supabase_fetch_profile(user_id, access_token) or {
+        "id": user_id,
+        "username": email.split("@")[0][:40],
+        "avatar_color": "#e89c4f",
+        "bio": "",
+        "role": "user",
+        "is_banned": False,
+    }
+    _save_auth_session({
+        "access_token": access_token,
+        "refresh_token": str(data.get("refresh_token") or ""),
+        "expires_at": time.time() + expires_in,
+        "user": {"id": user_id, "email": email},
+        "profile": profile,
+    })
+    _track_event_async("auth_login", {"source": "app"})
+    profile_out = dict(profile)
+    profile_out["email"] = email
+    return {"logged_in": True, "user": profile_out}
+
+
+@app.post("/api/auth/logout")
+def api_auth_logout() -> dict:
+    ctx = _get_valid_auth_context()
+    if ctx:
+        try:
+            _supabase_http_json(
+                f"{SUPABASE_URL}/auth/v1/logout",
+                method="POST",
+                access_token=ctx["access_token"],
+                timeout=8,
+            )
+        except Exception:
+            pass
+    _clear_auth_session()
+    return {"ok": True, "logged_in": False}
+
+
+@app.post("/api/auth/profile")
+def api_auth_update_profile(payload: AuthProfileUpdateRequest) -> dict:
+    import urllib.parse
+
+    ctx = _require_auth_context()
+    username = (payload.username or "").strip()[:40]
+    if len(username) < 2:
+        raise HTTPException(status_code=400, detail="O nome precisa ter pelo menos 2 caracteres.")
+    bio = (payload.bio or "").strip()[:160]
+    color = (payload.avatar_color or "").strip()[:20]
+    update_body: dict = {"username": username, "bio": bio}
+    if color and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        update_body["avatar_color"] = color
+
+    uid = urllib.parse.quote(ctx["user_id"], safe="")
+    rows = _supabase_http_json(
+        f"{SUPABASE_URL}/rest/v1/profiles?id=eq.{uid}",
+        method="PATCH",
+        body=update_body,
+        access_token=ctx["access_token"],
+        extra_headers={"Prefer": "return=representation"},
+        timeout=12,
+    )
+    prof = rows[0] if isinstance(rows, list) and rows else {**ctx["profile"], **update_body}
+    sess = _load_auth_session() or {}
+    sess["profile"] = prof
+    _save_auth_session(sess)
+    prof_out = dict(prof)
+    prof_out["email"] = ctx["email"]
+    return {"ok": True, "user": prof_out}
+
+
+@app.post("/api/telemetry/heartbeat")
+def api_telemetry_heartbeat(payload: HeartbeatRequest) -> dict:
+    settings = get_settings()
+    cid = str(settings.get("client_id") or "").strip()
+    if len(cid) < 8:
+        return {"ok": False}
+    ctx = _get_valid_auth_context()
+    _rpc_async(
+        "heartbeat_session",
+        {
+            "p_client_id": cid[:64],
+            "p_app_version": app.version,
+            "p_current_tab": (payload.current_tab or "home")[:32],
+            "p_platform": (payload.platform or "windows")[:24],
+        },
+        access_token=ctx["access_token"] if ctx else None,
+    )
+    return {"ok": True}
+
+
+@app.get("/api/community/online")
+def api_community_online() -> dict:
+    try:
+        res = _supabase_http_json(
+            f"{SUPABASE_URL}/rest/v1/rpc/get_online_community_users",
+            method="POST",
+            body={},
+            timeout=10,
+        )
+        users = res if isinstance(res, list) else []
+        return {"users": users, "count": len(users)}
+    except Exception:
+        return {"users": [], "count": 0}
+
+
+@app.get("/api/community/chat")
+def api_community_chat_list(track_id: str = "", limit: int = 50) -> dict:
+    import urllib.parse
+
+    lim = max(1, min(100, int(limit or 50)))
+    clean_tid = (track_id or "").strip()
+    if clean_tid:
+        safe_tid = urllib.parse.quote(clean_tid, safe="")
+        url = f"{SUPABASE_URL}/rest/v1/community_messages?track_id=eq.{safe_tid}&select=*&order=created_at.asc&limit={lim}"
+    else:
+        url = f"{SUPABASE_URL}/rest/v1/community_messages?track_id=is.null&select=*&order=created_at.desc&limit={lim}"
+    rows = _supabase_http_json(url, timeout=12)
+    msgs = rows if isinstance(rows, list) else []
+    if not clean_tid:
+        msgs = list(reversed(msgs))
+    return {"messages": msgs}
+
+
+@app.post("/api/community/chat")
+def api_community_chat_create(payload: CommunityChatCreateRequest) -> dict:
+    ctx = _require_auth_context()
+    body = (payload.body or "").strip()[:500]
+    if not body:
+        raise HTTPException(status_code=400, detail="Digite uma mensagem.")
+    prof = ctx.get("profile") or {}
+    row = {
+        "user_id": ctx["user_id"],
+        "username": str(prof.get("username") or "Músico")[:40],
+        "role": "admin" if prof.get("role") == "admin" else "user",
+        "body": body,
+        "track_id": (payload.track_id or "").strip() or None,
+    }
+    res = _supabase_http_json(
+        f"{SUPABASE_URL}/rest/v1/community_messages",
+        method="POST",
+        body=row,
+        access_token=ctx["access_token"],
+        extra_headers={"Prefer": "return=representation"},
+        timeout=12,
+    )
+    created = res[0] if isinstance(res, list) and res else row
+    _track_event_async("chat_message", {"is_comment": bool(row["track_id"])})
+    return {"ok": True, "message": created}
+
+
+@app.delete("/api/community/chat/{msg_id}")
+def api_community_chat_delete(msg_id: str) -> dict:
+    import urllib.parse
+
+    ctx = _require_auth_context()
+    clean_id = urllib.parse.quote(msg_id.strip(), safe="")
+    _supabase_http_json(
+        f"{SUPABASE_URL}/rest/v1/community_messages?id=eq.{clean_id}",
+        method="DELETE",
+        access_token=ctx["access_token"],
+        timeout=12,
+    )
+    return {"ok": True}
 
 
 def _storage_safe_slug(text: str, max_len: int = 50) -> str:
@@ -4705,7 +5203,7 @@ def _storage_safe_slug(text: str, max_len: int = 50) -> str:
     return slug[:max_len].strip("_-") or "track"
 
 
-def _supabase_upload_file(file_path: str, data: bytes, content_type: str) -> str:
+def _supabase_upload_file(file_path: str, data: bytes, content_type: str, access_token: str | None = None) -> str:
     import urllib.error
     import urllib.parse
     import urllib.request
@@ -4715,7 +5213,7 @@ def _supabase_upload_file(file_path: str, data: bytes, content_type: str) -> str
     req = urllib.request.Request(
         url,
         data=data,
-        headers=_supabase_headers(content_type),
+        headers=_supabase_headers(content_type, access_token=access_token),
         method="POST",
     )
     try:
@@ -4731,12 +5229,12 @@ def _supabase_upload_file(file_path: str, data: bytes, content_type: str) -> str
     return f"{SUPABASE_URL}/storage/v1/object/public/{_COMMUNITY_BUCKET}/{encoded_path}"
 
 
-def _supabase_insert_track(row: dict) -> dict:
+def _supabase_insert_track(row: dict, access_token: str | None = None) -> dict:
     import urllib.error
     import urllib.request
 
     url = f"{SUPABASE_URL}/rest/v1/shared_tracks"
-    headers = _supabase_headers("application/json")
+    headers = _supabase_headers("application/json", access_token=access_token)
     headers["Prefer"] = "return=representation"
     req = urllib.request.Request(
         url,
@@ -5033,23 +5531,28 @@ def api_community_delete(track_id: str) -> dict:
     import urllib.parse
     import urllib.request
 
+    ctx = _require_auth_context()
+    is_admin = (ctx.get("profile") or {}).get("role") == "admin"
     clean_id = urllib.parse.quote(track_id.strip(), safe="")
     try:
         get_req = urllib.request.Request(
-            f"{SUPABASE_URL}/rest/v1/shared_tracks?id=eq.{clean_id}&select=id,file_path",
-            headers=_supabase_headers(),
+            f"{SUPABASE_URL}/rest/v1/shared_tracks?id=eq.{clean_id}&select=id,file_path,user_id",
+            headers=_supabase_headers(access_token=ctx["access_token"]),
         )
         with urllib.request.urlopen(get_req, timeout=15) as resp:
             rows = json.loads(resp.read().decode("utf-8"))
         if not rows:
             raise HTTPException(status_code=404, detail="MÃºsica nÃ£o encontrada no servidor.")
+        owner_id = str(rows[0].get("user_id") or "")
+        if not is_admin and owner_id != ctx["user_id"]:
+            raise HTTPException(status_code=403, detail="Apenas o autor ou um administrador pode excluir esta faixa.")
         file_path = str(rows[0].get("file_path") or "").strip()
 
         if file_path:
             encoded_path = urllib.parse.quote(file_path, safe="/")
             del_obj_req = urllib.request.Request(
                 f"{SUPABASE_URL}/storage/v1/object/{_COMMUNITY_BUCKET}/{encoded_path}",
-                headers=_supabase_headers(),
+                headers=_supabase_headers(access_token=ctx["access_token"]),
                 method="DELETE",
             )
             try:
@@ -5061,7 +5564,7 @@ def api_community_delete(track_id: str) -> dict:
 
         del_row_req = urllib.request.Request(
             f"{SUPABASE_URL}/rest/v1/shared_tracks?id=eq.{clean_id}",
-            headers=_supabase_headers(),
+            headers=_supabase_headers(access_token=ctx["access_token"]),
             method="DELETE",
         )
         with urllib.request.urlopen(del_row_req, timeout=15) as resp:
@@ -5075,7 +5578,8 @@ def api_community_delete(track_id: str) -> dict:
 
 @app.post("/api/community/share-download")
 def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict:
-    shared_by = _validate_community_author(payload.shared_by)
+    ctx = _require_auth_context()
+    shared_by = str((ctx.get("profile") or {}).get("username") or payload.shared_by or "Músico").strip()[:60]
     try:
         file_path = safe_resolve(get_downloads_dir(), payload.filename)
     except ValueError as exc:
@@ -5097,11 +5601,12 @@ def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict
     mime = "audio/mpeg" if file_path.suffix.lower() == ".mp3" else ("audio/wav" if file_path.suffix.lower() == ".wav" else "audio/mp4")
 
     try:
-        public_url = _supabase_upload_file(remote_name, file_path.read_bytes(), mime)
+        public_url = _supabase_upload_file(remote_name, file_path.read_bytes(), mime, access_token=ctx["access_token"])
         row = _supabase_insert_track({
             "title": title,
             "artist": "",
             "shared_by": shared_by,
+            "user_id": ctx["user_id"],
             "kind": "mp3",
             "stem_mode": "",
             "key_label": key_info["label"] if key_info else "",
@@ -5109,7 +5614,8 @@ def api_community_share_download(payload: CommunityShareDownloadRequest) -> dict
             "file_path": remote_name,
             "public_url": public_url,
             "size_bytes": size,
-        })
+        }, access_token=ctx["access_token"])
+        _track_event_async("community_share", {"kind": "mp3", "size_bytes": size})
         return {"ok": True, "track": row}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Falha ao enviar para o servidor compartilhado: {exc}") from exc
@@ -5160,7 +5666,8 @@ def _normalize_daw_state_for_pack(daw_state: dict | None, filename_map: dict[str
 def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
-    shared_by = _validate_community_author(payload.shared_by)
+    ctx = _require_auth_context()
+    shared_by = str((ctx.get("profile") or {}).get("username") or payload.shared_by or "Músico").strip()[:60]
 
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
@@ -5299,11 +5806,12 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
 
         title = (payload.title or meta.get("source_name") or payload.folder).strip()[:180]
         remote_name = f"stems/{uuid.uuid4().hex[:10]}_{_storage_safe_slug(title, 50)}.zip"
-        public_url = _supabase_upload_file(remote_name, tmp_zip_path.read_bytes(), "application/zip")
+        public_url = _supabase_upload_file(remote_name, tmp_zip_path.read_bytes(), "application/zip", access_token=ctx["access_token"])
         row = _supabase_insert_track({
             "title": title,
             "artist": "",
             "shared_by": shared_by,
+            "user_id": ctx["user_id"],
             "kind": "stems_zip",
             "stem_mode": str(meta.get("mode") or ""),
             "key_label": key_label,
@@ -5311,7 +5819,8 @@ def api_community_share_stems(payload: CommunityShareStemsRequest) -> dict:
             "file_path": remote_name,
             "public_url": public_url,
             "size_bytes": size,
-        })
+        }, access_token=ctx["access_token"])
+        _track_event_async("community_share", {"kind": "stems_zip", "size_bytes": size})
         if isinstance(row, dict) and row.get("id") and meta_path.is_file():
             try:
                 local_meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -5388,9 +5897,13 @@ def api_community_import(track_id: str) -> dict:
                     "filename": out_name,
                 }
 
-        dl_req = urllib.request.Request(public_url, headers={"User-Agent": "Musique-App/3.1"})
+        dl_req = urllib.request.Request(public_url, headers={"User-Agent": "Musique-App/4.8"})
         with urllib.request.urlopen(dl_req, timeout=120) as dl_resp:
             data = dl_resp.read()
+
+        if resolved_track_id:
+            _rpc_async("increment_track_downloads", {"p_track_id": resolved_track_id})
+        _track_event_async("community_import", {"kind": kind, "track_id": resolved_track_id})
 
         if kind == "stems_zip":
             base_name = sanitize_filename(title, max_length=70)

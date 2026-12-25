@@ -20,6 +20,7 @@ elif (_CWD_FRONTEND / "index.html").is_file():
 else:
     FRONTEND_DIR = _CAND_FRONTEND
 SETTINGS_FILE = BASE_DIR / "settings.json"
+AUTH_SESSION_FILE = BASE_DIR / "auth_session.json"
 
 for _directory in (DOWNLOADS_DIR, STEMS_DIR, TEMP_DIR):
     _directory.mkdir(parents=True, exist_ok=True)
@@ -44,7 +45,9 @@ def get_settings() -> dict:
         "palette": "mono",
         "christmas": False,
         "ui_zoom": 1.0,
+        "client_id": "",
     }
+    needs_save = False
     if SETTINGS_FILE.is_file():
         try:
             data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
@@ -69,10 +72,23 @@ def get_settings() -> dict:
                         defaults["ui_zoom"] = max(0.7, min(1.5, round(z, 2)))
                     except (TypeError, ValueError):
                         pass
+                cid = str(data.get("client_id") or "").strip()
+                if len(cid) >= 8:
+                    defaults["client_id"] = cid[:64]
         except Exception:
             pass
+    if not defaults["client_id"]:
+        import uuid
+
+        defaults["client_id"] = uuid.uuid4().hex
+        needs_save = True
     # Always enforce official repository regardless of persisted settings
     defaults["update_source"] = DEFAULT_UPDATE_SOURCE
+    if needs_save:
+        try:
+            SETTINGS_FILE.write_text(json.dumps(defaults, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
     return defaults
 
 

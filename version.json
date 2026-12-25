@@ -1,7 +1,7 @@
 {
-  "version": "4.7.0",
-  "tag": "v4.7.0",
-  "notes": "Importar projetos REAPER (.RPP)/ZIP na DAW, gestão completa de tracks (renomear, reordenar, trocar áudio, excluir), tracks vazias prontas para exportar, atalho W (voltar ao início) e marcadores na timeline (atalho M) com exportação e compartilhamento na Comunidade.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.7.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.7.0/Musique-Setup.exe"
+  "version": "4.8.0",
+  "tag": "v4.8.0",
+  "notes": "Login opcional (obrigatório para publicar/conversar na Comunidade), segurança RLS por autor/ADM, músicos online agora, chat geral, comentários por sessão, telemetria leve e Painel Web de Relatórios ADM em https://gustalopess.github.io/musique/.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v4.8.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v4.8.0/Musique-Setup.exe"
 }

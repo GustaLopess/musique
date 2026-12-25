@@ -124,6 +124,7 @@ const state = {
   communityFilter: "all",
   communitySearch: "",
   communityTracks: [],
+  auth: { loggedIn: false, user: null },
   aiStatus: null,
   library: { downloads: [], stems: [] },
   mixer: {
@@ -1254,7 +1255,10 @@ function switchTab(target) {
   }
   if (currentTab === "community") {
     loadCommunity();
+    loadCommunityOnline();
+    loadCommunityChat();
   }
+  sendHeartbeat();
   if (currentTab === "daw" && state.mixer.tracks.length) {
     requestAnimationFrame(() => {
       const dur = getMasterDuration();
@@ -2763,6 +2767,13 @@ async function loadCommunity() {
       sz.textContent = `• ${formatBytes(tr.size_bytes || 0)}`;
       meta.appendChild(sz);
 
+      if (Number(tr.downloads_count || 0) > 0) {
+        const dlc = document.createElement("span");
+        dlc.textContent = `• ↓ ${Number(tr.downloads_count)}`;
+        dlc.title = "Downloads pela Comunidade";
+        meta.appendChild(dlc);
+      }
+
       card.append(title, meta);
 
       if (tr.kind === "mp3" && tr.public_url) {
@@ -2877,15 +2888,37 @@ async function loadCommunity() {
             path: tr.public_url || "",
           }),
         });
-        menu.push({ sep: true });
         menu.push({
-          icon: "×",
-          label: "Excluir da Nuvem",
-          danger: true,
-          onClick: () => deleteCommunityTrack(tr, impBtn),
+          icon: "💬",
+          label: "Comentários",
+          onClick: () => openTrackComments(tr),
         });
+        const canDelete = Boolean(
+          state.auth.loggedIn &&
+          state.auth.user &&
+          (state.auth.user.role === "admin" || (tr.user_id && tr.user_id === state.auth.user.id))
+        );
+        if (canDelete) {
+          menu.push({ sep: true });
+          menu.push({
+            icon: "×",
+            label: "Excluir da Nuvem",
+            danger: true,
+            onClick: () => deleteCommunityTrack(tr, impBtn),
+          });
+        }
         return menu;
       };
+
+      const commentBtn = document.createElement("button");
+      commentBtn.type = "button";
+      commentBtn.className = "btn btn-ghost btn-sm";
+      commentBtn.textContent = "💬";
+      commentBtn.title = "Comentários desta sessão";
+      commentBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openTrackComments(tr);
+      });
 
       const moreBtn = document.createElement("button");
       moreBtn.type = "button";
@@ -2905,7 +2938,7 @@ async function loadCommunity() {
         openContextMenu(e.clientX, e.clientY, buildCommunityCtx());
       });
 
-      actions.append(impBtn, moreBtn);
+      actions.append(impBtn, commentBtn, moreBtn);
       card.appendChild(actions);
 
       container.appendChild(card);
@@ -3413,15 +3446,15 @@ function populateCommunityUploadSelect(kind) {
 }
 
 function openCommunityUploadModal() {
+  if (!state.auth.loggedIn || !state.auth.user) {
+    openAuthModal("Faça login (ou crie sua conta) para publicar na Comunidade.");
+    return;
+  }
   const modal = $("community-upload-modal");
   if (!modal) return;
   const authorEl = $("comm-upload-author");
   if (authorEl) {
-    let saved = ($("community-author")?.value || "").trim();
-    if (!saved) {
-      try { saved = (localStorage.getItem("musique_author") || "").trim(); } catch {}
-    }
-    authorEl.value = saved;
+    authorEl.value = state.auth.user.username || "Músico";
   }
   const preferKind = (state.library.stems || []).length ? "stems" : "mp3";
   populateCommunityUploadSelect(preferKind);
@@ -3429,9 +3462,13 @@ function openCommunityUploadModal() {
 }
 
 async function submitCommunityUpload() {
+  if (!state.auth.loggedIn || !state.auth.user) {
+    if ($("community-upload-modal")) $("community-upload-modal").classList.add("hidden");
+    openAuthModal("Faça login para publicar na Comunidade.");
+    return;
+  }
   const sel = $("comm-upload-select");
   const titleEl = $("comm-upload-title");
-  const authorEl = $("comm-upload-author");
   const submitBtn = $("btn-comm-upload-submit");
   const val = sel?.value || "";
   if (!val) {
@@ -3444,15 +3481,7 @@ async function submitCommunityUpload() {
     titleEl?.focus();
     return;
   }
-  let author = (authorEl?.value || "").trim();
-  if (author.length < 2 || ["anonimo", "anônimo"].includes(author.toLowerCase())) {
-    showToast("Digite um apelido válido (mínimo 2 letras) para publicar.", "error");
-    authorEl?.focus();
-    return;
-  }
-  author = author.slice(0, 40);
-  if ($("community-author")) $("community-author").value = author;
-  try { localStorage.setItem("musique_author", author); } catch {}
+  const author = String(state.auth.user.username || "Músico").slice(0, 40);
 
   const old = submitBtn ? submitBtn.textContent : "";
   if (submitBtn) {
@@ -5361,11 +5390,42 @@ function bindEvents() {
     });
   }
   if ($("btn-community-refresh")) {
-    $("btn-community-refresh").addEventListener("click", loadCommunity);
+    $("btn-community-refresh").addEventListener("click", () => {
+      loadCommunity();
+      loadCommunityOnline();
+      loadCommunityChat();
+    });
   }
   if ($("btn-community-sync-new")) {
     $("btn-community-sync-new").addEventListener("click", downloadMissingCommunityTracks);
   }
+  // v4.8.0: Auth, Online Presence, Community Chat & Track Comments
+  if ($("btn-account-open")) $("btn-account-open").addEventListener("click", () => openAuthModal());
+  if ($("btn-community-login")) $("btn-community-login").addEventListener("click", () => openAuthModal());
+  if ($("btn-community-chat-login")) $("btn-community-chat-login").addEventListener("click", () => openAuthModal("Entre para conversar no chat da Comunidade."));
+  if ($("btn-track-comment-login")) $("btn-track-comment-login").addEventListener("click", () => {
+    $("track-comments-modal")?.classList.add("hidden");
+    openAuthModal("Entre para comentar nesta sessão.");
+  });
+  if ($("btn-auth-close")) $("btn-auth-close").addEventListener("click", () => $("auth-modal")?.classList.add("hidden"));
+  if ($("auth-tab-login")) $("auth-tab-login").addEventListener("click", () => setAuthMode("login"));
+  if ($("auth-tab-signup")) $("auth-tab-signup").addEventListener("click", () => setAuthMode("signup"));
+  if ($("btn-auth-submit")) $("btn-auth-submit").addEventListener("click", submitAuthForm);
+  if ($("auth-password")) $("auth-password").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); submitAuthForm(); }
+  });
+  if ($("btn-auth-save-profile")) $("btn-auth-save-profile").addEventListener("click", saveAuthProfile);
+  if ($("btn-auth-logout")) $("btn-auth-logout").addEventListener("click", logoutAuth);
+  if ($("btn-community-chat-refresh")) $("btn-community-chat-refresh").addEventListener("click", loadCommunityChat);
+  if ($("btn-community-chat-send")) $("btn-community-chat-send").addEventListener("click", sendCommunityChat);
+  if ($("community-chat-input")) $("community-chat-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); sendCommunityChat(); }
+  });
+  if ($("btn-track-comments-close")) $("btn-track-comments-close").addEventListener("click", () => $("track-comments-modal")?.classList.add("hidden"));
+  if ($("btn-track-comment-send")) $("btn-track-comment-send").addEventListener("click", sendTrackComment);
+  if ($("track-comment-input")) $("track-comment-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); sendTrackComment(); }
+  });
   if ($("community-search")) {
     let ct = null;
     $("community-search").addEventListener("input", (e) => {
@@ -6326,6 +6386,407 @@ function initContextMenuAndProps() {
   }
 }
 
+/* ==================== v4.8.0: AUTH, PRESENÇA ONLINE, CHAT & TELEMETRIA ==================== */
+let authMode = "login";
+let activeCommentTrackId = "";
+
+function setAuthMode(mode) {
+  authMode = mode === "signup" ? "signup" : "login";
+  $("auth-tab-login")?.classList.toggle("active", authMode === "login");
+  $("auth-tab-signup")?.classList.toggle("active", authMode === "signup");
+  $("auth-username-group")?.classList.toggle("hidden", authMode !== "signup");
+  if ($("btn-auth-submit")) $("btn-auth-submit").textContent = authMode === "signup" ? "Criar Conta" : "Entrar";
+  if ($("auth-modal-title")) $("auth-modal-title").textContent = authMode === "signup" ? "Criar Conta Musique" : "Entrar na Comunidade";
+  $("auth-error-msg")?.classList.add("hidden");
+}
+
+function updateAuthUI() {
+  const loggedIn = Boolean(state.auth.loggedIn && state.auth.user);
+  const u = state.auth.user;
+  const isAdmin = loggedIn && u.role === "admin";
+
+  const topBtn = $("btn-account-open");
+  if (topBtn) {
+    if (loggedIn) {
+      topBtn.innerHTML = "";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = `@${u.username || "Músico"}`;
+      topBtn.appendChild(nameSpan);
+      if (isAdmin) {
+        const badge = document.createElement("span");
+        badge.className = "badge-admin";
+        badge.textContent = "ADM";
+        topBtn.appendChild(badge);
+      }
+    } else {
+      topBtn.textContent = "Entrar";
+    }
+  }
+
+  const commStatus = $("community-auth-status");
+  if (commStatus) {
+    commStatus.innerHTML = "";
+    if (loggedIn) {
+      const txt = document.createElement("span");
+      txt.className = "muted-sm";
+      txt.textContent = `Logado como @${u.username || "Músico"}`;
+      commStatus.appendChild(txt);
+      if (isAdmin) {
+        const badge = document.createElement("span");
+        badge.className = "badge-admin";
+        badge.textContent = "ADM";
+        commStatus.appendChild(badge);
+      }
+      const cfgBtn = document.createElement("button");
+      cfgBtn.type = "button";
+      cfgBtn.className = "btn btn-ghost btn-xs";
+      cfgBtn.textContent = "Perfil";
+      cfgBtn.addEventListener("click", () => openAuthModal());
+      commStatus.appendChild(cfgBtn);
+    } else {
+      const txt = document.createElement("span");
+      txt.className = "muted-sm";
+      txt.textContent = "Entre para publicar e conversar";
+      const loginBtn = document.createElement("button");
+      loginBtn.type = "button";
+      loginBtn.className = "btn btn-secondary btn-sm";
+      loginBtn.textContent = "Entrar / Criar Conta";
+      loginBtn.addEventListener("click", () => openAuthModal());
+      commStatus.append(txt, loginBtn);
+    }
+  }
+
+  $("auth-logged-out-view")?.classList.toggle("hidden", loggedIn);
+  $("auth-logged-in-view")?.classList.toggle("hidden", !loggedIn);
+  if (loggedIn) {
+    if ($("auth-modal-title")) $("auth-modal-title").textContent = "Sua Conta";
+    if ($("auth-profile-email")) $("auth-profile-email").textContent = u.email || u.username;
+    if ($("auth-profile-username")) $("auth-profile-username").value = u.username || "";
+    if ($("auth-profile-bio")) $("auth-profile-bio").value = u.bio || "";
+    if ($("auth-profile-color")) $("auth-profile-color").value = u.avatar_color || "#e89c4f";
+    if ($("auth-profile-avatar")) {
+      $("auth-profile-avatar").textContent = String(u.username || "M").charAt(0).toUpperCase();
+      $("auth-profile-avatar").style.background = u.avatar_color || "#e89c4f";
+    }
+    $("auth-profile-role-badge")?.classList.toggle("hidden", !isAdmin);
+    $("btn-auth-admin-panel")?.classList.toggle("hidden", !isAdmin);
+  } else {
+    setAuthMode(authMode);
+  }
+
+  $("community-chat-compose")?.classList.toggle("hidden", !loggedIn);
+  $("community-chat-login-gate")?.classList.toggle("hidden", loggedIn);
+  $("track-comment-compose")?.classList.toggle("hidden", !loggedIn);
+  $("track-comment-login-gate")?.classList.toggle("hidden", loggedIn);
+}
+
+function openAuthModal(note = "") {
+  const modal = $("auth-modal");
+  if (!modal) return;
+  if ($("auth-modal-note")) {
+    $("auth-modal-note").innerHTML = note
+      ? `<strong>${escapeHtmlSafe(note)}</strong>`
+      : 'O login é <strong>opcional</strong> para baixar, separar e usar a DAW local — e <strong>obrigatório</strong> apenas para publicar, comentar e conversar na aba Comunidade.';
+  }
+  $("auth-error-msg")?.classList.add("hidden");
+  updateAuthUI();
+  modal.classList.remove("hidden");
+}
+
+function escapeHtmlSafe(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function loadAuthMe() {
+  try {
+    const data = await apiJson("/api/auth/me");
+    state.auth.loggedIn = Boolean(data && data.logged_in && data.user);
+    state.auth.user = state.auth.loggedIn ? data.user : null;
+  } catch {
+    state.auth.loggedIn = false;
+    state.auth.user = null;
+  }
+  updateAuthUI();
+}
+
+async function submitAuthForm() {
+  const email = ($("auth-email")?.value || "").trim();
+  const password = $("auth-password")?.value || "";
+  const username = ($("auth-username")?.value || "").trim();
+  const errEl = $("auth-error-msg");
+  const btn = $("btn-auth-submit");
+  if (errEl) { errEl.classList.add("hidden"); errEl.textContent = ""; }
+  const old = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Aguarde..."; }
+  try {
+    const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+    const body = authMode === "signup" ? { email, password, username } : { email, password };
+    const data = await apiJson(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (data.needs_email_confirmation) {
+      if (errEl) {
+        errEl.textContent = data.message || "Verifique seu e-mail para confirmar a conta.";
+        errEl.classList.remove("hidden");
+      }
+      showToast(data.message || "Verifique seu e-mail para confirmar!", "info");
+      return;
+    }
+    if (data.logged_in && data.user) {
+      state.auth.loggedIn = true;
+      state.auth.user = data.user;
+      updateAuthUI();
+      $("auth-modal")?.classList.add("hidden");
+      showToastCard({
+        title: `Bem-vindo, @${data.user.username}!`,
+        message: data.user.role === "admin" ? "Conta ADM conectada." : "Pronto para publicar e conversar na Comunidade.",
+        type: "success",
+        duration: 4500,
+      });
+      sendHeartbeat();
+      if (currentTab === "community") {
+        loadCommunity();
+        loadCommunityOnline();
+        loadCommunityChat();
+      }
+    }
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || "Erro ao autenticar.";
+      errEl.classList.remove("hidden");
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = old || (authMode === "signup" ? "Criar Conta" : "Entrar"); }
+  }
+}
+
+async function saveAuthProfile() {
+  const username = ($("auth-profile-username")?.value || "").trim();
+  const bio = ($("auth-profile-bio")?.value || "").trim();
+  const avatar_color = ($("auth-profile-color")?.value || "#e89c4f").trim();
+  try {
+    const data = await apiJson("/api/auth/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, bio, avatar_color }),
+    });
+    if (data && data.user) {
+      state.auth.user = data.user;
+      updateAuthUI();
+      showToast("Perfil atualizado!", "success");
+      loadCommunityOnline();
+    }
+  } catch (err) {
+    showToast(err.message || "Erro ao salvar perfil.", "error");
+  }
+}
+
+async function logoutAuth() {
+  try {
+    await apiJson("/api/auth/logout", { method: "POST" });
+  } catch {}
+  state.auth.loggedIn = false;
+  state.auth.user = null;
+  updateAuthUI();
+  $("auth-modal")?.classList.add("hidden");
+  showToast("Você saiu da sua conta.", "info");
+  if (currentTab === "community") loadCommunity();
+}
+
+function sendHeartbeat() {
+  const isMobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent || "") || window.innerWidth <= 860;
+  const platform = isLocalDesktopClient() ? "windows" : (isMobile ? "mobile_web" : "web");
+  fetch("/api/telemetry/heartbeat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_tab: currentTab || "home", platform }),
+  }).catch(() => {});
+}
+
+async function loadCommunityOnline() {
+  const txt = $("community-online-text");
+  const pills = $("community-online-pills");
+  if (!txt || !pills) return;
+  try {
+    const data = await apiJson("/api/community/online");
+    const users = Array.isArray(data.users) ? data.users : [];
+    txt.textContent = users.length === 1 ? "1 músico online agora:" : `${users.length} músicos online agora:`;
+    pills.innerHTML = "";
+    if (!users.length) {
+      txt.textContent = "Nenhum músico logado online no momento.";
+      return;
+    }
+    for (const u of users) {
+      const pill = document.createElement("span");
+      pill.className = "online-user-pill";
+      const dot = document.createElement("span");
+      dot.className = "online-user-dot";
+      dot.style.background = u.avatar_color || "#e89c4f";
+      dot.textContent = String(u.username || "M").charAt(0).toUpperCase();
+      const nm = document.createElement("span");
+      nm.textContent = u.username || "Músico";
+      pill.append(dot, nm);
+      if (u.role === "admin") {
+        const b = document.createElement("span");
+        b.className = "badge-admin";
+        b.textContent = "ADM";
+        pill.appendChild(b);
+      }
+      pills.appendChild(pill);
+    }
+  } catch {
+    txt.textContent = "Online agora indisponível";
+  }
+}
+
+function renderChatMessagesInto(container, messages, onDelete) {
+  if (!container) return;
+  container.innerHTML = "";
+  if (!messages.length) {
+    container.innerHTML = '<p class="empty-state" style="padding:10px;">Nenhuma mensagem ainda. Comece a conversa!</p>';
+    return;
+  }
+  const me = state.auth.loggedIn ? state.auth.user : null;
+  for (const m of messages) {
+    const item = document.createElement("div");
+    item.className = "chat-msg";
+    const head = document.createElement("div");
+    head.className = "chat-msg-head";
+    const author = document.createElement("span");
+    author.className = "chat-msg-author";
+    author.textContent = m.username || "Músico";
+    if (m.role === "admin") {
+      const b = document.createElement("span");
+      b.className = "badge-admin";
+      b.textContent = "ADM";
+      author.appendChild(b);
+    }
+    const right = document.createElement("span");
+    right.style.display = "inline-flex";
+    right.style.alignItems = "center";
+    right.style.gap = "6px";
+    const timeEl = document.createElement("span");
+    timeEl.className = "chat-msg-time";
+    try {
+      const d = new Date(m.created_at);
+      timeEl.textContent = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      timeEl.textContent = "";
+    }
+    right.appendChild(timeEl);
+    if (me && (me.role === "admin" || me.id === m.user_id)) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-ghost btn-xs";
+      del.textContent = "×";
+      del.title = "Apagar mensagem";
+      del.addEventListener("click", () => onDelete(m.id));
+      right.appendChild(del);
+    }
+    head.append(author, right);
+    const body = document.createElement("div");
+    body.className = "chat-msg-body";
+    body.textContent = m.body || "";
+    item.append(head, body);
+    container.appendChild(item);
+  }
+  container.scrollTop = container.scrollHeight;
+}
+
+async function loadCommunityChat() {
+  const list = $("community-chat-list");
+  if (!list) return;
+  try {
+    const data = await apiJson("/api/community/chat?limit=50");
+    renderChatMessagesInto(list, data.messages || [], deleteCommunityMessage);
+  } catch (err) {
+    list.innerHTML = `<p class="empty-state">Erro ao carregar chat: ${escapeHtmlSafe(err.message)}</p>`;
+  }
+}
+
+async function sendCommunityChat() {
+  if (!state.auth.loggedIn) {
+    openAuthModal("Entre para enviar mensagens no chat.");
+    return;
+  }
+  const inp = $("community-chat-input");
+  const body = (inp?.value || "").trim();
+  if (!body) return;
+  if (inp) inp.value = "";
+  try {
+    await apiJson("/api/community/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body }),
+    });
+    await loadCommunityChat();
+  } catch (err) {
+    if (inp) inp.value = body;
+    showToast(err.message || "Erro ao enviar mensagem.", "error");
+  }
+}
+
+async function deleteCommunityMessage(msgId) {
+  try {
+    await apiJson(`/api/community/chat/${encodeSegment(msgId)}`, { method: "DELETE" });
+    if (activeCommentTrackId && !$("track-comments-modal")?.classList.contains("hidden")) {
+      await loadTrackComments(activeCommentTrackId);
+    }
+    await loadCommunityChat();
+  } catch (err) {
+    showToast(err.message || "Erro ao apagar mensagem.", "error");
+  }
+}
+
+async function openTrackComments(tr) {
+  activeCommentTrackId = tr.id || "";
+  if ($("track-comments-title")) $("track-comments-title").textContent = tr.title || "Sessão";
+  updateAuthUI();
+  $("track-comments-modal")?.classList.remove("hidden");
+  await loadTrackComments(activeCommentTrackId);
+}
+
+async function loadTrackComments(trackId) {
+  const list = $("track-comments-list");
+  if (!list || !trackId) return;
+  list.innerHTML = '<p class="empty-state">Carregando...</p>';
+  try {
+    const data = await apiJson(`/api/community/chat?track_id=${encodeSegment(trackId)}&limit=80`);
+    renderChatMessagesInto(list, data.messages || [], deleteCommunityMessage);
+  } catch (err) {
+    list.innerHTML = `<p class="empty-state">Erro ao carregar comentários: ${escapeHtmlSafe(err.message)}</p>`;
+  }
+}
+
+async function sendTrackComment() {
+  if (!state.auth.loggedIn) {
+    $("track-comments-modal")?.classList.add("hidden");
+    openAuthModal("Entre para comentar nesta sessão.");
+    return;
+  }
+  const inp = $("track-comment-input");
+  const body = (inp?.value || "").trim();
+  if (!body || !activeCommentTrackId) return;
+  if (inp) inp.value = "";
+  try {
+    await apiJson("/api/community/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body, track_id: activeCommentTrackId }),
+    });
+    await loadTrackComments(activeCommentTrackId);
+  } catch (err) {
+    if (inp) inp.value = body;
+    showToast(err.message || "Erro ao comentar.", "error");
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initSplash();
   initPwa();
@@ -6341,6 +6802,18 @@ document.addEventListener("DOMContentLoaded", () => {
   loadMobileInfo();
   loadSettings();
   loadLibrary();
+  loadAuthMe().finally(() => sendHeartbeat());
+  // Heartbeat every 60s while visible
+  setInterval(() => {
+    if (document.visibilityState === "visible") sendHeartbeat();
+  }, 60000);
+  // Refresh online users & chat every 15s while on Comunidade tab
+  setInterval(() => {
+    if (document.visibilityState === "visible" && currentTab === "community") {
+      loadCommunityOnline();
+      loadCommunityChat();
+    }
+  }, 15000);
   // Check official repository immediately and every 10 min (600s) while visible
   checkForUpdates(true);
   setInterval(() => {
