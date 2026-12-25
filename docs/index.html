@@ -225,10 +225,16 @@
           <span id="kpi-msgs" class="kpi-sub">0 mensagens</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Storage (Só ADM)</span>
+          <span class="kpi-label">Storage Supabase (Só ADM)</span>
           <span id="kpi-storage" class="kpi-value">0 MB</span>
           <div class="storage-bar" style="margin-top:4px;"><div id="kpi-storage-fill" class="storage-fill" style="width:0%"></div></div>
           <span id="kpi-storage-sub" class="kpi-sub">de 1.0 GB</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Storage Azure Blob (Só ADM)</span>
+          <span id="kpi-azure" class="kpi-value">—</span>
+          <div class="storage-bar" style="margin-top:4px;"><div id="kpi-azure-fill" class="storage-fill" style="width:0%;background:linear-gradient(90deg,#38bdf8,#6366f1);"></div></div>
+          <span id="kpi-azure-sub" class="kpi-sub">carregando...</span>
         </div>
       </div>
 
@@ -591,6 +597,47 @@
       $("cfg-storage-quota").value = cfg.storage_quota_mb ?? 1024;
     }
 
+    async function loadAzureStorageUsage() {
+      const valEl = $("kpi-azure");
+      const fillEl = $("kpi-azure-fill");
+      const subEl = $("kpi-azure-sub");
+      if (!valEl || !fillEl || !subEl) return;
+      try {
+        const { data: sessData } = await sb.auth.getSession();
+        const token = sessData?.session?.access_token;
+        if (!token) return;
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/azure-storage`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ action: "usage" }),
+        });
+        const info = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          valEl.textContent = res.status === 503 ? "Pendente" : "Erro";
+          fillEl.style.width = "0%";
+          if (res.status === 503) {
+            subEl.innerHTML = `Adicione <code>AZURE_STORAGE_KEY</code> em <a href="https://supabase.com/dashboard/project/zywclozlehmkqsaiwdmb/functions/secrets" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;">Supabase Secrets</a>`;
+          } else {
+            subEl.textContent = info.error || `HTTP ${res.status}`;
+          }
+          return;
+        }
+        const azUsed = Number(info.storage_used_bytes || 0);
+        const azFree = Number(info.free_tier_bytes || 5368709120);
+        const azPct = Math.min(100, azFree > 0 ? (azUsed / azFree) * 100 : 0);
+        valEl.textContent = fmtBytes(azUsed);
+        fillEl.style.width = `${azPct.toFixed(1)}%`;
+        subEl.textContent = `${azPct.toFixed(1)}% de ${fmtBytes(azFree)} grátis • ${info.blob_count || 0} arq. (${info.container || "musique-shared"})`;
+      } catch (err) {
+        valEl.textContent = "Offline";
+        fillEl.style.width = "0%";
+        subEl.textContent = err.message || "Falha ao consultar Azure";
+      }
+    }
+
     async function loadSummary() {
       const days = Number($("sel-period").value || 30);
       const { data, error } = await sb.rpc("admin_dashboard_summary", { p_days: days });
@@ -618,6 +665,7 @@
       $("kpi-storage").textContent = fmtBytes(used);
       $("kpi-storage-fill").style.width = `${pct.toFixed(1)}%`;
       $("kpi-storage-sub").textContent = `${pct.toFixed(1)}% de ${fmtBytes(quota)}`;
+      loadAzureStorageUsage();
 
       $("tbl-online").innerHTML = online.length
         ? online.map((s) => `
