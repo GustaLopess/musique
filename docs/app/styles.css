@@ -8966,3 +8966,45 @@ kbd {
   outline: none;
   border-color: var(--accent);
 }
+
+/* ==================== V5.6 CLIP TRIM HANDLES (LEFT / RIGHT EDGE) ==================== */
+#mixer-panel.daw-horizontal .track-wave-col {
+  position: relative;
+}
+
+.clip-trim-handle {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  width: 9px;
+  cursor: ew-resize;
+  z-index: 6;
+  border-radius: 5px;
+  background: transparent;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
+  touch-action: none;
+}
+
+.clip-trim-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 3px;
+  height: 22px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  transition: background 0.14s ease;
+}
+
+.clip-trim-handle:hover,
+.clip-trim-handle.is-trimming {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.clip-trim-handle:hover::after,
+.clip-trim-handle.is-trimming::after {
+  background: #ffffff;
+}

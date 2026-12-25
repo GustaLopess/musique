@@ -1,7 +1,7 @@
 {
-  "version": "5.5.0",
-  "tag": "v5.5.0",
-  "notes": "Zoom Horizontal (100%-800%, Ctrl+Scroll) e Zoom Vertical (62-180px, Alt+Scroll) + tudo redimensionavel (altura individual de cada track, largura da coluna esquerda TCP e altura do Dock inferior), VST3/VSTi real funcionando (banner 1-clique para instalar pedalboard com progresso ao vivo, abrir interface grafica nativa GUI dos plugins, e renderizar MIDI/Bateria direto com Analog Lab V, Kontakt 8, MT-PowerDrumKit, Surge XT, etc.), audio zero ruido (rampas setTargetAtTime, true bypass sem DC offset, cleanup completo de LFO/nos Web Audio), Piano Roll e Bateria destacaveis em janelas flutuantes arrastaveis, visual circular/organico com Knobs rotativos reais, limpeza de codigo morto + cache DOM 60fps, e integracao total Comunidade <-> DAW.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.5.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.5.0/Musique-Setup.exe"
+  "version": "5.6.0",
+  "tag": "v5.6.0",
+  "notes": "Fim definitivo das picotadas de audio (relogio nativo do audio em vez de hard-seeks, ajuste suave de playbackRate, FX Reverb/Chorus carregados sob demanda, bypass real do WSOLA quando tom = 0 e fim do redesenho 60fps de canvas de waveform) + Cortar/Dividir faixas estilo REAPER (tecla S ou botao Tesoura), Trim arrastando as bordas esquerda/direita do clipe, persistencia em daw_state e suporte real no FFmpeg na exportacao!",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.6.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.6.0/Musique-Setup.exe"
 }

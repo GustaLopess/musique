@@ -184,10 +184,37 @@ function getMasterAudioTrack() {
   return state.mixer.tracks.find((t) => !t.empty && t.audio) || null;
 }
 
+function getTrackClipBounds(track) {
+  const rawDur = track.audio && Number.isFinite(track.audio.duration) && track.audio.duration > 0
+    ? track.audio.duration
+    : 0;
+  const trimStart = Math.max(0, Number(track.trimStart || 0));
+  const effEnd = (track.trimEnd != null && Number(track.trimEnd) > trimStart + 0.05)
+    ? (rawDur > 0 ? Math.min(rawDur, Number(track.trimEnd)) : Number(track.trimEnd))
+    : rawDur;
+  const clipDur = Math.max(0, effEnd - trimStart);
+  const startOnTimeline = Math.max(0, Number(track.offset || 0));
+  const endOnTimeline = startOnTimeline + clipDur;
+  return { rawDur, trimStart, effEnd, clipDur, startOnTimeline, endOnTimeline };
+}
+
 function getCurrentMixerTime() {
-  if (state.mixer.playing && state.mixer.playOriginPerf > 0) {
-    const elapsed = ((performance.now() - state.mixer.playOriginPerf) / 1000) * (state.mixer.speed || 1.0);
-    return Math.max(0, state.mixer.playOriginTime + elapsed);
+  if (state.mixer.playing) {
+    // Use real audio hardware clock from an active playing track (zero stutter/drift!)
+    for (const t of state.mixer.tracks) {
+      if (!t.empty && t.audio && !t.audio.paused && !t.audio.seeking && t.audio.readyState >= 2) {
+        const ts = Math.max(0, Number(t.trimStart || 0));
+        const off = Math.max(0, Number(t.offset || 0));
+        const audioPos = Math.max(0, (t.audio.currentTime - ts) + off);
+        state.mixer.playOriginTime = audioPos;
+        state.mixer.playOriginPerf = performance.now();
+        return audioPos;
+      }
+    }
+    if (state.mixer.playOriginPerf > 0) {
+      const elapsed = ((performance.now() - state.mixer.playOriginPerf) / 1000) * (state.mixer.speed || 1.0);
+      return Math.max(0, state.mixer.playOriginTime + elapsed);
+    }
   }
   return Math.max(0, Number(state.mixer.currentTime || 0));
 }
@@ -2122,45 +2149,65 @@ function syncWaveformCanvasSize(track) {
   return track.waveW || w;
 }
 
+function positionTrimHandles(track, startX, clipW, totalW) {
+  if (!track.trimLeftEl || !track.trimRightEl) return;
+  const lx = Math.max(0, Math.min(totalW - 10, startX + 8));
+  const rx = Math.max(lx + 10, Math.min(totalW - 9, startX + clipW + 8 - 9));
+  track.trimLeftEl.style.left = `${lx.toFixed(1)}px`;
+  track.trimRightEl.style.left = `${rx.toFixed(1)}px`;
+  track.trimLeftEl.style.display = clipW > 14 ? "block" : "none";
+  track.trimRightEl.style.display = clipW > 14 ? "block" : "none";
+}
+
 function drawWaveform(track, progressRatio = 0, force = false) {
   const canvas = track.canvas;
   if (!canvas || !track.peaks || !track.peaks.length) return;
   const w = track.waveW || syncWaveformCanvasSize(track);
   const h = track.waveH || 36;
-  const playX = Math.floor(Math.max(0, Math.min(1, progressRatio)) * w);
-  const offVal = Math.round((Number(track.offset || 0)) * 100);
-  if (!force && track.lastPlayX === playX && track.lastOffKey === offVal) return;
-  track.lastPlayX = playX;
-  track.lastOffKey = offVal;
+  const { rawDur, trimStart, effEnd, clipDur, startOnTimeline } = getTrackClipBounds(track);
+  const trimKey = `${Math.round(startOnTimeline * 100)}_${Math.round(trimStart * 100)}_${Math.round(effEnd * 100)}`;
+  if (!force && track.lastTrimKey === trimKey && track.lastWaveW === w && track.lastWaveH === h) return;
+  track.lastTrimKey = trimKey;
+  track.lastWaveW = w;
+  track.lastWaveH = h;
 
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, w, h);
 
   const totalDur = getMasterDuration();
-  const trackDur = track.audio && Number.isFinite(track.audio.duration) && track.audio.duration > 0
-    ? track.audio.duration
-    : totalDur;
-  const shiftSec = Number(track.offset || 0);
-  const startX = totalDur > 0 ? (shiftSec / totalDur) * w : 0;
-  const clipW = totalDur > 0 && trackDur > 0 ? (trackDur / totalDur) * w : w;
+  const startX = totalDur > 0 ? (startOnTimeline / totalDur) * w : 0;
+  const effClipDur = clipDur > 0 ? clipDur : (rawDur || totalDur);
+  const clipW = totalDur > 0 && effClipDur > 0 ? (effClipDur / totalDur) * w : w;
 
-  if (Math.abs(shiftSec) >= 0.01) {
-    ctx.fillStyle = "rgba(148, 163, 184, 0.07)";
-    ctx.fillRect(Math.max(0, startX), 1, Math.min(w, startX + clipW) - Math.max(0, startX), h - 2);
-  }
+  ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(Math.max(0, startX), 2, Math.max(4, Math.min(w, startX + clipW) - Math.max(0, startX)), h - 4, 8);
+  else ctx.rect(Math.max(0, startX), 2, Math.max(4, Math.min(w, startX + clipW) - Math.max(0, startX)), h - 4);
+  ctx.fill();
+  ctx.strokeStyle = track.color || "rgba(232,156,79,0.5)";
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.globalAlpha = 1.0;
 
   const n = track.peaks.length;
-  const barW = clipW / n;
+  const startFrac = rawDur > 0 ? Math.max(0, Math.min(1, trimStart / rawDur)) : 0;
+  const endFrac = rawDur > 0 && effEnd > 0 ? Math.max(startFrac + 0.001, Math.min(1, effEnd / rawDur)) : 1;
+  const i0 = Math.floor(startFrac * n);
+  const i1 = Math.max(i0 + 1, Math.ceil(endFrac * n));
+  const sliceLen = i1 - i0;
+  const barW = clipW / sliceLen;
   const mid = h / 2;
 
-  for (let i = 0; i < n; i++) {
-    const x = startX + i * barW;
+  ctx.fillStyle = track.color || "#e89c4f";
+  for (let k = 0; k < sliceLen; k++) {
+    const x = startX + k * barW;
     if (x + barW < 0 || x > w) continue;
-    const amp = Math.max(0.08, track.peaks[i] || 0);
-    const barH = amp * (h - 6);
-    ctx.fillStyle = x <= playX ? track.color : "rgba(148, 163, 184, 0.35)";
-    ctx.fillRect(x, mid - barH / 2, Math.max(1, barW - 1), barH);
+    const amp = Math.max(0.06, track.peaks[i0 + k] || 0);
+    const barH = amp * (h - 10);
+    ctx.fillRect(x, mid - barH / 2, Math.max(1, barW - 0.8), barH);
   }
+  positionTrimHandles(track, startX, clipW, w);
 }
 
 async function loadTrackPeaks(folder, track) {
@@ -2489,6 +2536,25 @@ function createRealtimePitchShifter(ctx) {
   };
 }
 
+function updatePitchBypassRouting(semitones) {
+  const st = Math.round(Number(semitones) || 0);
+  const lastEq = state.mixer.eqNodes?.[state.mixer.eqNodes.length - 1];
+  const ps = state.mixer.pitchShifter;
+  const mg = state.mixer.masterGain;
+  if (!lastEq || !ps || !mg) return;
+  try { lastEq.disconnect(mg); } catch {}
+  try { lastEq.disconnect(ps.input); } catch {}
+  try { ps.output.disconnect(mg); } catch {}
+  if (st === 0) {
+    lastEq.connect(mg);
+    state.mixer._pitchBypassed = true;
+  } else {
+    lastEq.connect(ps.input);
+    ps.output.connect(mg);
+    state.mixer._pitchBypassed = false;
+  }
+}
+
 function ensureMasterBus() {
   const ctx = ensureAudioContext();
   if (!ctx) return null;
@@ -2512,8 +2578,6 @@ function ensureMasterBus() {
     prev.connect(node);
     prev = node;
   }
-  prev.connect(pitchShifter.input);
-  pitchShifter.output.connect(masterGain);
   masterGain.connect(ctx.destination);
 
   let analyserL = null;
@@ -2535,6 +2599,7 @@ function ensureMasterBus() {
   state.mixer.masterGain = masterGain;
   state.mixer.masterAnalyserL = analyserL;
   state.mixer.masterAnalyserR = analyserR;
+  updatePitchBypassRouting(state.mixer.pitch || 0);
   return masterInput;
 }
 
@@ -3197,6 +3262,8 @@ function collectCurrentDawState() {
       filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
       empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
       offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
+      trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
+      trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
       volume: t.volume,
       pan: t.pan || 0,
       muted: Boolean(t.muted),
@@ -3224,6 +3291,8 @@ async function saveDawStateToServer(silent = false) {
     filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
     empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
     offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
+    trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
+    trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
     instrument: t.instrument,
     octave: t.octave,
     bars: t.bars,
@@ -4085,8 +4154,8 @@ function getMasterDuration() {
       const end = Math.max(0, Number(t.offset || 0)) + Math.max(32, barsDur);
       if (end > maxDur) maxDur = end;
     } else if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > 0) {
-      const end = Math.max(0, Number(t.offset || 0)) + t.audio.duration;
-      if (end > maxDur) maxDur = end;
+      const { endOnTimeline } = getTrackClipBounds(t);
+      if (endOnTimeline > maxDur) maxDur = endOnTimeline;
     }
   }
   if (maxDur > 0) return Math.max(30, maxDur + (hasVirtual ? 0 : 12));
@@ -4094,25 +4163,26 @@ function getMasterDuration() {
 }
 
 function syncTracksToGlobalTime(globalTime, shouldPlay) {
+  const baseSpeed = state.mixer.speed || 1.0;
   for (const track of state.mixer.tracks) {
     if (!track.audio || track.empty) continue;
-    const localTime = globalTime - Number(track.offset || 0);
-    const dur = Number.isFinite(track.audio.duration) ? track.audio.duration : 0;
-    if (localTime < 0 || (dur > 0 && localTime >= dur)) {
+    const { rawDur, trimStart, effEnd, startOnTimeline, endOnTimeline } = getTrackClipBounds(track);
+    if (globalTime < startOnTimeline || (rawDur > 0 && globalTime >= endOnTimeline)) {
       if (!track.audio.paused) {
         try { track.audio.pause(); } catch {}
       }
-      try { track.audio.currentTime = localTime < 0 ? 0 : Math.max(0, dur - 0.01); } catch {}
-    } else {
-      try {
-        track.audio.playbackRate = state.mixer.speed || 1.0;
-        if (Math.abs((track.audio.currentTime || 0) - localTime) > 0.08) {
-          track.audio.currentTime = localTime;
-        }
-      } catch {}
-      if (shouldPlay && track.audio.paused) {
-        track.audio.play().catch(() => {});
+      continue;
+    }
+    const fileTarget = Math.max(trimStart, Math.min(effEnd || rawDur || 99999, trimStart + (globalTime - startOnTimeline)));
+    try {
+      track.audio.playbackRate = baseSpeed;
+      if (Math.abs((track.audio.currentTime || 0) - fileTarget) > 0.12) {
+        track.audio.currentTime = fileTarget;
+        track._lastResyncPerf = performance.now();
       }
+    } catch {}
+    if (shouldPlay && track.audio.paused) {
+      track.audio.play().catch(() => {});
     }
   }
 }
@@ -4228,7 +4298,7 @@ function updateMixerTimeline() {
     if (dom.reaperVu) dom.reaperVu.style.height = `${Math.min(100, Math.round(Math.max(pL, pR) * 180))}%`;
   }
   for (const t of state.mixer.tracks) {
-    drawWaveform(t, ratio);
+    // Do NOT redraw <canvas> waveforms at 60fps during playback -> eliminates main-thread stutter!
     // Live VU meter update via Web Audio AnalyserNode
     if (t.vuFill && t.analyser) {
       if (state.mixer.playing) {
@@ -4249,19 +4319,34 @@ function updateMixerTimeline() {
   }
 
   if (state.mixer.playing) {
+    const baseSpeed = state.mixer.speed || 1.0;
+    const nowPerf = performance.now();
     for (const t of state.mixer.tracks) {
       if (!t.audio || t.empty) continue;
-      const localTarget = cur - Number(t.offset || 0);
-      const dur = Number.isFinite(t.audio.duration) ? t.audio.duration : 0;
-      if (localTarget < 0 || (dur > 0 && localTarget >= dur)) {
+      const { rawDur, trimStart, effEnd, startOnTimeline, endOnTimeline } = getTrackClipBounds(t);
+      if (cur < startOnTimeline || (rawDur > 0 && cur >= endOnTimeline)) {
         if (!t.audio.paused) { try { t.audio.pause(); } catch {} }
         continue;
       }
+      const fileTarget = trimStart + (cur - startOnTimeline);
       if (t.audio.paused) {
-        try { t.audio.currentTime = localTarget; t.audio.playbackRate = state.mixer.speed || 1.0; } catch {}
+        try { t.audio.currentTime = Math.min(fileTarget, effEnd || fileTarget); t.audio.playbackRate = baseSpeed; } catch {}
         t.audio.play().catch(() => {});
-      } else if (Math.abs((t.audio.currentTime || 0) - localTarget) > 0.14 && !t.audio.seeking) {
-        try { t.audio.currentTime = localTarget; } catch {}
+        t._lastResyncPerf = nowPerf;
+      } else if (!t.audio.seeking) {
+        const drift = (t.audio.currentTime || 0) - fileTarget;
+        const absDrift = Math.abs(drift);
+        if (absDrift > 0.35 && (nowPerf - (t._lastResyncPerf || 0)) > 2000) {
+          try { t.audio.currentTime = fileTarget; t.audio.playbackRate = baseSpeed; } catch {}
+          t._lastResyncPerf = nowPerf;
+        } else if (absDrift > 0.06) {
+          const nextRate = baseSpeed * (drift > 0 ? 0.985 : 1.015);
+          if (Math.abs((t.audio.playbackRate || baseSpeed) - nextRate) > 0.005) {
+            try { t.audio.playbackRate = nextRate; } catch {}
+          }
+        } else if (Math.abs((t.audio.playbackRate || baseSpeed) - baseSpeed) > 0.005) {
+          try { t.audio.playbackRate = baseSpeed; } catch {}
+        }
       }
     }
     state.mixer.rafId = requestAnimationFrame(updateMixerTimeline);
@@ -4284,6 +4369,8 @@ async function exportMixerMix(format = "mp3", triggerBtn = null, sampleRate = 48
     filename: t.filename,
     volume: t.volume,
     offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
+    trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
+    trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
     pan: t.pan ?? 0,
     solo: Boolean(t.solo),
     muted: anySolo ? !(t.solo && !t.muted) : t.muted,
@@ -4578,6 +4665,7 @@ function setMixerPitch(semitones) {
   updateTransposedKeyBadge();
   try {
     ensureMasterBus();
+    updatePitchBypassRouting(st);
     if (state.mixer.pitchShifter) state.mixer.pitchShifter.setSemitones(st);
   } catch {}
   setPitchStatus(st === 0 ? "Original" : "Ao vivo ✓", st === 0 ? "" : "applied");
@@ -4690,7 +4778,7 @@ function openMixer(stemMeta) {
     let audio = null;
     if (!isEmptyTrack && !isVirtualTrack) {
       audio = new Audio(`/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`);
-      audio.preload = "metadata";
+      audio.preload = "auto";
       audio.preservesPitch = true;
       audio.addEventListener("loadedmetadata", () => {
         const dur = getMasterDuration();
@@ -4699,6 +4787,7 @@ function openMixer(stemMeta) {
           $("time-total").textContent = formatTimeDaw(dur);
           buildDawRuler(dur);
         }
+        drawWaveform(track, 0, true);
       });
     }
 
@@ -4741,6 +4830,11 @@ function openMixer(stemMeta) {
     const initMuted = savedTr ? Boolean(savedTr.muted) : false;
     const initSolo = savedTr ? Boolean(savedTr.solo) : false;
     const initOffset = Math.max(0, Math.min(600, Number(savedTr?.offset ?? stem.offset ?? 0) || 0));
+    const initTrimStart = Math.max(0, Math.min(3600, Number(savedTr?.trim_start ?? stem.trim_start ?? 0) || 0));
+    const rawTrimEnd = savedTr?.trim_end ?? stem.trim_end ?? null;
+    const initTrimEnd = (rawTrimEnd !== null && rawTrimEnd !== undefined && Number(rawTrimEnd) > initTrimStart + 0.05)
+      ? Number(rawTrimEnd)
+      : null;
 
     const slider = document.createElement("input");
     slider.type = "range";
@@ -4817,8 +4911,9 @@ function openMixer(stemMeta) {
         let lastNode = eqHigh;
         try {
           const driveNode = ctx.createWaveShaper();
-          driveNode.curve = makeDriveCurve(initFx.drive || 0);
-          driveNode.oversample = "2x";
+          const initDrive = Number(initFx.drive || 0);
+          driveNode.curve = makeDriveCurve(initDrive);
+          driveNode.oversample = initDrive > 0.01 ? "2x" : "none";
           const compNode = ctx.createDynamicsCompressor();
           const compAmt = Math.max(0, Math.min(1, Number(initFx.comp || 0)));
           compNode.threshold.value = -compAmt * 30;
@@ -4837,11 +4932,6 @@ function openMixer(stemMeta) {
           const delayWet = ctx.createGain();
           delayWet.gain.value = Math.max(0, Math.min(0.65, Number(initFx.delay || 0)));
 
-          const convolver = ctx.createConvolver();
-          convolver.buffer = getSharedReverbImpulse(ctx);
-          const reverbWet = ctx.createGain();
-          reverbWet.gain.value = Math.max(0, Math.min(0.65, Number(initFx.reverb || 0)));
-
           eqHigh.connect(driveNode);
           driveNode.connect(compNode);
           compNode.connect(dryGain);
@@ -4853,33 +4943,19 @@ function openMixer(stemMeta) {
           delayNode.connect(delayWet);
           delayWet.connect(fxSum);
 
-          compNode.connect(convolver);
-          convolver.connect(reverbWet);
-          reverbWet.connect(fxSum);
-
           const lpFilter = ctx.createBiquadFilter();
           lpFilter.type = "lowpass";
           const fNorm = Math.max(0.05, Math.min(1, Number(initFx.filter ?? 1)));
           lpFilter.frequency.value = 300 * Math.pow(20000 / 300, fNorm);
-
-          const chorusDelay = ctx.createDelay(0.06);
-          chorusDelay.delayTime.value = 0.018;
-          const chorusLfo = ctx.createOscillator();
-          chorusLfo.type = "sine"; chorusLfo.frequency.value = 1.6;
-          const chorusDepth = ctx.createGain();
-          chorusDepth.gain.value = 0.004 * Math.max(0, Math.min(1, Number(initFx.chorus || 0)));
-          const chorusWet = ctx.createGain();
-          chorusWet.gain.value = Math.max(0, Math.min(0.6, Number(initFx.chorus || 0)));
-          chorusLfo.connect(chorusDepth);
-          chorusDepth.connect(chorusDelay.delayTime);
-          chorusLfo.start();
-
-          fxSum.connect(chorusDelay);
-          chorusDelay.connect(chorusWet);
-          chorusWet.connect(lpFilter);
           fxSum.connect(lpFilter);
 
-          fxNodes = { driveNode, compNode, delayNode, delayFeedback, delayWet, convolver, reverbWet, lpFilter, chorusDelay, chorusLfo, chorusDepth, chorusWet };
+          fxNodes = {
+            ctx, compNode, fxSum, driveNode, delayNode, delayFeedback, delayWet, lpFilter,
+            convolver: null, reverbWet: null,
+            chorusDelay: null, chorusLfo: null, chorusDepth: null, chorusWet: null,
+          };
+          if (Number(initFx.reverb || 0) > 0.01) ensureTrackReverb(fxNodes, Number(initFx.reverb));
+          if (Number(initFx.chorus || 0) > 0.01) ensureTrackChorus(fxNodes, Number(initFx.chorus));
           lastNode = lpFilter;
         } catch {
           fxNodes = null;
@@ -4935,6 +5011,8 @@ function openMixer(stemMeta) {
       filename: (isEmptyTrack || isVirtualTrack) ? "" : stem.filename,
       empty: isEmptyTrack,
       offset: initOffset,
+      trimStart: initTrimStart,
+      trimEnd: initTrimEnd,
       instrument: savedTr?.instrument || stem.instrument || "piano",
       octave: Number(savedTr?.octave || stem.octave || 4),
       bars: Number(savedTr?.bars || stem.bars || 1),
@@ -5267,6 +5345,25 @@ function openMixer(stemMeta) {
         }),
       });
       menu.push({ sep: true });
+      if (!track.empty && !isVirtualTrack) {
+        menu.push({
+          icon: "✂",
+          label: "Cortar / Dividir na agulha (S)",
+          onClick: () => splitSelectedTrackAtPlayhead(track),
+        });
+        menu.push({
+          icon: "↺",
+          label: "Restaurar cortes (Trim)",
+          onClick: () => {
+            track.trimStart = 0;
+            track.trimEnd = null;
+            drawWaveform(track, 0, true);
+            saveDawStateToServer(true);
+            showToast("Cortes removidos — áudio completo restaurado!");
+          },
+        });
+        menu.push({ sep: true });
+      }
       menu.push({
         icon: "×",
         label: "Excluir Faixa",
@@ -5380,6 +5477,56 @@ function openMixer(stemMeta) {
     } else {
       waveCol.appendChild(canvas);
       waveCol.appendChild(offsetBadge);
+
+      const trimLeft = document.createElement("div");
+      trimLeft.className = "clip-trim-handle clip-trim-left";
+      trimLeft.title = "Arraste para aparar o início da faixa (Trim Esquerdo)";
+      const trimRight = document.createElement("div");
+      trimRight.className = "clip-trim-handle clip-trim-right";
+      trimRight.title = "Arraste para aparar o fim da faixa (Trim Direito)";
+      track.trimLeftEl = trimLeft;
+      track.trimRightEl = trimRight;
+
+      const wireTrimDrag = (handle, side) => {
+        let td = null;
+        handle.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault(); e.stopPropagation();
+          const b = getTrackClipBounds(track);
+          const dur = getMasterDuration();
+          if (dur <= 0 || b.rawDur <= 0) return;
+          td = {
+            id: e.pointerId, startX: e.clientX, width: canvas.getBoundingClientRect().width || 1,
+            dur, origStart: b.trimStart, origEnd: b.effEnd, origOff: b.startOnTimeline, rawDur: b.rawDur,
+          };
+          handle.classList.add("is-trimming");
+          handle.setPointerCapture?.(e.pointerId);
+        });
+        handle.addEventListener("pointermove", (e) => {
+          if (!td || e.pointerId !== td.id) return;
+          const dSec = ((e.clientX - td.startX) / td.width) * td.dur;
+          if (side === "left") {
+            const nextTrim = Math.max(0, Math.min(td.origEnd - 0.15, td.origStart + dSec));
+            track.trimStart = Math.round(nextTrim * 1000) / 1000;
+            track.offset = Math.max(0, Math.round((td.origOff + (nextTrim - td.origStart)) * 1000) / 1000);
+          } else {
+            const nextEnd = Math.max(td.origStart + 0.15, Math.min(td.rawDur, td.origEnd + dSec));
+            track.trimEnd = Math.round(nextEnd * 1000) / 1000;
+          }
+          drawWaveform(track, 0, true);
+        });
+        const endTrim = (e) => {
+          if (!td || (e && e.pointerId !== td.id)) return;
+          td = null;
+          handle.classList.remove("is-trimming");
+          saveDawStateToServer(true);
+        };
+        handle.addEventListener("pointerup", endTrim);
+        handle.addEventListener("pointercancel", endTrim);
+      };
+      wireTrimDrag(trimLeft, "left");
+      wireTrimDrag(trimRight, "right");
+      waveCol.append(trimLeft, trimRight);
     }
 
     const panKnob = createRotaryKnob({
@@ -5591,6 +5738,9 @@ function handleKeydown(e) {
     e.preventDefault();
     const sel = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey) || state.mixer.tracks[0];
     if (sel) openTrackFxWindow(sel, "rt");
+  } else if (e.code === "KeyS" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    splitSelectedTrackAtPlayhead();
   } else if (e.code === "KeyM" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     addDawMarkerAtPlayhead();
@@ -7547,26 +7697,67 @@ function createRotaryKnob({ min = 0, max = 1, value = 0, defaultValue = 0, small
   };
 }
 
+function ensureTrackReverb(fxNodes, wetVal = 0) {
+  if (!fxNodes || fxNodes.convolver || !fxNodes.ctx) return;
+  try {
+    const conv = fxNodes.ctx.createConvolver();
+    conv.buffer = getSharedReverbImpulse(fxNodes.ctx);
+    const wet = fxNodes.ctx.createGain();
+    wet.gain.value = Math.max(0, Math.min(0.65, wetVal));
+    fxNodes.compNode.connect(conv);
+    conv.connect(wet);
+    wet.connect(fxNodes.fxSum);
+    fxNodes.convolver = conv;
+    fxNodes.reverbWet = wet;
+  } catch {}
+}
+
+function ensureTrackChorus(fxNodes, wetVal = 0) {
+  if (!fxNodes || fxNodes.chorusLfo || !fxNodes.ctx) return;
+  try {
+    const ctx = fxNodes.ctx;
+    const cd = ctx.createDelay(0.06); cd.delayTime.value = 0.018;
+    const lfo = ctx.createOscillator(); lfo.type = "sine"; lfo.frequency.value = 1.6;
+    const depth = ctx.createGain(); depth.gain.value = 0.004 * Math.max(0, Math.min(1, wetVal));
+    const wet = ctx.createGain(); wet.gain.value = Math.max(0, Math.min(0.6, wetVal));
+    lfo.connect(depth);
+    depth.connect(cd.delayTime);
+    lfo.start();
+    fxNodes.fxSum.connect(cd);
+    cd.connect(wet);
+    wet.connect(fxNodes.lpFilter);
+    fxNodes.chorusDelay = cd;
+    fxNodes.chorusLfo = lfo;
+    fxNodes.chorusDepth = depth;
+    fxNodes.chorusWet = wet;
+  } catch {}
+}
+
 function applyTrackFx(track) {
   if (!track || !track.fx) return;
   const fx = track.fx;
   const bypass = Boolean(track.fxBypass);
   if (track.fxNodes) {
     try {
-      track.fxNodes.driveNode.curve = makeDriveCurve(bypass ? 0 : (fx.drive || 0));
+      const drv = bypass ? 0 : (fx.drive || 0);
+      track.fxNodes.driveNode.curve = makeDriveCurve(drv);
+      track.fxNodes.driveNode.oversample = drv > 0.01 ? "2x" : "none";
       const compAmt = bypass ? 0 : Math.max(0, Math.min(1, Number(fx.comp || 0)));
       smoothParam(track.fxNodes.compNode.threshold, -compAmt * 30, 0.02);
       smoothParam(track.fxNodes.compNode.ratio, 1 + compAmt * 11, 0.02);
       const dly = bypass ? 0 : Math.max(0, Math.min(0.65, Number(fx.delay || 0)));
       smoothParam(track.fxNodes.delayWet.gain, dly, 0.02);
       if (track.fxNodes.delayFeedback) smoothParam(track.fxNodes.delayFeedback.gain, dly > 0.01 ? 0.34 : 0, 0.025);
-      smoothParam(track.fxNodes.reverbWet.gain, bypass ? 0 : Math.max(0, Math.min(0.65, Number(fx.reverb || 0))), 0.025);
+      const rev = bypass ? 0 : Math.max(0, Math.min(0.65, Number(fx.reverb || 0)));
+      if (rev > 0.01) ensureTrackReverb(track.fxNodes, rev);
+      if (track.fxNodes.reverbWet) smoothParam(track.fxNodes.reverbWet.gain, rev, 0.025);
       if (track.fxNodes.lpFilter) {
         const fNorm = bypass ? 1 : Math.max(0.05, Math.min(1, Number(fx.filter ?? 1)));
         smoothParam(track.fxNodes.lpFilter.frequency, 300 * Math.pow(20000 / 300, fNorm), 0.02);
       }
+      const ch = bypass ? 0 : Math.max(0, Math.min(0.6, Number(fx.chorus || 0)));
+      if (ch > 0.01) ensureTrackChorus(track.fxNodes, ch);
       if (track.fxNodes.chorusWet && track.fxNodes.chorusDepth) {
-        const ch = bypass ? 0 : Math.max(0, Math.min(0.6, Number(fx.chorus || 0)));
         smoothParam(track.fxNodes.chorusWet.gain, ch, 0.02);
         smoothParam(track.fxNodes.chorusDepth.gain, 0.004 * ch, 0.02);
       }
@@ -7797,6 +7988,56 @@ function openTrackFxWindow(track, initialTab = "rt") {
     const eqEl = $("fx-win-eq-grid");
     eqEl?.classList.add("fw-highlight");
     setTimeout(() => eqEl?.classList.remove("fw-highlight"), 650);
+  }
+}
+
+async function splitSelectedTrackAtPlayhead(explicitTrack = null) {
+  const tr = explicitTrack
+    || state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey && !t.empty && t.audio)
+    || state.mixer.tracks.find((t) => !t.empty && t.audio);
+  if (!tr || tr.empty || !tr.audio) {
+    showToast("Selecione uma faixa de áudio para cortar.", "info");
+    return;
+  }
+  const cutTimeline = getCurrentMixerTime();
+  const { trimStart, effEnd, startOnTimeline, endOnTimeline } = getTrackClipBounds(tr);
+  if (cutTimeline <= startOnTimeline + 0.08 || (endOnTimeline > 0 && cutTimeline >= endOnTimeline - 0.08)) {
+    showToast("Posicione a agulha dentro do áudio da faixa selecionada e aperte S para cortar.", "info");
+    return;
+  }
+  const localCut = Math.round((trimStart + (cutTimeline - startOnTimeline)) * 1000) / 1000;
+  const origTrimEnd = tr.trimEnd != null ? tr.trimEnd : (effEnd > 0 ? Math.round(effEnd * 1000) / 1000 : null);
+  const idx = state.mixer.tracks.indexOf(tr);
+  if (idx < 0) return;
+
+  tr.trimEnd = localCut;
+  const baseLabel = String(tr.label || "Faixa").replace(/\s*\(Parte\s+\d+\)$/i, "");
+  const part2 = {
+    key: `${tr.key}_cut_${Date.now().toString(36)}`,
+    kind: "audio",
+    label: `${baseLabel} (Parte 2)`,
+    filename: tr.filename,
+    empty: false,
+    offset: Math.round(cutTimeline * 1000) / 1000,
+    trimStart: localCut,
+    trimEnd: origTrimEnd,
+    volume: tr.volume,
+    pan: tr.pan || 0,
+    muted: Boolean(tr.muted),
+    solo: Boolean(tr.solo),
+    eqGains: [...(tr.eqGains || [0, 0, 0])],
+    fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, tr.fx || {}),
+  };
+  state.mixer.tracks.splice(idx + 1, 0, part2);
+  const savedOk = await saveDawStateToServer(true);
+  if (savedOk && state.mixer.folder) {
+    const meta = (state.library.stems || []).find((s) => s.folder === state.mixer.folder);
+    const keepTime = cutTimeline;
+    if (meta) {
+      openMixer(meta);
+      seekMixerTo(keepTime);
+    }
+    showToast(`Faixa cortada em ${formatTimeDaw(cutTimeline)}! Mova ou exclua qualquer parte.`);
   }
 }
 
@@ -8058,6 +8299,7 @@ function initFloatingFxWindow() {
     dockRes.addEventListener("pointercancel", endD);
   }
 
+  $("btn-daw-split-track")?.addEventListener("click", () => splitSelectedTrackAtPlayhead());
   $("daw-timeline-scroll")?.addEventListener("wheel", (e) => {
     if (e.ctrlKey && !e.shiftKey) {
       e.preventDefault();

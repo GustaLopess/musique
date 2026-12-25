@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.5.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.5.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.5.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.5.0";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.6.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.6.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.6.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.6.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.5.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.6.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -552,6 +552,9 @@
                 <span class="daw-tb-sep" aria-hidden="true"></span>
                 <button type="button" id="btn-daw-add-marker" class="daw-icon-btn" data-tip="Criar marcador na agulha • M" aria-label="Criar marcador">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1Z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                </button>
+                <button type="button" id="btn-daw-split-track" class="daw-icon-btn" data-tip="Cortar / Dividir faixa selecionada na agulha • S" aria-label="Cortar faixa">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
                 </button>
                 <button type="button" id="btn-daw-snap-toggle" class="daw-icon-btn is-active" data-tip="Snap à Grade (lig/desl) • G (Alt = livre)" aria-label="Snap à grade" aria-pressed="true">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/></svg>
@@ -1175,7 +1178,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.5.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.6.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1261,7 +1264,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.5.0</h3>
+                  <h3>Novidades da v5.6.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1508,8 +1511,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.5.0</span>
+            <span class="mode-badge">v5.6.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Fim definitivo das picotadas de áudio:</strong> o transporte agora acompanha o relógio nativo do próprio áudio (zero hard-seeks!), faz micro-ajuste suave de velocidade quando necessário, carrega Reverb/Chorus <strong>sob demanda</strong> (economia de ~80% de CPU), aplica <strong>bypass real</strong> no WSOLA quando o tom está em <code>0 st</code> e para de redesenhar todos os canvas de waveform a 60fps durante o Play.</li>
+            <li><strong>Cortar / Dividir faixas estilo REAPER (<code>S</code> ou botão Tesoura ✂):</strong> posicione a agulha dentro de qualquer faixa de áudio e aperte <code>S</code> (ou use o menu de contexto) para dividir em duas partes independentes — você pode mover, mutar ou excluir uma parte sem perder o arquivo da outra!</li>
+            <li><strong>Trim visual nas bordas do clipe:</strong> arraste a borda esquerda ou direita de qualquer waveform para aparar o início/fim da faixa com precisão, salvo no projeto e respeitado na exportação FFmpeg.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.5.0</span>
           </div>
           <ul>
             <li><strong>Zoom Horizontal (100%–800%) + Zoom Vertical (62–180px) + Tudo Redimensionável:</strong> use <code>Ctrl+Scroll</code> para zoom horizontal, <code>Alt+Scroll</code> (ou botões <code>84px</code>) para esticar verticalmente, arraste a <strong>borda inferior de cada faixa</strong> para redimensioná-la individualmente, arraste a divisória das tracks (TCP) e a borda superior do Dock!</li>
@@ -2159,6 +2172,7 @@
         <div class="shortcuts-col">
           <h4>Faixas, Edição &amp; Painéis</h4>
           <div class="sc-row"><kbd>F</kbd><span>Abrir janela FX da faixa selecionada</span></div>
+          <div class="sc-row"><kbd>S</kbd><span>Cortar / Dividir faixa na agulha</span></div>
           <div class="sc-row"><kbd>G</kbd><span>Ligar / Desligar Snap à Grade</span></div>
           <div class="sc-row"><kbd>Alt</kbd> + Arraste<span>Mover livremente sem Snap</span></div>
           <div class="sc-row"><kbd>M</kbd><span>Criar marcador na agulha</span></div>
@@ -2190,7 +2204,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=5.5.0"></script>
-  <script src="/static/studio_pro.js?v=5.5.0"></script>
+  <script src="/static/app.js?v=5.6.0"></script>
+  <script src="/static/studio_pro.js?v=5.6.0"></script>
 </body>
 </html>

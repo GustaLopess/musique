@@ -59,7 +59,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.5.0")
+app = FastAPI(title="Musique", version="5.6.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -212,6 +212,8 @@ class MixerTrackSetting(BaseModel):
     eq: list[float] | None = None
     empty: bool = False
     offset: float = 0.0
+    trim_start: float = 0.0
+    trim_end: float | None = None
 
 
 class MixerExportRequest(BaseModel):
@@ -3501,6 +3503,12 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
         cmd.extend(["-i", str(track_path)])
         vol = max(0.0, min(2.0, float(tr.volume)))
         t_chain = [f"volume={vol:.4f}"]
+        t_start = max(0.0, min(3600.0, float(tr.trim_start or 0.0)))
+        t_end = float(tr.trim_end) if tr.trim_end is not None else None
+        if t_end is not None and t_end > t_start + 0.05:
+            t_chain.insert(0, f"atrim=start={t_start:.4f}:end={t_end:.4f},asetpts=PTS-STARTPTS")
+        elif t_start > 0.005:
+            t_chain.insert(0, f"atrim=start={t_start:.4f},asetpts=PTS-STARTPTS")
         offset_sec = max(-300.0, min(300.0, float(tr.offset or 0.0)))
         if offset_sec < -0.005:
             t_chain.append(f"atrim=start={abs(offset_sec):.4f},asetpts=PTS-STARTPTS")
@@ -4249,6 +4257,19 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                 if sf.is_file():
                     sz = sf.stat().st_size
                     total_sz += sz
+                    try:
+                        ts_val = max(0.0, min(3600.0, round(float(s.get("trim_start") or 0.0), 3)))
+                    except (TypeError, ValueError):
+                        ts_val = 0.0
+                    raw_te = s.get("trim_end")
+                    te_val: float | None = None
+                    if raw_te is not None:
+                        try:
+                            cand_te = round(float(raw_te), 3)
+                            if cand_te > ts_val + 0.05:
+                                te_val = min(3600.0, cand_te)
+                        except (TypeError, ValueError):
+                            te_val = None
                     cleaned_stems.append({
                         "key": key,
                         "label": label,
@@ -4257,6 +4278,8 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                         "empty": False,
                         "kind": "audio",
                         "offset": offset_val,
+                        "trim_start": ts_val,
+                        "trim_end": te_val,
                     })
         meta["stems"] = cleaned_stems
         meta["total_size_bytes"] = total_sz
