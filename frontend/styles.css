@@ -10333,6 +10333,35 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
   width: 100%;
 }
 
+/* ==================== V5.10.2 RECORD ARM & LIVE INPUT MONITOR ==================== */
+.ms-btn-arm {
+  color: #f87171;
+  font-size: 0.72rem;
+}
+
+.ms-btn-arm.is-armed {
+  background: #dc2626 !important;
+  border-color: #ef4444 !important;
+  color: #fff !important;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.55);
+}
+
+.stem-strip.is-armed-track {
+  box-shadow: inset 3px 0 0 #ef4444;
+  background: color-mix(in srgb, rgba(239, 68, 68, 0.08) 100%, var(--surface));
+}
+
+.ms-btn-mon {
+  font-size: 0.68rem;
+}
+
+.ms-btn-mon.is-monitor-on {
+  background: color-mix(in srgb, var(--accent) 26%, transparent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 /* Detached Piano Roll & Drum window inner overflow + resize safety */
 .dock-pane.daw-detached-win .pr-viewport,
 .dock-pane.daw-detached-win .drum-grid-wrap {

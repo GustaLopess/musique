@@ -1,4 +1,4 @@
-const CACHE_NAME = "musique-web-v5.10.1";
+const CACHE_NAME = "musique-web-v5.10.2";
 const SHELL = [
   "./",
   "./index.html",

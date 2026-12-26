@@ -1,7 +1,7 @@
 {
-  "version": "5.10.1",
-  "tag": "v5.10.1",
-  "notes": "Correção completa de entradas e saídas de Áudio/MIDI (setSinkId real na saída, getUserMedia na entrada e salvamento automático sincronizado entre Configurações e DAW) + barra de gravação (REC) sincronizada em 60fps com a agulha real da música, exibindo o tempo atual e com auto-scroll horizontal.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.1/Musique-Setup.exe"
+  "version": "5.10.2",
+  "tag": "v5.10.2",
+  "notes": "Novos botões em cada faixa da DAW: Armar Gravação (●) para escolher exatamente onde gravar e evitar sobrescrever outra faixa por acidente (com confirmação caso já tenha áudio), e Monitor ao vivo (🎧) para se ouvir antes de gravar.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.2/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.2/Musique-Setup.exe"
 }

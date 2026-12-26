@@ -3981,7 +3981,13 @@ function createCleanEmptyTrackStrip(stem, stemIdx) {
 
   const muteBtn = document.createElement("button"); muteBtn.type = "button"; muteBtn.className = "ms-btn"; muteBtn.textContent = "M"; muteBtn.title = "Silenciar (Mute)";
   const soloBtn = document.createElement("button"); soloBtn.type = "button"; soloBtn.className = "ms-btn"; soloBtn.textContent = "S"; soloBtn.title = "Solo";
-  const msBtns = document.createElement("div"); msBtns.className = "ms-btns"; msBtns.append(muteBtn, soloBtn);
+  const armBtn = document.createElement("button"); armBtn.type = "button"; armBtn.className = "ms-btn ms-btn-arm"; armBtn.textContent = "●"; armBtn.title = "Armar faixa para gravação (evita sobrescrever outra faixa)";
+  const monBtn = document.createElement("button"); monBtn.type = "button"; monBtn.className = "ms-btn ms-btn-mon"; monBtn.textContent = "🎧"; monBtn.title = "Monitor de entrada ao vivo (se ouvir antes de gravar)";
+  armBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  monBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  armBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleTrackRecordArm(track); });
+  monBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleTrackInputMonitor(track); });
+  const msBtns = document.createElement("div"); msBtns.className = "ms-btns"; msBtns.append(armBtn, monBtn, muteBtn, soloBtn);
   const dbEl = document.createElement("span"); dbEl.className = "db-readout"; dbEl.textContent = "Vazia";
   const headBottom = document.createElement("div"); headBottom.className = "track-head-row-btns";
   headBottom.append(msBtns, dbEl);
@@ -5578,7 +5584,29 @@ function openMixer(stemMeta) {
     soloBtn.className = "ms-btn";
     soloBtn.textContent = "S";
     soloBtn.title = "Ouvir só esta faixa (Solo)";
-    msBtns.append(muteBtn, soloBtn);
+    const armBtn = document.createElement("button");
+    armBtn.type = "button";
+    armBtn.className = "ms-btn ms-btn-arm";
+    armBtn.textContent = "●";
+    armBtn.title = "Armar faixa para gravação (evita sobrescrever outra faixa)";
+    const monBtn = document.createElement("button");
+    monBtn.type = "button";
+    monBtn.className = "ms-btn ms-btn-mon";
+    monBtn.textContent = "🎧";
+    monBtn.title = "Monitor de entrada ao vivo (se ouvir antes de gravar)";
+    armBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    monBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    armBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const trObj = state.mixer.tracks.find((x) => x.key === stem.key);
+      if (trObj) toggleTrackRecordArm(trObj);
+    });
+    monBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const trObj = state.mixer.tracks.find((x) => x.key === stem.key);
+      if (trObj) toggleTrackInputMonitor(trObj);
+    });
+    msBtns.append(armBtn, monBtn, muteBtn, soloBtn);
 
     const savedTr = savedTracksMap[String(stem.key || "").toLowerCase()]
       || savedTracksMap[String(stem.filename || "").replace(/\.[^.]+$/, "").toLowerCase()]
@@ -9699,6 +9727,84 @@ function _setRecUiState(active, targetTrack = null, startedAtMs = 0) {
   state.mixer.recRafId = requestAnimationFrame(tickRec);
 }
 
+function toggleTrackRecordArm(track) {
+  if (!track) return;
+  const already = state.mixer.armedTrackKey === track.key;
+  state.mixer.armedTrackKey = already ? "" : track.key;
+  document.querySelectorAll(".ms-btn-arm.is-armed").forEach((b) => b.classList.remove("is-armed"));
+  document.querySelectorAll(".stem-strip.is-armed-track").forEach((el) => el.classList.remove("is-armed-track"));
+  if (!already) {
+    track.stripEl?.querySelector(".ms-btn-arm")?.classList.add("is-armed");
+    track.stripEl?.classList.add("is-armed-track");
+    state.mixer.selectedTrackKey = track.key;
+    showToast(`Faixa "${track.label}" armada para gravação (●).`, "info");
+  } else {
+    showToast(`Gravação desarmada em "${track.label}".`, "info");
+  }
+}
+
+function stopInputMonitor() {
+  if (state.mixer.monitorStream) {
+    try { state.mixer.monitorStream.getTracks().forEach((t) => t.stop()); } catch {}
+    state.mixer.monitorStream = null;
+  }
+  if (state.mixer.monitorSrcNode) {
+    try { state.mixer.monitorSrcNode.disconnect(); } catch {}
+    state.mixer.monitorSrcNode = null;
+  }
+  if (state.mixer.monitorGainNode) {
+    try { state.mixer.monitorGainNode.disconnect(); } catch {}
+    state.mixer.monitorGainNode = null;
+  }
+  state.mixer.monitorTrackKey = "";
+  document.querySelectorAll(".ms-btn-mon.is-monitor-on").forEach((b) => b.classList.remove("is-monitor-on"));
+}
+
+async function toggleTrackInputMonitor(track) {
+  if (!track) return;
+  if (state.mixer.monitorTrackKey === track.key) {
+    stopInputMonitor();
+    showToast("Monitor de entrada desativado.", "info");
+    return;
+  }
+  stopInputMonitor();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showToast("Microfone não disponível neste navegador.", "error");
+    return;
+  }
+  try {
+    const devConstraint = (await window.MusiqueStudioPro?.getPreferredAudioInputConstraint?.()) || {};
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }, devConstraint),
+      });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!state.mixer.audioCtx) state.mixer.audioCtx = new Ctx({ latencyHint: "interactive" });
+    const ctx = state.mixer.audioCtx;
+    if (ctx.state === "suspended") await ctx.resume();
+    await window.MusiqueStudioPro?.applyAudioOutputDevice?.(null, false);
+    const src = ctx.createMediaStreamSource(stream);
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0, Math.min(1.5, Number(track.volume ?? 0.85)));
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    state.mixer.monitorStream = stream;
+    state.mixer.monitorSrcNode = src;
+    state.mixer.monitorGainNode = gain;
+    state.mixer.monitorTrackKey = track.key;
+    track.stripEl?.querySelector(".ms-btn-mon")?.classList.add("is-monitor-on");
+    showToast(`🎧 Monitor ativo em "${track.label}" (use fones para evitar microfonia!).`, "info");
+  } catch (err) {
+    showToast(`Não foi possível ativar monitor: ${err.message}`, "error");
+  }
+}
+
 async function toggleDawRecording() {
   if (state.mixer.recording) {
     state.mixer.recording = false;
@@ -9717,10 +9823,22 @@ async function toggleDawRecording() {
     showToast("Microfone não disponível neste navegador.", "error");
     return;
   }
-  const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
-  const targetTrack = (selTrack && selTrack.empty)
-    ? selTrack
-    : (state.mixer.tracks.find((t) => t.empty) || null);
+  const armedTrack = state.mixer.armedTrackKey
+    ? state.mixer.tracks.find((t) => t.key === state.mixer.armedTrackKey)
+    : null;
+  let targetTrack = null;
+  if (armedTrack) {
+    if (!armedTrack.empty && armedTrack.filename) {
+      const okOverwrite = window.confirm(`A faixa armada "${armedTrack.label}" já possui áudio.\n\nDeseja substituir a mídia desta faixa?`);
+      if (!okOverwrite) return;
+    }
+    targetTrack = armedTrack;
+  } else {
+    const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
+    targetTrack = (selTrack && selTrack.empty)
+      ? selTrack
+      : (state.mixer.tracks.find((t) => t.empty) || null);
+  }
   const recStartTime = Math.max(0, Math.round(getCurrentMixerTime() * 1000) / 1000);
   try {
     const devConstraint = (await window.MusiqueStudioPro?.getPreferredAudioInputConstraint?.()) || {};
