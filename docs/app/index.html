@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.10.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.10.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.10.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.10.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.10.1" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.10.1" />
+  <link rel="stylesheet" href="./styles.css?v=5.10.1" />
+  <script>window.__MUSIQUE_VERSION__ = "5.10.1";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.10.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.10.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1245,7 +1245,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.10.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.10.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1331,7 +1331,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.10.0</h3>
+                  <h3>Novidades da v5.10.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1578,8 +1578,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.10.0</span>
+            <span class="mode-badge">v5.10.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Entradas e saídas de Áudio aplicadas de verdade:</strong> a saída escolhida agora muda o áudio real via <code>setSinkId</code> (no motor WebAudio e nas faixas da DAW), e a entrada escolhida é respeitada automaticamente ao gravar.</li>
+            <li><strong>Salvamento automático e sincronizado (Áudio &amp; MIDI):</strong> trocar qualquer seletor de entrada, saída, driver, sample rate, buffer ou dispositivo MIDI já salva na hora (backend + <code>localStorage</code>) e sincroniza entre a tela de Configurações e o painel da DAW.</li>
+            <li><strong>Barra de gravação (REC) travada na música:</strong> agora acompanha a agulha real em 60fps (mostrando o minuto/segundo atual dentro da barra) com auto-scroll horizontal automático para você saber exatamente que parte está gravando.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.10.0</span>
           </div>
           <ul>
             <li><strong>Tela cheia responsiva (<code>100dvh</code>):</strong> corrigido o corte na parte inferior da DAW em diferentes resoluções e escalas de tela.</li>
@@ -2400,8 +2410,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.10.0"></script>
-  <script src="./app.js?v=5.10.0"></script>
-  <script src="./studio_pro.js?v=5.10.0"></script>
+  <script src="./web_shim.js?v=5.10.1"></script>
+  <script src="./app.js?v=5.10.1"></script>
+  <script src="./studio_pro.js?v=5.10.1"></script>
 </body>
 </html>

@@ -9642,6 +9642,10 @@ function _setRecUiState(active, targetTrack = null, startedAtMs = 0) {
     clearInterval(state.mixer.recTimerId);
     state.mixer.recTimerId = null;
   }
+  if (state.mixer.recRafId) {
+    cancelAnimationFrame(state.mixer.recRafId);
+    state.mixer.recRafId = null;
+  }
   if (!active) return;
 
   if (timerEl) timerEl.textContent = "0:00";
@@ -9651,25 +9655,48 @@ function _setRecUiState(active, targetTrack = null, startedAtMs = 0) {
   if (targetTrack?.waveColEl) {
     liveBar = document.createElement("div");
     liveBar.className = "daw-live-rec-bar";
-    liveBar.textContent = "● REC";
+    liveBar.textContent = `● REC ${formatTimeDaw(startTimelineSec)}`;
     const viewDur = Math.max(1, getTimelineViewDuration());
-    liveBar.style.left = `${Math.max(0, Math.min(98, (startTimelineSec / viewDur) * 100)).toFixed(2)}%`;
-    liveBar.style.width = "1%";
+    liveBar.style.left = `${Math.max(0, Math.min(99, (startTimelineSec / viewDur) * 100)).toFixed(3)}%`;
+    liveBar.style.width = "0.4%";
     targetTrack.waveColEl.appendChild(liveBar);
   }
-  state.mixer.recTimerId = setInterval(() => {
+  const scrollWrap = document.querySelector(".daw-timeline-scroll");
+  let lastLabelSec = -1;
+  const tickRec = () => {
+    if (!state.mixer.recording) return;
     const elapsedSec = Math.max(0, (Date.now() - startedAtMs) / 1000);
+    const curPlaySec = state.mixer.playing ? Math.max(startTimelineSec, getCurrentMixerTime()) : (startTimelineSec + elapsedSec);
     const m = Math.floor(elapsedSec / 60);
     const s = Math.floor(elapsedSec % 60);
-    if (timerEl) timerEl.textContent = `${m}:${String(s).padStart(2, "0")}`;
+    if (timerEl && s !== lastLabelSec) {
+      lastLabelSec = s;
+      timerEl.textContent = `${m}:${String(s).padStart(2, "0")}`;
+      if (liveBar) liveBar.textContent = `● REC ${formatTimeDaw(curPlaySec)}`;
+    }
     if (liveBar) {
       const viewDur = Math.max(1, getTimelineViewDuration());
-      const leftPct = Math.max(0, Math.min(98, (startTimelineSec / viewDur) * 100));
-      const widthPct = Math.max(0.8, Math.min(100 - leftPct, (elapsedSec / viewDur) * 100));
-      liveBar.style.left = `${leftPct.toFixed(2)}%`;
-      liveBar.style.width = `${widthPct.toFixed(2)}%`;
+      const leftPct = Math.max(0, Math.min(99, (startTimelineSec / viewDur) * 100));
+      const rightPct = Math.max(leftPct + 0.35, Math.min(100, (curPlaySec / viewDur) * 100));
+      liveBar.style.left = `${leftPct.toFixed(3)}%`;
+      liveBar.style.width = `${Math.max(0.35, rightPct - leftPct).toFixed(3)}%`;
+      // Auto-scroll timeline horizontally so the user always sees where they are in the song
+      if (scrollWrap && targetTrack?.waveColEl) {
+        const laneW = targetTrack.waveColEl.getBoundingClientRect().width || 0;
+        const headOffset = targetTrack.waveColEl.offsetLeft || 0;
+        if (laneW > 0) {
+          const playX = headOffset + (rightPct / 100) * laneW;
+          const viewL = scrollWrap.scrollLeft;
+          const viewR = viewL + scrollWrap.clientWidth;
+          if (playX > viewR - 90 || playX < viewL + 40) {
+            scrollWrap.scrollLeft = Math.max(0, playX - scrollWrap.clientWidth * 0.45);
+          }
+        }
+      }
     }
-  }, 200);
+    state.mixer.recRafId = requestAnimationFrame(tickRec);
+  };
+  state.mixer.recRafId = requestAnimationFrame(tickRec);
 }
 
 async function toggleDawRecording() {
@@ -9696,9 +9723,17 @@ async function toggleDawRecording() {
     : (state.mixer.tracks.find((t) => t.empty) || null);
   const recStartTime = Math.max(0, Math.round(getCurrentMixerTime() * 1000) / 1000);
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    const devConstraint = (await window.MusiqueStudioPro?.getPreferredAudioInputConstraint?.()) || {};
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }, devConstraint),
+      });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    }
     const rec = new MediaRecorder(stream);
     state.mixer.recStream = stream;
     state.mixer.mediaRecorder = rec;

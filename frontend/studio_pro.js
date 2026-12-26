@@ -1503,10 +1503,97 @@
     if (current && [...el.options].some((o) => o.value === current)) el.value = current;
   }
 
+  async function resolveMediaDeviceId(kind, label) {
+    if (!label || !navigator.mediaDevices?.enumerateDevices) return "";
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const target = String(label).trim().toLowerCase();
+      const candidates = devs.filter((d) => d.kind === kind && d.deviceId);
+      const exact = candidates.find((d) => (d.label || "").trim().toLowerCase() === target);
+      if (exact) return exact.deviceId;
+      const partial = candidates.find((d) => {
+        const dl = (d.label || "").trim().toLowerCase();
+        return dl && (dl.includes(target) || target.includes(dl));
+      });
+      return partial ? partial.deviceId : "";
+    } catch {
+      return "";
+    }
+  }
+
+  async function applyAudioOutputDevice(outputLabel = null, notify = false) {
+    const label = outputLabel !== null
+      ? String(outputLabel || "")
+      : String(pro.audioSettings?.audio_output || "");
+    const targetId = label ? await resolveMediaDeviceId("audiooutput", label) : "";
+    const sinkId = targetId || "";
+    let applied = false;
+    try {
+      const ctx = app().state?.mixer?.audioCtx || pro.ctx;
+      if (ctx && typeof ctx.setSinkId === "function") {
+        await ctx.setSinkId(sinkId);
+        applied = true;
+      }
+    } catch {}
+    try {
+      const tracks = app().state?.mixer?.tracks || [];
+      for (const t of tracks) {
+        if (t?.audio && typeof t.audio.setSinkId === "function") {
+          await t.audio.setSinkId(sinkId).catch(() => {});
+          applied = true;
+        }
+      }
+    } catch {}
+    if (notify) {
+      app().showToast?.(
+        applied
+          ? (label ? `Saída alterada para: ${label}` : "Saída restaurada para: Padrão do sistema")
+          : (label ? `Saída salva: ${label} (será aplicada ao tocar áudio)` : "Saída salva: Padrão do sistema"),
+        "info",
+      );
+    }
+    return applied;
+  }
+
+  async function getPreferredAudioInputConstraint() {
+    const label = String(pro.audioSettings?.audio_input || "").trim();
+    if (!label) return {};
+    const id = await resolveMediaDeviceId("audioinput", label);
+    if (!id) return {};
+    return { deviceId: { ideal: id } };
+  }
+
+  function _syncAudioSettingSelects(s) {
+    [
+      ["settings-audio-driver", "settings-asio-driver", "settings-audio-in", "settings-audio-out", "settings-sample-rate", "settings-buffer-size"],
+      ["proj-cfg-driver", "proj-cfg-asio", "proj-cfg-audio-in", "proj-cfg-audio-out", "proj-cfg-sr", "proj-cfg-buffer"],
+    ].forEach(([drvId, asioId, inId, outId, srId, bsId]) => {
+      if ($(drvId) && s.audio_driver) $(drvId).value = s.audio_driver;
+      if ($(asioId) && s.asio_driver !== undefined && [...$(asioId).options].some((o) => o.value === s.asio_driver)) $(asioId).value = s.asio_driver;
+      if ($(inId) && s.audio_input !== undefined) {
+        if (s.audio_input && ![...$(inId).options].some((o) => o.value === s.audio_input)) {
+          const o = document.createElement("option"); o.value = s.audio_input; o.textContent = s.audio_input; $(inId).appendChild(o);
+        }
+        $(inId).value = s.audio_input || "";
+      }
+      if ($(outId) && s.audio_output !== undefined) {
+        if (s.audio_output && ![...$(outId).options].some((o) => o.value === s.audio_output)) {
+          const o = document.createElement("option"); o.value = s.audio_output; o.textContent = s.audio_output; $(outId).appendChild(o);
+        }
+        $(outId).value = s.audio_output || "";
+      }
+      if ($(srId) && s.sample_rate) $(srId).value = String(s.sample_rate);
+      if ($(bsId) && s.buffer_size) $(bsId).value = String(s.buffer_size);
+    });
+  }
+
   async function loadAudioDevices(refresh = false) {
     try {
       const d = await app().apiJson(`/api/audio/devices${refresh ? "?refresh=true" : ""}`);
-      const s = d.settings || {};
+      let localBackup = {};
+      try { localBackup = JSON.parse(localStorage.getItem("musique_audio_settings_v1") || "{}"); } catch {}
+      const s = Object.assign({}, localBackup, d.settings || {});
+      pro.audioSettings = s;
       const asioList = Array.isArray(d.asio_drivers) ? d.asio_drivers : [];
       const hwList = Array.isArray(d.hardware_devices) ? d.hardware_devices : [];
       let inputs = [...hwList];
@@ -1521,6 +1608,9 @@
           });
         } catch {}
       }
+      // Ensure saved device stays selectable even if currently unplugged
+      if (s.audio_input && !inputs.includes(s.audio_input)) inputs.unshift(s.audio_input);
+      if (s.audio_output && !outputs.includes(s.audio_output)) outputs.unshift(s.audio_output);
 
       [
         ["settings-audio-driver", "settings-asio-driver", "settings-audio-in", "settings-audio-out", "settings-sample-rate", "settings-buffer-size"],
@@ -1536,17 +1626,19 @@
 
       pro.projectConfig.sample_rate = Number(s.sample_rate || 48000);
       updateLcd();
+      if (s.audio_output) applyAudioOutputDevice(s.audio_output, false);
       if ($("settings-asio-status")) {
         $("settings-asio-status").textContent = asioList.length
           ? `${asioList.length} driver(s) ASIO detectado(s): ${asioList.join(", ")}`
           : "Nenhum driver ASIO no Registro do Windows — usando WASAPI/DirectSound.";
       }
-      if (refresh) app().showToast?.(`Drivers atualizados (${asioList.length} ASIO).`);
+      if (refresh) app().showToast?.(`Drivers atualizados (${asioList.length} ASIO • ${inputs.length} ent. • ${outputs.length} saí.).`);
     } catch {}
   }
 
-  async function saveAudioSettings(prefix = "settings") {
+  async function saveAudioSettings(prefix = "settings", silent = false) {
     const isProj = prefix === "proj-cfg";
+    const prevOut = String(pro.audioSettings?.audio_output || "");
     const payload = {
       audio_driver: $(isProj ? "proj-cfg-driver" : "settings-audio-driver")?.value || "WASAPI",
       asio_driver: $(isProj ? "proj-cfg-asio" : "settings-asio-driver")?.value || "",
@@ -1555,6 +1647,9 @@
       sample_rate: Number($(isProj ? "proj-cfg-sr" : "settings-sample-rate")?.value || 48000),
       buffer_size: Number($(isProj ? "proj-cfg-buffer" : "settings-buffer-size")?.value || 256),
     };
+    pro.audioSettings = Object.assign({}, pro.audioSettings, payload);
+    try { localStorage.setItem("musique_audio_settings_v1", JSON.stringify(pro.audioSettings)); } catch {}
+    _syncAudioSettingSelects(payload);
     try {
       await app().apiJson("/api/audio/settings", {
         method: "POST",
@@ -1563,7 +1658,11 @@
       });
       pro.projectConfig.sample_rate = payload.sample_rate;
       updateLcd();
-      if (!isProj) app().showToast?.("Configurações de Áudio / ASIO salvas!");
+      const outChanged = payload.audio_output !== prevOut;
+      if (outChanged || !silent) {
+        await applyAudioOutputDevice(payload.audio_output, outChanged);
+      }
+      if (!isProj && !silent && !outChanged) app().showToast?.("Configurações de Áudio / ASIO salvas!");
     } catch (err) {
       app().showToast?.(err.message || "Falha ao salvar áudio.", "error");
     }
@@ -2060,6 +2159,10 @@
     if ($("proj-cfg-midi-sustain")) $("proj-cfg-midi-sustain").checked = mc.sustain !== false;
     if ($("proj-cfg-midi-thru")) $("proj-cfg-midi-thru").checked = Boolean(mc.thru);
     if ($("proj-cfg-midi-cc")) $("proj-cfg-midi-cc").checked = mc.cc_enabled !== false;
+    if ($("proj-cfg-midi-in") && mc.input_id) {
+      $("proj-cfg-midi-in").value = mc.input_id;
+      pro.selectedMidiInputId = mc.input_id;
+    }
     if ($("proj-cfg-midi-out") && mc.output_id) $("proj-cfg-midi-out").value = mc.output_id;
   }
 
@@ -2073,6 +2176,7 @@
       sustain: $("proj-cfg-midi-sustain") ? $("proj-cfg-midi-sustain").checked : true,
       thru: Boolean($("proj-cfg-midi-thru")?.checked),
       cc_enabled: $("proj-cfg-midi-cc") ? $("proj-cfg-midi-cc").checked : true,
+      input_id: $("proj-cfg-midi-in")?.value || "",
       output_id: $("proj-cfg-midi-out")?.value || "",
     };
     pro.projectConfig.midi = Object.assign({}, pro.midiConfig);
@@ -2301,9 +2405,27 @@
       $("daw-project-config-panel")?.classList.add("hidden");
       app().showToast?.("Configurações de Áudio, ASIO, MIDI e Projeto salvas!");
     });
-    $("btn-settings-audio-save")?.addEventListener("click", () => saveAudioSettings("settings"));
+    $("btn-settings-audio-save")?.addEventListener("click", () => saveAudioSettings("settings", false));
     $("btn-settings-audio-refresh")?.addEventListener("click", () => loadAudioDevices(true));
+    // Auto-save & live-apply whenever user changes any input/output dropdown!
+    ["settings-audio-driver", "settings-asio-driver", "settings-audio-in", "settings-audio-out", "settings-sample-rate", "settings-buffer-size"].forEach((id) => {
+      $(id)?.addEventListener("change", () => saveAudioSettings("settings", true));
+    });
+    ["proj-cfg-driver", "proj-cfg-asio", "proj-cfg-audio-in", "proj-cfg-audio-out", "proj-cfg-sr", "proj-cfg-buffer"].forEach((id) => {
+      $(id)?.addEventListener("change", () => saveAudioSettings("proj-cfg", true));
+    });
     $("btn-proj-midi-refresh")?.addEventListener("click", () => { loadAudioDevices(true); promptMidiPermission(); });
+    $("proj-cfg-midi-in")?.addEventListener("change", (e) => {
+      pro.selectedMidiInputId = e.target.value || "";
+      pro.midiConfig = Object.assign({}, pro.midiConfig, { input_id: pro.selectedMidiInputId });
+      try { localStorage.setItem("musique_midi_cfg_v1", JSON.stringify(pro.midiConfig)); } catch {}
+      app().showToast?.(`Entrada MIDI: ${e.target.options[e.target.selectedIndex]?.text || "Todos"}`, "info");
+    });
+    $("proj-cfg-midi-out")?.addEventListener("change", (e) => {
+      pro.midiConfig = Object.assign({}, pro.midiConfig, { output_id: e.target.value || "" });
+      try { localStorage.setItem("musique_midi_cfg_v1", JSON.stringify(pro.midiConfig)); } catch {}
+      app().showToast?.(`Saída MIDI: ${e.target.options[e.target.selectedIndex]?.text || "Nenhuma"}`, "info");
+    });
     $("btn-pr-midi-enable")?.addEventListener("click", promptMidiPermission);
     $("btn-midi-perm-allow")?.addEventListener("click", () => {
       $("modal-midi-permission")?.classList.add("hidden");
@@ -2573,6 +2695,7 @@
       renderConsoleMixer();
       renderChordHelper();
       openDockTab("console");
+      if (pro.audioSettings?.audio_output) applyAudioOutputDevice(pro.audioSettings.audio_output, false);
       if ($("dock-active-track-label")) $("dock-active-track-label").textContent = "Console Master & Faixas";
     },
     onTick(curSec) {
@@ -2609,6 +2732,8 @@
     },
     toggleCloudDrawer,
     loadAudioDevices,
+    applyAudioOutputDevice,
+    getPreferredAudioInputConstraint,
     renderConsoleMixer,
     loadFreeVstCatalog,
     getProjectConfig: () => Object.assign({}, pro.projectConfig),
