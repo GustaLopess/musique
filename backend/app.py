@@ -66,7 +66,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.10.2")
+app = FastAPI(title="Musique", version="5.10.3")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -4243,7 +4243,7 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                     "empty": False,
                     "kind": raw_kind,
                     "offset": offset_val,
-                    "bars": max(1, min(32, int(s.get("bars") or 1))),
+                    "bars": max(1, min(128, int(s.get("bars") or 1))),
                     "loop_reps": max(1, min(32, int(s.get("loop_reps") or 1))),
                 }
                 if raw_kind == "midi":

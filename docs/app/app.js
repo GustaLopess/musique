@@ -2625,6 +2625,7 @@ function renderTrackClips(track) {
       selectDawClip(track, clip);
       openContextMenu(e.clientX, e.clientY, [
         { icon: "✂", label: "Cortar clipe na agulha (S)", primary: true, onClick: () => splitSelectedTrackAtPlayhead(track) },
+        { icon: "✁", label: "Recortar clipe (Ctrl+X)", onClick: () => cutSelectedClip() },
         { icon: "⧉", label: "Copiar clipe (Ctrl+C)", onClick: () => copySelectedClip() },
         { icon: "📋", label: "Colar na agulha (Ctrl+V)", onClick: () => pasteCopiedClip() },
         { icon: "⊕", label: "Duplicar clipe (Ctrl+D)", onClick: () => duplicateSelectedClip() },
@@ -6194,6 +6195,18 @@ function openMixer(stemMeta) {
       openContextMenu(e.clientX, e.clientY, buildTrackCtxItems());
     });
 
+    const trDupBtn = document.createElement("button");
+    trDupBtn.type = "button";
+    trDupBtn.className = "btn btn-ghost btn-xs track-dup-btn";
+    trDupBtn.textContent = "⧉";
+    trDupBtn.title = "Duplicar esta faixa inteira";
+    trDupBtn.setAttribute("aria-label", `Duplicar faixa ${track.label || track.key}`);
+    trDupBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    trDupBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      duplicateDawTrack(track);
+    });
+
     const trDelBtn = document.createElement("button");
     trDelBtn.type = "button";
     trDelBtn.className = "btn btn-ghost btn-xs track-del-btn";
@@ -6208,7 +6221,7 @@ function openMixer(stemMeta) {
 
     const miniHeadActions = document.createElement("div");
     miniHeadActions.className = "track-head-actions-mini";
-    miniHeadActions.append(moveWrap, trMoreBtn, trDelBtn);
+    miniHeadActions.append(moveWrap, trDupBtn, trMoreBtn, trDelBtn);
     headTop.append(labelWrap, miniHeadActions);
 
     const panDbWrap = document.createElement("div");
@@ -6568,6 +6581,7 @@ function handleKeydown(e) {
   if (e.ctrlKey || e.metaKey) {
     const kl = e.key.toLowerCase();
     if (kl === "s") { e.preventDefault(); saveDawStateToServer(false); return; }
+    if (kl === "x" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); cutSelectedClip(); return; }
     if (kl === "c" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); copySelectedClip(); return; }
     if (kl === "v" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); pasteCopiedClip(); return; }
     if (kl === "d" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); duplicateSelectedClip(); return; }
@@ -9223,6 +9237,104 @@ function initDawPaletteMenu() {
   });
 }
 
+function _serializeTrackForCopy(tr) {
+  return {
+    key: tr.key,
+    label: tr.label,
+    filename: tr.filename || "",
+    empty: Boolean(tr.empty),
+    kind: tr.kind || (tr.empty ? "empty" : "audio"),
+    offset: Number(tr.offset || 0),
+    trim_start: Number(tr.trimStart || 0),
+    trim_end: tr.trimEnd == null ? null : Number(tr.trimEnd),
+    clips: Array.isArray(tr.clips) ? tr.clips.map((c) => ({
+      id: c.id,
+      offset: Number(c.offset || 0),
+      trim_start: Number(c.trimStart || 0),
+      trim_end: c.trimEnd == null ? null : Number(c.trimEnd),
+      gain: Number(c.gain ?? 1),
+      muted: Boolean(c.muted),
+    })) : undefined,
+    bars: tr.bars,
+    loop_reps: tr.loopReps,
+    instrument: tr.instrument,
+    octave: tr.octave,
+    notes: Array.isArray(tr.notes) ? tr.notes.map((n) => Object.assign({}, n)) : undefined,
+    pattern: tr.pattern ? JSON.parse(JSON.stringify(tr.pattern)) : undefined,
+    swing: tr.swing,
+    volume: Number(tr.volume ?? 0.5),
+    pan: Number(tr.pan ?? 0),
+    muted: Boolean(tr.muted),
+    solo: Boolean(tr.solo),
+    eq: Array.isArray(tr.eqGains) ? tr.eqGains.slice() : [0, 0, 0],
+  };
+}
+
+async function duplicateDawTrack(track) {
+  if (!track || !state.mixer.folder) return;
+  const newKey = `tr_${Math.random().toString(16).slice(2, 8)}`;
+  const curTracks = state.mixer.tracks.map(_serializeTrackForCopy);
+  const copyObj = _serializeTrackForCopy(track);
+  copyObj.key = newKey;
+  copyObj.label = `${track.label || "Track"} (cópia)`.slice(0, 80);
+  if (Array.isArray(copyObj.clips)) {
+    copyObj.clips = copyObj.clips.map((c) => Object.assign({}, c, { id: makeClipId() }));
+  }
+  const idx = state.mixer.tracks.findIndex((t) => t.key === track.key);
+  curTracks.splice(idx >= 0 ? idx + 1 : curTracks.length, 0, copyObj);
+  try {
+    const res = await apiJson("/api/daw/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        stems: curTracks,
+        daw_state: { tracks: curTracks },
+      }),
+    });
+    if (res?.stems) {
+      openMixer(res.stems);
+      state.mixer.selectedTrackKey = newKey;
+      showToast(`Faixa "${track.label}" duplicada!`);
+    }
+  } catch (err) {
+    showToast(err.message || "Falha ao duplicar faixa.", "error");
+  }
+}
+
+function cutSelectedClip() {
+  const sc = state.mixer.selectedClip;
+  if (!sc) {
+    showToast("Clique em um clipe de áudio primeiro para recortar (Ctrl+X).", "info");
+    return;
+  }
+  const tr = state.mixer.tracks.find((t) => t.key === sc.trackKey);
+  const orig = tr?.clips?.find((c) => c.id === sc.clipId);
+  if (!tr || !orig) return;
+  state.mixer.copiedClip = {
+    sourceTrackKey: tr.key,
+    filename: tr.filename,
+    label: tr.label,
+    trimStart: Number(orig.trimStart || 0),
+    trimEnd: orig.trimEnd == null ? null : Number(orig.trimEnd),
+    gain: Number(orig.gain ?? 1),
+    muted: Boolean(orig.muted),
+    peaks: Array.isArray(tr.peaks) ? tr.peaks.slice() : [],
+  };
+  if (tr.clips.length <= 1) {
+    clearTrackMedia(tr);
+  } else {
+    const idx = tr.clips.findIndex((c) => c.id === sc.clipId);
+    tr.clips.splice(idx, 1);
+    syncLegacyClipProps(tr);
+    state.mixer.selectedClip = null;
+    renderTrackClips(tr);
+    applyMixerVolumes();
+    saveDawStateToServer(true);
+  }
+  showToast(`Clipe de "${tr.label}" recortado! Selecione a faixa destino e aperte Ctrl+V.`, "info");
+}
+
 function copySelectedClip() {
   const sc = state.mixer.selectedClip;
   if (!sc) {
@@ -9240,40 +9352,126 @@ function copySelectedClip() {
     trimEnd: orig.trimEnd == null ? null : Number(orig.trimEnd),
     gain: Number(orig.gain ?? 1),
     muted: Boolean(orig.muted),
+    peaks: Array.isArray(tr.peaks) ? tr.peaks.slice() : [],
   };
-  showToast(`Clipe de "${tr.label}" copiado! Posicione a agulha e aperte Ctrl+V.`, "info");
+  showToast(`Clipe de "${tr.label}" copiado! Selecione qualquer faixa e aperte Ctrl+V.`, "info");
 }
 
-function pasteCopiedClip() {
+async function pasteCopiedClip() {
   const cc = state.mixer.copiedClip;
   if (!cc) {
-    showToast("Nenhum clipe copiado ainda. Selecione um clipe e aperte Ctrl+C.", "info");
-    return;
-  }
-  const target = state.mixer.tracks.find((t) => t.key === cc.sourceTrackKey)
-    || state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey && !t.empty);
-  if (!target || !Array.isArray(target.clips)) {
-    showToast("Abra a faixa de origem para colar este clipe.", "info");
+    showToast("Nenhum clipe copiado ainda. Selecione um clipe e aperte Ctrl+C ou Ctrl+X.", "info");
     return;
   }
   const pasteAt = Math.max(0, Math.round(getCurrentMixerTime() * 1000) / 1000);
-  const pasted = {
-    id: makeClipId(),
-    offset: pasteAt,
-    trimStart: cc.trimStart,
-    trimEnd: cc.trimEnd,
-    gain: cc.gain,
-    muted: cc.muted,
-  };
-  target.clips.push(pasted);
-  syncLegacyClipProps(target);
-  renderTrackClips(target);
-  selectDawClip(target, pasted);
-  const dur = getMasterDuration();
-  if (dur > 0) buildDawRuler(dur);
-  if (state.mixer.playing) syncTracksToGlobalTime(getCurrentMixerTime(), true);
-  saveDawStateToServer(true);
-  showToast(`Clipe colado em ${formatTimeDaw(pasteAt)} na faixa "${target.label}"!`);
+  const selected = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey) || null;
+  const source = state.mixer.tracks.find((t) => t.key === cc.sourceTrackKey) || null;
+  const target = selected || source;
+
+  // Case 1: Paste into SAME audio file track (instant, no reload!)
+  if (target && !target.empty && target.filename && target.filename === cc.filename && Array.isArray(target.clips)) {
+    const pasted = {
+      id: makeClipId(),
+      offset: pasteAt,
+      trimStart: cc.trimStart,
+      trimEnd: cc.trimEnd,
+      gain: cc.gain,
+      muted: cc.muted,
+    };
+    target.clips.push(pasted);
+    syncLegacyClipProps(target);
+    renderTrackClips(target);
+    selectDawClip(target, pasted);
+    const dur = getMasterDuration();
+    if (dur > 0) buildDawRuler(dur);
+    if (state.mixer.playing) syncTracksToGlobalTime(getCurrentMixerTime(), true);
+    saveDawStateToServer(true);
+    showToast(`Clipe colado em ${formatTimeDaw(pasteAt)} na faixa "${target.label}"!`);
+    return;
+  }
+
+  // Case 2: Paste into a DIFFERENT EMPTY track (cross-track paste!)
+  if (target && target.empty && cc.filename && state.mixer.folder) {
+    const curTracks = state.mixer.tracks.map(_serializeTrackForCopy);
+    const tObj = curTracks.find((x) => x.key === target.key);
+    if (tObj) {
+      tObj.filename = cc.filename;
+      tObj.empty = false;
+      tObj.kind = "audio";
+      tObj.offset = pasteAt;
+      tObj.trim_start = cc.trimStart;
+      tObj.trim_end = cc.trimEnd;
+      tObj.clips = [{
+        id: makeClipId(),
+        offset: pasteAt,
+        trim_start: cc.trimStart,
+        trim_end: cc.trimEnd,
+        gain: cc.gain,
+        muted: cc.muted,
+      }];
+    }
+    try {
+      const res = await apiJson("/api/daw/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder: state.mixer.folder, stems: curTracks, daw_state: { tracks: curTracks } }),
+      });
+      if (res?.stems) {
+        openMixer(res.stems);
+        seekMixerTo(pasteAt);
+        showToast(`Clipe colado na faixa vazia "${target.label}" em ${formatTimeDaw(pasteAt)}!`);
+      }
+    } catch (err) {
+      showToast(err.message || "Falha ao colar clipe na faixa.", "error");
+    }
+    return;
+  }
+
+  // Case 3: Different non-empty track -> create a clean new track at playhead so zero audio is mixed up!
+  if (cc.filename && state.mixer.folder) {
+    const newKey = `tr_${Math.random().toString(16).slice(2, 8)}`;
+    const curTracks = state.mixer.tracks.map(_serializeTrackForCopy);
+    curTracks.push({
+      key: newKey,
+      label: `${cc.label || "Track"} (colado)`.slice(0, 80),
+      filename: cc.filename,
+      empty: false,
+      kind: "audio",
+      offset: pasteAt,
+      trim_start: cc.trimStart,
+      trim_end: cc.trimEnd,
+      clips: [{
+        id: makeClipId(),
+        offset: pasteAt,
+        trim_start: cc.trimStart,
+        trim_end: cc.trimEnd,
+        gain: cc.gain,
+        muted: cc.muted,
+      }],
+      volume: 0.5,
+      pan: 0,
+      muted: false,
+      solo: false,
+      eq: [0, 0, 0],
+    });
+    try {
+      const res = await apiJson("/api/daw/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder: state.mixer.folder, stems: curTracks, daw_state: { tracks: curTracks } }),
+      });
+      if (res?.stems) {
+        openMixer(res.stems);
+        seekMixerTo(pasteAt);
+        showToast(`Clipe colado em nova faixa em ${formatTimeDaw(pasteAt)}!`);
+      }
+    } catch (err) {
+      showToast(err.message || "Falha ao colar clipe.", "error");
+    }
+    return;
+  }
+
+  showToast("Não foi possível colar este clipe aqui.", "info");
 }
 
 function duplicateSelectedClip() {

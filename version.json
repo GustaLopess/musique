@@ -1,7 +1,7 @@
 {
-  "version": "5.10.2",
-  "tag": "v5.10.2",
-  "notes": "Novos botões em cada faixa da DAW: Armar Gravação (●) para escolher exatamente onde gravar e evitar sobrescrever outra faixa por acidente (com confirmação caso já tenha áudio), e Monitor ao vivo (🎧) para se ouvir antes de gravar.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.2/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.2/Musique-Setup.exe"
+  "version": "5.10.3",
+  "tag": "v5.10.3",
+  "notes": "Copiar, recortar (Ctrl+X) e colar clipes (Ctrl+V) entre faixas diferentes (inclusive colando direto dentro de uma faixa vazia ou criando faixa nova automaticamente), novo botão Duplicar Faixa (⧉) no cabeçalho de cada faixa, e limite do Piano Roll no servidor ampliado para 128 compassos.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.3/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.3/Musique-Setup.exe"
 }
