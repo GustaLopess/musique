@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.12.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.12.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.12.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.12.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.12.1" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.12.1" />
+  <link rel="stylesheet" href="./styles.css?v=5.12.1" />
+  <script>window.__MUSIQUE_VERSION__ = "5.12.1";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.12.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.12.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1252,7 +1252,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.12.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.12.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1338,7 +1338,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.12.0</h3>
+                  <h3>Novidades da v5.12.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1585,8 +1585,16 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.12.0</span>
+            <span class="mode-badge">v5.12.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>MIDI toca sempre com o som real do VST3 (mesmo sem gravar!):</strong> teclado MIDI físico, Piano Virtual, teclado do PC (<code>A–K</code>), clique/criação/arraste de notas no Piano Roll e botão <strong>▶ Ouvir</strong> agora passam todos por <code>playTrackNote()</code> e tocam o timbre real do plugin escolhido no Channel Rack!</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.12.0</span>
           </div>
           <ul>
             <li><strong>Onda sonora REAL ao vivo durante a gravação:</strong> adeus quadrado vermelho parado — agora a barra de gravação desenha as ondas reais do seu microfone/guitarra em tempo real usando <code>AnalyserNode</code> para você saber exatamente se está saindo som.</li>
@@ -2476,8 +2484,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.12.0"></script>
-  <script src="./app.js?v=5.12.0"></script>
-  <script src="./studio_pro.js?v=5.12.0"></script>
+  <script src="./web_shim.js?v=5.12.1"></script>
+  <script src="./app.js?v=5.12.1"></script>
+  <script src="./studio_pro.js?v=5.12.1"></script>
 </body>
 </html>

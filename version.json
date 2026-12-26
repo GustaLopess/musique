@@ -1,7 +1,7 @@
 {
-  "version": "5.12.0",
-  "tag": "v5.12.0",
-  "notes": "Onda sonora real ao vivo (AnalyserNode) dentro da barra de gravação, arrastar e soltar clipes entre faixas diferentes, botão Grid (Snap Livre) no Piano Roll para posicionar notas em qualquer lugar até o compasso 128, botão +VST no Channel Rack e cache instantâneo de previews/inspeção VST3.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.0/Musique-Setup.exe"
+  "version": "5.12.1",
+  "tag": "v5.12.1",
+  "notes": "Todas as notas MIDI agora saem direto com o timbre do plugin VST3 selecionado — no teclado MIDI físico, no Piano Virtual, no teclado do PC (A–K), ao clicar/arrastar notas no Piano Roll e no ▶ Ouvir, mesmo sem estar gravando.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.1/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.1/Musique-Setup.exe"
 }

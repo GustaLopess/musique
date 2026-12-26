@@ -583,7 +583,7 @@
       for (const n of ensureTrackNotes(curTr)) {
         const ns = Number(n.start || 0) % totalBeats;
         if (ns >= b0 && ns < b1) {
-          playSynthNote(getCtx(), n.midi, curTr.instrument || "piano", null, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.4 * Math.max(0.1, Number(n.velocity ?? 0.85)));
+          playTrackNote(curTr, n.midi, Math.max(0.08, Number(n.duration || 0.25) * beatSec), Math.max(0.1, Number(n.velocity ?? 0.85)));
           flashNoteEl(n.id, 180);
           flashKeyEl(n.midi, 180);
         }
@@ -659,6 +659,18 @@
       }
     } catch {}
     return false;
+  }
+
+  function playTrackNote(tr, midi, durationSec = 0.45, velocity = 0.85) {
+    const vp = tr?.vstiPath || $("pr-vsti-select")?.value || "";
+    const vol = Math.max(0.08, Math.min(1.0, Number(velocity ?? 0.85)));
+    if (vp) {
+      previewVstiNote(vp, midi, Math.max(1, Math.min(127, Math.round(vol * 127)))).then((ok) => {
+        if (!ok) playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, durationSec, vol * 0.42);
+      });
+      return;
+    }
+    playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, durationSec, vol * 0.42);
   }
 
   async function ensureVstListCached(force = false) {
@@ -1275,7 +1287,7 @@
         if (note.midi !== lastPreviewMidi) {
           lastPreviewMidi = note.midi;
           flashKeyEl(note.midi, 180);
-          playSynthNote(getCtx(), note.midi, tr?.instrument || "piano", null, 0.22, 0.24);
+          playTrackNote(tr, note.midi, 0.22, 0.78);
         }
       };
 
@@ -1289,7 +1301,7 @@
           app().saveDawStateToServer?.(true);
         } else {
           flashKeyEl(note.midi, 180);
-          playSynthNote(getCtx(), note.midi, tr?.instrument || "piano", null, 0.25, 0.24);
+          playTrackNote(tr, note.midi, 0.25, 0.78);
         }
       };
       el.addEventListener("pointermove", onMove);
@@ -1331,7 +1343,7 @@
       noteEl.classList.add("is-new");
       $("pr-notes-layer")?.appendChild(noteEl);
       flashKeyEl(midi, 220);
-      playSynthNote(getCtx(), midi, tr.instrument || "piano", null, Math.min(0.6, dur * (60 / getBpm()) + 0.1), 0.25);
+      playTrackNote(tr, midi, Math.min(0.6, dur * (60 / getBpm()) + 0.1), 0.85);
       updateTrackPreviewLabel(tr);
       if ($("pr-status-hint")) $("pr-status-hint").textContent = `${notes.length} nota(s) • ${midiToName(midi)} em ${(startBeat + 1).toFixed(2)}`;
       app().saveDawStateToServer?.(true);
@@ -1419,7 +1431,7 @@
     }
     if (lastMidi !== null) {
       flashKeyEl(lastMidi, 180);
-      playSynthNote(getCtx(), lastMidi, tr.instrument || "piano", null, 0.22, 0.22);
+      playTrackNote(tr, lastMidi, 0.22, 0.75);
     }
     renderPianoRoll();
     app().saveDawStateToServer?.(true);
@@ -2444,7 +2456,7 @@
           const vel = applyVelocityCurve(d2);
           flashMidiLed();
           updateMidiMonitor(`CH${ch} • ${midiToName(note)} • vel ${Math.round(vel * 127)}`);
-          playSynthNote(getCtx(), note, tr?.instrument || "piano", null, pro.midiSustainDown ? 1.4 : 0.55, Math.max(0.08, vel) * 0.42);
+          playTrackNote(tr, note, pro.midiSustainDown ? 1.4 : 0.55, Math.max(0.08, vel));
           flashKeyEl(note, 200);
           recordLiveMidiNote(note, Math.max(0.08, vel));
         } else if (cmd === 0xb0 && d1 === 64 && pro.midiConfig?.sustain !== false) {
@@ -2501,7 +2513,7 @@
       flashMidiLed();
       flashKeyEl(midi, 220);
       updateMidiMonitor(`Virtual • ${midiToName(midi)} • vel 102`);
-      playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, 0.55, 0.36);
+      playTrackNote(tr, midi, 0.55, 0.85);
       recordLiveMidiNote(midi, 0.8);
     };
     whiteOffsets.forEach((off, idx) => {
@@ -2894,7 +2906,7 @@
       const midi = 60 + PC_KEY_MAP[k];
       flashMidiLed();
       flashKeyEl(midi, 200);
-      playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, 0.45);
+      playTrackNote(tr, midi, 0.45, 0.85);
       recordLiveMidiNote(midi, 0.85);
     });
 
