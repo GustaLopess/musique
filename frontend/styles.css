@@ -10333,6 +10333,130 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
   width: 100%;
 }
 
+/* ==================== V5.15 REAPER VIRTUAL MIDI KEYBOARD (Alt+B) & VSTi PICKER ==================== */
+.daw-vmidi-win {
+  position: fixed;
+  top: 76px;
+  left: 72px;
+  width: min(640px, 92vw);
+  z-index: 1620;
+  border-radius: 10px;
+  background: #1b1e26;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+
+.daw-vmidi-win.hidden {
+  display: none !important;
+}
+
+.daw-vmidi-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #252934;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: move;
+  font-size: 0.78rem;
+}
+
+.daw-vmidi-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.daw-vmidi-keys {
+  position: relative;
+  display: flex;
+  height: 112px;
+  background: #0d1016;
+  touch-action: none;
+}
+
+.daw-vmidi-keys .vp-key-white {
+  font-size: 0.62rem;
+  padding-bottom: 6px;
+}
+
+.daw-vmidi-keys .vp-key-black {
+  width: 4.5%;
+  height: 60%;
+}
+
+.daw-vmidi-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  background: #151820;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vsti-picker-card {
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vsti-picker-filter-row {
+  display: flex;
+  gap: 8px;
+}
+
+.vsti-picker-filter-row input {
+  flex: 1;
+}
+
+.vsti-picker-list {
+  max-height: 290px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+}
+
+.vsti-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.vsti-picker-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.vsti-picker-item.is-selected {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.vsti-picker-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ==================== V5.12 LIVE REC WAVEFORM, DROP TARGET & PR SNAP ==================== */
 .daw-live-rec-canvas {
   position: absolute;

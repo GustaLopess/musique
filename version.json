@@ -1,7 +1,7 @@
 {
-  "version": "5.14.0",
-  "tag": "v5.14.0",
-  "notes": "Playback com Espaço agora toca o timbre real do plugin VST3 (não mais o piano interno!), fechar a janela GUI do plugin atualiza o timbre na hora (invalida cache e recarrega preset), gravação MIDI ao vivo sem lag e alinhada exatamente à agulha, e botões rápidos de oitava (−8 / +8) no Piano Roll.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.14.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.14.0/Musique-Setup.exe"
+  "version": "5.15.0",
+  "tag": "v5.15.0",
+  "notes": "Fluxo de VSTi e Teclado Virtual idêntico ao REAPER (inspirado no vídeo): botão +VST abre seletor filtrável de plugins VST3, cria a faixa armada (●), abre a janela nativa do plugin e traz o novo Virtual MIDI Keyboard flutuante (Alt+B) com teclas A–K para testar presets e tocar na hora!",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.15.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.15.0/Musique-Setup.exe"
 }

@@ -2578,6 +2578,134 @@
     modal.classList.remove("hidden");
   }
 
+    let vmidiOctave = 4;
+  let vmidiSelectedVst = "";
+  function renderFloatingVmidiKeyboard() {
+    const host = $("daw-vmidi-keys");
+    if (!host) return;
+    if ($("vmidi-center-label")) $("vmidi-center-label").textContent = `C${vmidiOctave}`;
+    const tr = getSelectedTrack("midi");
+    if ($("vmidi-target-label")) {
+      $("vmidi-target-label").textContent = tr
+        ? `Faixa ativa: ${tr.label}${tr.vstiPath ? " (VST3)" : ""}`
+        : "Faixa ativa: Synth interno";
+    }
+    host.innerHTML = "";
+    const whiteOffsets = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24]; // 2 full octaves C..C
+    const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const baseMidi = (vmidiOctave + 1) * 12;
+    const pcLabels = { 0: "A", 2: "S", 4: "D", 5: "F", 7: "G", 9: "H", 11: "J", 12: "K" };
+    const playVKey = (midi, el) => {
+      el.classList.add("is-down");
+      setTimeout(() => el.classList.remove("is-down"), 220);
+      const curTr = getSelectedTrack("midi");
+      flashMidiLed();
+      flashKeyEl(midi, 220);
+      updateMidiMonitor(`Alt+B • ${midiToName(midi)} • vel 108`);
+      playTrackNote(curTr, midi, 0.55, 0.85);
+      recordLiveMidiNote(midi, 0.85);
+    };
+    whiteOffsets.forEach((off) => {
+      const midi = baseMidi + off;
+      const k = document.createElement("div");
+      k.className = "vp-key-white";
+      k.dataset.midi = String(midi);
+      const noteTxt = off % 12 === 0 ? `C${vmidiOctave + Math.floor(off / 12)}` : names[off % 12];
+      k.textContent = pcLabels[off] ? `${noteTxt} (${pcLabels[off]})` : noteTxt;
+      k.addEventListener("pointerdown", (e) => { e.preventDefault(); playVKey(midi, k); });
+      host.appendChild(k);
+    });
+    const whiteW = 100 / whiteOffsets.length;
+    const blackMap = [
+      { after: 0, off: 1 }, { after: 1, off: 3 },
+      { after: 3, off: 6 }, { after: 4, off: 8 }, { after: 5, off: 10 },
+      { after: 7, off: 13 }, { after: 8, off: 15 },
+      { after: 10, off: 18 }, { after: 11, off: 20 }, { after: 12, off: 22 },
+    ];
+    blackMap.forEach(({ after, off }) => {
+      const midi = baseMidi + off;
+      const bk = document.createElement("div");
+      bk.className = "vp-key-black";
+      bk.dataset.midi = String(midi);
+      bk.style.left = `${((after + 1) * whiteW).toFixed(2)}%`;
+      bk.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); playVKey(midi, bk); });
+      host.appendChild(bk);
+    });
+  }
+
+  function toggleFloatingVmidiKeyboard(forceShow = null) {
+    const win = $("daw-virtual-midi-kb");
+    if (!win) return;
+    const show = forceShow !== null ? forceShow : win.classList.contains("hidden");
+    win.classList.toggle("hidden", !show);
+    if (show) {
+      pro.pcMidiEnabled = true;
+      renderFloatingVmidiKeyboard();
+    }
+  }
+
+  function initVmidiDragging() {
+    const hdr = $("daw-vmidi-hdr");
+    const win = $("daw-virtual-midi-kb");
+    if (!hdr || !win || hdr.dataset.dragWired) return;
+    hdr.dataset.dragWired = "1";
+    let d = null;
+    hdr.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      const r = win.getBoundingClientRect();
+      d = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+      hdr.setPointerCapture?.(e.pointerId);
+    });
+    hdr.addEventListener("pointermove", (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      win.style.left = `${Math.max(8, Math.min(window.innerWidth - 180, e.clientX - d.dx))}px`;
+      win.style.top = `${Math.max(8, Math.min(window.innerHeight - 80, e.clientY - d.dy))}px`;
+    });
+    const end = (e) => { if (d && e.pointerId === d.id) d = null; };
+    hdr.addEventListener("pointerup", end);
+    hdr.addEventListener("pointercancel", end);
+  }
+
+  function renderVstiPickerList(vsts, query = "") {
+    const listEl = $("add-vsti-list");
+    if (!listEl) return;
+    const q = String(query || "").trim().toLowerCase();
+    const filtered = vsts.filter((v) => !q || `${v.name} ${v.path}`.toLowerCase().includes(q));
+    listEl.innerHTML = "";
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="muted-sm" style="padding:16px;text-align:center;">Nenhum plugin VST3 encontrado. Clique em ↻ Re-escanear ou verifique suas pastas VST3.</div>';
+      return;
+    }
+    filtered.forEach((p, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isSel = vmidiSelectedVst ? vmidiSelectedVst === p.path : idx === 0;
+      if (isSel && !vmidiSelectedVst) vmidiSelectedVst = p.path;
+      btn.className = `vsti-picker-item${isSel ? " is-selected" : ""}`;
+      btn.innerHTML = `<span>${(p.name || p.path).replace(/</g, "&lt;")}</span><span class="badge">VST3</span>`;
+      btn.addEventListener("click", () => {
+        vmidiSelectedVst = p.path;
+        listEl.querySelectorAll(".vsti-picker-item").forEach((x) => x.classList.remove("is-selected"));
+        btn.classList.add("is-selected");
+      });
+      btn.addEventListener("dblclick", () => {
+        vmidiSelectedVst = p.path;
+        $("btn-add-vsti-confirm")?.click();
+      });
+      listEl.appendChild(btn);
+    });
+  }
+
+  async function openInsertVstiModal() {
+    const modal = $("modal-add-vsti");
+    if (!modal) return;
+    vmidiSelectedVst = "";
+    modal.classList.remove("hidden");
+    const vsts = await ensureVstListCached(false);
+    renderVstiPickerList(vsts, $("add-vsti-filter")?.value || "");
+    $("add-vsti-filter")?.focus();
+  }
+
   let vpianoOctave = 4;
   function renderVirtualPiano() {
     const host = $("fx-win-virtual-piano");
@@ -2690,20 +2818,73 @@
     ["proj-cfg-driver", "proj-cfg-asio", "proj-cfg-audio-in", "proj-cfg-audio-out", "proj-cfg-sr", "proj-cfg-buffer"].forEach((id) => {
       $(id)?.addEventListener("change", () => saveAudioSettings("proj-cfg", true));
     });
-    $("btn-rack-add-vst")?.addEventListener("click", async () => {
+    $("btn-rack-add-vst")?.addEventListener("click", openInsertVstiModal);
+    $("btn-rack-vmidi-kb")?.addEventListener("click", () => toggleFloatingVmidiKeyboard());
+    $("btn-vmidi-close")?.addEventListener("click", () => toggleFloatingVmidiKeyboard(false));
+    $("btn-vmidi-oct-down")?.addEventListener("click", () => {
+      vmidiOctave = Math.max(1, vmidiOctave - 1);
+      renderFloatingVmidiKeyboard();
+    });
+    $("btn-vmidi-oct-up")?.addEventListener("click", () => {
+      vmidiOctave = Math.min(6, vmidiOctave + 1);
+      renderFloatingVmidiKeyboard();
+    });
+    $("btn-add-vsti-close")?.addEventListener("click", () => $("modal-add-vsti")?.classList.add("hidden"));
+    $("btn-add-vsti-cancel")?.addEventListener("click", () => $("modal-add-vsti")?.classList.add("hidden"));
+    $("add-vsti-filter")?.addEventListener("input", async (e) => {
       const vsts = await ensureVstListCached(false);
+      renderVstiPickerList(vsts, e.target.value || "");
+    });
+    $("btn-add-vsti-rescan")?.addEventListener("click", async () => {
+      const vsts = await ensureVstListCached(true);
+      renderVstiPickerList(vsts, $("add-vsti-filter")?.value || "");
+    });
+    $("btn-add-vsti-confirm")?.addEventListener("click", async () => {
+      const selPath = vmidiSelectedVst;
+      const openGui = Boolean($("add-vsti-open-gui")?.checked);
+      $("modal-add-vsti")?.classList.add("hidden");
       await addVirtualTrack("midi");
       const st = app().state;
       const newest = (st?.mixer?.tracks || []).filter((t) => t.kind === "midi").slice(-1)[0];
-      if (newest && vsts.length) {
-        newest.vstiPath = vsts[0].path;
-        if ($("pr-vsti-select")) $("pr-vsti-select").value = vsts[0].path;
-        app().showToast?.(`Faixa VST criada com "${vsts[0].name}"! Troque o plugin no Channel Rack se quiser.`);
-      } else {
-        app().showToast?.("Faixa MIDI criada com Piano Roll aberto! Escolha seu VST3 no Channel Rack.", "info");
+      if (newest && selPath) {
+        const vName = (cachedVstList.find((v) => v.path === selPath)?.name) || "VST3";
+        newest.vstiPath = selPath;
+        newest.label = vName;
+        if ($("pr-vsti-select")) $("pr-vsti-select").value = selPath;
+        st.mixer.armedTrackKey = newest.key;
+        st.mixer.selectedTrackKey = newest.key;
+        renderChannelRack();
+        prewarmVstiNotes(selPath);
+        if (openGui) {
+          toggleFloatingVmidiKeyboard(true);
+          app().showToast?.(`"${vName}" pronto! Abrindo janela do plugin + Teclado Virtual (Alt+B)...`, "info");
+          try {
+            await app().apiJson("/api/daw/vst/open-editor", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ path: selPath }),
+            });
+            for (const k of Array.from(_vstiDataUrlCache.keys())) {
+              if (k.startsWith(`${selPath}|`)) _vstiDataUrlCache.delete(k);
+            }
+            prewarmVstiNotes(selPath);
+            app().showToast?.(`Ajustes de "${vName}" salvos! Toque no Teclado Virtual (Alt+B).`);
+          } catch (err) {
+            app().showToast?.(err.message || "Falha ao abrir plugin VST3.", "error");
+          }
+        } else {
+          app().showToast?.(`Faixa "${vName}" criada e armada (●)!`);
+        }
       }
-      renderChannelRack();
     });
+    // Global Alt+B shortcut (exact same as REAPER Virtual MIDI Keyboard!)
+    document.addEventListener("keydown", (e) => {
+      if (e.altKey && e.code === "KeyB" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        toggleFloatingVmidiKeyboard();
+      }
+    });
+    initVmidiDragging();
     $("btn-pr-rec")?.addEventListener("click", () => {
       const st = app().state;
       if (!st?.mixer) return;

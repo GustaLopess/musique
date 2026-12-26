@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.14.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.14.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.14.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.14.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.15.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.15.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.15.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.15.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.14.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.15.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -837,7 +837,8 @@
                     </div>
                   </div>
                   <div class="dock-toolbar rack-toolbar">
-                    <button type="button" id="btn-rack-add-vst" class="btn btn-primary btn-xs" title="Criar nova faixa MIDI com plugin VST3 e já abrir o Piano Roll">+ VST</button>
+                    <button type="button" id="btn-rack-add-vst" class="btn btn-primary btn-xs" title="Escolher e inserir instrumento virtual VST3 em nova faixa (estilo REAPER)">+ VST</button>
+                    <button type="button" id="btn-rack-vmidi-kb" class="btn btn-secondary btn-xs" title="Abrir Teclado Virtual MIDI flutuante • Alt+B">⌨ Teclado (Alt+B)</button>
                     <button type="button" id="btn-rack-add-midi" class="btn btn-secondary btn-xs">+ Synth / Piano</button>
                     <button type="button" id="btn-rack-add-drum" class="btn btn-secondary btn-xs">+ Bateria</button>
                     <button type="button" id="btn-rack-add-empty" class="btn btn-secondary btn-xs">+ Áudio Vazio</button>
@@ -1256,7 +1257,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.14.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.15.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1342,7 +1343,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.14.0</h3>
+                  <h3>Novidades da v5.15.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1589,8 +1590,17 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.14.0</span>
+            <span class="mode-badge">v5.15.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Fluxo idêntico ao REAPER para VSTi:</strong> clicar em <strong>+ VST</strong> abre uma janela limpa com busca de todos os seus plugins VST3 — ao escolher um, o Musique cria a faixa, arma para gravação (<code>●</code>), abre a janela nativa do plugin e já traz o <strong>Teclado Virtual MIDI (<code>Alt+B</code>)</strong> pronto para tocar!</li>
+            <li><strong>Teclado Virtual MIDI flutuante (<code>Alt+B</code>):</strong> arrastável em qualquer lugar da tela (semelhante ao <em>Virtual MIDI Keyboard</em> do REAPER), com controle de oitava (<code>C1–C6</code>), teclas do PC (<code>A–K</code>) e som real do plugin VST3 selecionado.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.14.0</span>
           </div>
           <ul>
             <li><strong>Playback com <code>Espaço</code> toca o som REAL do VST3:</strong> corrigido o <code>onTick()</code> que ainda chamava o piano interno — agora toda a música tocando com <code>Espaço</code> sai com o timbre real do plugin escolhido no Channel Rack!</li>
@@ -2441,6 +2451,50 @@
     </div>
   </div>
 
+  <!-- Janela Flutuante: Virtual MIDI Keyboard estilo REAPER (Alt+B) -->
+  <div id="daw-virtual-midi-kb" class="daw-vmidi-win hidden" role="dialog" aria-label="Teclado MIDI Virtual">
+    <div id="daw-vmidi-hdr" class="daw-vmidi-hdr">
+      <strong>Virtual MIDI Keyboard</strong>
+      <div class="daw-vmidi-controls">
+        <button type="button" id="btn-vmidi-oct-down" class="btn btn-ghost btn-xs" title="Oitava abaixo">&minus;</button>
+        <span id="vmidi-center-label" class="badge">C4</span>
+        <button type="button" id="btn-vmidi-oct-up" class="btn btn-ghost btn-xs" title="Oitava acima">+</button>
+        <button type="button" id="btn-vmidi-close" class="daw-icon-btn daw-icon-btn-sm daw-icon-danger" title="Fechar (Alt+B)" aria-label="Fechar teclado virtual">×</button>
+      </div>
+    </div>
+    <div id="daw-vmidi-keys" class="daw-vmidi-keys"></div>
+    <div class="daw-vmidi-foot">
+      <span id="vmidi-target-label">Faixa ativa: nenhuma</span>
+      <span>Teclas A–K / clique • Alt+B fecha</span>
+    </div>
+  </div>
+
+  <!-- Modal: Inserir Instrumento Virtual (VST3) estilo REAPER -->
+  <div id="modal-add-vsti" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="add-vsti-title">
+    <div class="modal-card modal-card-wide vsti-picker-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">INSTRUMENTO VIRTUAL</span>
+          <h2 id="add-vsti-title">Inserir VST3 em nova faixa</h2>
+        </div>
+        <button type="button" id="btn-add-vsti-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="vsti-picker-filter-row">
+        <input type="text" id="add-vsti-filter" class="compact-input" placeholder="Filtrar plugins VST3 (ex.: Vital, Tyrell, Surge, ABP)..." autocomplete="off" />
+        <button type="button" id="btn-add-vsti-rescan" class="btn btn-secondary btn-xs">↻ Re-escanear</button>
+      </div>
+      <div id="add-vsti-list" class="vsti-picker-list"></div>
+      <div class="vsti-picker-actions">
+        <label class="muted-sm" style="display:flex;align-items:center;gap:6px;margin-right:auto;cursor:pointer;">
+          <input type="checkbox" id="add-vsti-open-gui" checked />
+          Abrir janela do plugin e Teclado Virtual (Alt+B) automaticamente
+        </label>
+        <button type="button" id="btn-add-vsti-cancel" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="button" id="btn-add-vsti-confirm" class="btn btn-primary btn-sm">Adicionar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Permissão MIDI (elegante, só aparece quando o usuário usa MIDI) -->
   <div id="modal-midi-permission" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="midi-perm-title">
     <div class="modal-card midi-perm-card">
@@ -2518,8 +2572,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.14.0"></script>
-  <script src="./app.js?v=5.14.0"></script>
-  <script src="./studio_pro.js?v=5.14.0"></script>
+  <script src="./web_shim.js?v=5.15.0"></script>
+  <script src="./app.js?v=5.15.0"></script>
+  <script src="./studio_pro.js?v=5.15.0"></script>
 </body>
 </html>
