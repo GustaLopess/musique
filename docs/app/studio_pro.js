@@ -636,7 +636,178 @@
       p.classList.toggle("hidden", p.id !== `dock-pane-${tabName}`);
     });
     if (tabName === "console") renderConsoleMixer();
+    if (tabName === "rack") renderChannelRack();
     if (tabName === "tools") renderChordHelper();
+  }
+
+  let cachedVstList = [];
+  let _previewAudioEl = null;
+  async function previewVstiNote(pluginPath, midi, velocity = 108) {
+    if (!pluginPath) return false;
+    try {
+      const data = await app().apiJson("/api/daw/vst/preview-note", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plugin_path: pluginPath, midi, velocity, duration: 0.7 }),
+      });
+      if (data?.audio_b64) {
+        if (!_previewAudioEl) _previewAudioEl = new Audio();
+        _previewAudioEl.src = `data:audio/wav;base64,${data.audio_b64}`;
+        _previewAudioEl.currentTime = 0;
+        _previewAudioEl.play().catch(() => {});
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  async function ensureVstListCached(force = false) {
+    if (!force && cachedVstList.length) return cachedVstList;
+    try {
+      const d = await app().apiJson("/api/daw/vst/scan");
+      cachedVstList = Array.isArray(d?.plugins) ? d.plugins : [];
+    } catch {}
+    return cachedVstList;
+  }
+
+  async function renderChannelRack() {
+    const host = $("channel-rack-rows");
+    if (!host) return;
+    const tracks = app().state?.mixer?.tracks || [];
+    const vsts = await ensureVstListCached(false);
+    host.innerHTML = "";
+    if (!tracks.length) {
+      host.innerHTML = '<div class="muted-sm" style="padding:14px;">Nenhum canal ainda. Clique em + Synth / Piano ou + Bateria acima.</div>';
+      return;
+    }
+    tracks.forEach((tr) => {
+      const row = document.createElement("div");
+      row.className = "cr-row";
+
+      const led = document.createElement("button");
+      led.type = "button";
+      led.className = `cr-led${tr.muted ? " is-muted" : ""}`;
+      led.title = tr.muted ? "Ativar canal (Desmutar)" : "Silenciar canal (Mute)";
+      led.addEventListener("click", () => {
+        tr.muted = !tr.muted;
+        led.classList.toggle("is-muted", tr.muted);
+        app().applyMixerVolumes?.();
+      });
+
+      const nameBtn = document.createElement("button");
+      nameBtn.type = "button";
+      nameBtn.className = "cr-name-btn";
+      nameBtn.title = tr.kind === "drums" ? "Abrir Bateria deste canal" : "Abrir Piano Roll deste canal";
+      nameBtn.innerHTML = `<span class="cr-dot" style="background:${tr.color || "#a78bfa"}"></span><span>${(tr.label || tr.key || "Canal").replace(/</g, "&lt;")}</span>`;
+      nameBtn.addEventListener("click", () => {
+        if (tr.kind === "drums") selectVirtualTrack(tr);
+        else if (tr.kind === "midi") selectVirtualTrack(tr);
+        else {
+          tr.kind = tr.empty ? "midi" : tr.kind;
+          if (tr.kind === "midi") selectVirtualTrack(tr);
+          else app().openTrackFxWindow?.(tr, "vst");
+        }
+      });
+
+      const vol = document.createElement("input");
+      vol.type = "range";
+      vol.className = "cr-vol";
+      vol.min = "0"; vol.max = "1"; vol.step = "0.01";
+      vol.value = String(tr.volume ?? 0.65);
+      vol.title = `Volume: ${Math.round(Number(tr.volume ?? 0.65) * 100)}%`;
+      vol.addEventListener("input", () => {
+        tr.volume = Number(vol.value);
+        vol.title = `Volume: ${Math.round(tr.volume * 100)}%`;
+        app().applyMixerVolumes?.();
+      });
+
+      const vstSel = document.createElement("select");
+      vstSel.className = "cr-vst-sel";
+      vstSel.title = "Escolher plugin VST3 para este canal";
+      const optInt = document.createElement("option");
+      optInt.value = "";
+      optInt.textContent = tr.kind === "midi" ? "Synth Interno" : "Áudio / Sem VST3";
+      vstSel.appendChild(optInt);
+      vsts.forEach((p) => {
+        const o = document.createElement("option");
+        o.value = p.path;
+        o.textContent = p.name || p.path;
+        vstSel.appendChild(o);
+      });
+      if (tr.vstiPath) vstSel.value = tr.vstiPath;
+      vstSel.addEventListener("change", () => {
+        tr.vstiPath = vstSel.value || "";
+        if ($("pr-vsti-select") && pro.selectedTrackKey === tr.key) {
+          $("pr-vsti-select").value = tr.vstiPath;
+        }
+        if (tr.vstiPath) {
+          app().showToast?.(`VST3 "${vstSel.options[vstSel.selectedIndex]?.text}" ligado ao canal "${tr.label}"!`);
+        }
+        app().saveDawStateToServer?.(true);
+      });
+
+      const guiBtn = document.createElement("button");
+      guiBtn.type = "button";
+      guiBtn.className = "btn btn-secondary btn-xs";
+      guiBtn.textContent = "GUI";
+      guiBtn.title = "Abrir janela do plugin VST3";
+      guiBtn.addEventListener("click", async () => {
+        if (tr.vstiPath) {
+          try {
+            await app().apiJson("/api/daw/vst/open-editor", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ path: tr.vstiPath }),
+            });
+          } catch (err) {
+            app().showToast?.(err.message || "Falha ao abrir plugin VST3.", "error");
+          }
+        } else {
+          app().openTrackFxWindow?.(tr, "vst");
+        }
+      });
+
+      const stepsWrap = document.createElement("div");
+      stepsWrap.className = "cr-steps";
+      if (!Array.isArray(tr.rackSteps)) {
+        tr.rackSteps = new Array(16).fill(0);
+        if (tr.kind === "drums" && tr.pattern?.kick) {
+          for (let i = 0; i < 16; i++) tr.rackSteps[i] = tr.pattern.kick[i] ? 1 : 0;
+        }
+      }
+      for (let i = 0; i < 16; i++) {
+        const sb = document.createElement("button");
+        sb.type = "button";
+        const beatAlt = Math.floor(i / 4) % 2 === 1;
+        sb.className = `cr-step${beatAlt ? " beat-alt" : ""}${tr.rackSteps[i] ? " is-on" : ""}`;
+        sb.title = `Step ${i + 1}`;
+        sb.addEventListener("click", () => {
+          tr.rackSteps[i] = tr.rackSteps[i] ? 0 : 1;
+          sb.classList.toggle("is-on", Boolean(tr.rackSteps[i]));
+          if (tr.kind === "midi") {
+            const notes = ensureTrackNotes(tr);
+            const beatPos = i * 0.25;
+            if (tr.rackSteps[i]) {
+              if (!notes.some((n) => Math.abs(n.start - beatPos) < 0.05 && n.midi === 60)) {
+                notes.push({ id: `cr_${Date.now()}_${i}`, midi: 60, start: beatPos, duration: 0.25, velocity: 0.85 });
+                if (tr.vstiPath) previewVstiNote(tr.vstiPath, 60, 108);
+                else playSynthNote(getCtx(), 60, tr.instrument || "piano", null, 0.3, 0.25);
+              }
+            } else {
+              tr.notes = notes.filter((n) => !(Math.abs(n.start - beatPos) < 0.05 && n.midi === 60));
+            }
+          } else if (tr.kind === "drums" && tr.pattern?.kick) {
+            tr.pattern.kick[i] = tr.rackSteps[i] ? 1 : 0;
+            if (tr.rackSteps[i]) playDrumHit(getCtx(), "kick", 0.7);
+          }
+          app().saveDawStateToServer?.(true);
+        });
+        stepsWrap.appendChild(sb);
+      }
+
+      row.append(led, nameBtn, vol, vstSel, guiBtn, stepsWrap);
+      host.appendChild(row);
+    });
   }
 
   function selectVirtualTrack(track) {
@@ -678,7 +849,7 @@
     const label = isMidi ? `MIDI ${existing}` : `Bateria ${existing}`;
     const meta = (st.library?.stems || []).find((s) => s.folder === st.mixer.folder);
     const newStem = isMidi
-      ? { key, kind: "midi", label, filename: "", empty: false, offset: 0, instrument: "piano", octave: 4, bars: 1, loop_reps: 8, notes: [] }
+      ? { key, kind: "midi", label, filename: "", empty: false, offset: 0, instrument: "piano", octave: 4, bars: 128, loop_reps: 1, notes: [] }
       : { key, kind: "drums", label, filename: "", empty: false, offset: Math.max(0, Number(st.mixer.gridOffset || 0)), bars: 1, loop_reps: 16, swing: 0, pattern: clonePattern(DRUM_PRESETS.pop, 16) };
 
     const curStateTracks = (st.mixer.tracks || []).map((t) => ({
@@ -902,7 +1073,8 @@
     if (!ruler || !keysEl || !wrap || !bgEl || !notesLayer) return;
 
     const tr = getSelectedTrack("midi");
-    const bars = tr ? Math.max(1, Number(tr.bars || 1)) : 1;
+    const bars = 128; // Always unlocked to 128 bars so user can compose the entire song!
+    if (tr && Number(tr.bars || 0) < 128) tr.bars = 128;
     const beatsPerBar = getTimeSigBeats();
     const totalBeats = bars * beatsPerBar;
     const totalW = totalBeats * PR_BEAT_W;
@@ -938,7 +1110,14 @@
         e.preventDefault();
         flashKeyEl(midi, 260);
         const activeTr = getSelectedTrack("midi");
-        playSynthNote(getCtx(), midi, activeTr?.instrument || "piano", null, 0.45, 0.25);
+        const vp = activeTr?.vstiPath || $("pr-vsti-select")?.value || "";
+        if (vp) {
+          previewVstiNote(vp, midi, 110).then((ok) => {
+            if (!ok) playSynthNote(getCtx(), midi, activeTr?.instrument || "piano", null, 0.45, 0.25);
+          });
+        } else {
+          playSynthNote(getCtx(), midi, activeTr?.instrument || "piano", null, 0.45, 0.25);
+        }
       });
       keysEl.appendChild(btn);
     }
@@ -1742,6 +1921,7 @@
   const DETACHABLE_PANES = {
     "dock-pane-pianoroll": { tab: "pianoroll", left: "72px", top: "78px" },
     "dock-pane-drums": { tab: "drums", left: "110px", top: "116px" },
+    "dock-pane-rack": { tab: "rack", left: "92px", top: "98px" },
     "dock-pane-tools": { tab: "tools", left: "152px", top: "148px" },
   };
 
@@ -2414,6 +2594,19 @@
     ["proj-cfg-driver", "proj-cfg-asio", "proj-cfg-audio-in", "proj-cfg-audio-out", "proj-cfg-sr", "proj-cfg-buffer"].forEach((id) => {
       $(id)?.addEventListener("change", () => saveAudioSettings("proj-cfg", true));
     });
+    $("btn-rack-add-midi")?.addEventListener("click", () => addVirtualTrack("midi"));
+    $("btn-rack-add-drum")?.addEventListener("click", () => addVirtualTrack("drums"));
+    $("btn-rack-add-empty")?.addEventListener("click", () => app().addEmptyDawTrack?.());
+    $("btn-rack-scan-vst")?.addEventListener("click", async () => {
+      await ensureVstListCached(true);
+      renderChannelRack();
+      app().showToast?.(`${cachedVstList.length} plugin(s) VST3 carregado(s) no Channel Rack!`);
+    });
+    $("btn-rack-win-close")?.addEventListener("click", () => {
+      $("dock-pane-rack")?.classList.add("hidden");
+      $("dock-pane-rack")?.classList.remove("daw-detached-win");
+    });
+    $("btn-rack-dock-back")?.addEventListener("click", () => toggleDetachPane("dock-pane-rack"));
     $("btn-proj-midi-refresh")?.addEventListener("click", () => { loadAudioDevices(true); promptMidiPermission(); });
     $("proj-cfg-midi-in")?.addEventListener("change", (e) => {
       pro.selectedMidiInputId = e.target.value || "";
@@ -2732,6 +2925,8 @@
     },
     toggleCloudDrawer,
     loadAudioDevices,
+    renderChannelRack,
+    previewVstiNote,
     applyAudioOutputDevice,
     getPreferredAudioInputConstraint,
     renderConsoleMixer,

@@ -10025,17 +10025,15 @@ async function toggleDawRecording() {
     ? state.mixer.tracks.find((t) => t.key === state.mixer.armedTrackKey)
     : null;
   let targetTrack = null;
-  if (armedTrack) {
-    if (!armedTrack.empty && armedTrack.filename) {
-      const okOverwrite = window.confirm(`A faixa armada "${armedTrack.label}" já possui áudio.\n\nDeseja substituir a mídia desta faixa?`);
-      if (!okOverwrite) return;
-    }
+  // NEVER overwrite or delete an existing track when recording!
+  // Only record into an existing track if it is EMPTY; otherwise always create a new track.
+  if (armedTrack && armedTrack.empty && !armedTrack.filename) {
     targetTrack = armedTrack;
   } else {
     const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
-    targetTrack = (selTrack && selTrack.empty)
+    targetTrack = (selTrack && selTrack.empty && !selTrack.filename)
       ? selTrack
-      : (state.mixer.tracks.find((t) => t.empty) || null);
+      : (state.mixer.tracks.find((t) => t.empty && !t.filename) || null);
   }
   const recStartTime = Math.max(0, Math.round(getCurrentMixerTime() * 1000) / 1000);
   try {

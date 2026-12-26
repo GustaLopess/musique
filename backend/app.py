@@ -66,7 +66,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.10.3")
+app = FastAPI(title="Musique", version="5.11.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -5083,9 +5083,21 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
     total_dur = 2.0
 
     if payload.notes:
-        bars = max(1, min(32, int(payload.bars or 1)))
-        one_loop_sec = bars * 4 * beat_sec
-        for lp in range(loop_count):
+        bars = max(1, min(128, int(payload.bars or 1)))
+        max_end_beat = 0.0
+        for n in payload.notes[:4000]:
+            if isinstance(n, dict):
+                try:
+                    end_b = float(n.get("start", 0.0)) + max(0.05, float(n.get("duration", 0.25)))
+                    if end_b > max_end_beat:
+                        max_end_beat = end_b
+                except (TypeError, ValueError):
+                    pass
+        # Automatically trim trailing silence past the last note!
+        effective_bars = max(1, min(bars, int(math.ceil(max(1.0, max_end_beat) / 4.0))))
+        one_loop_sec = effective_bars * 4 * beat_sec
+        eff_loops = 1 if effective_bars > 8 else loop_count
+        for lp in range(eff_loops):
             base_t = lp * one_loop_sec
             for n in payload.notes[:4000]:
                 if not isinstance(n, dict):
@@ -5096,7 +5108,7 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
                 vel = max(1, min(127, int(round(float(n.get("velocity", 0.85)) * 127))))
                 midi_msgs.append([0x90, midi_n, vel, t_on])
                 midi_msgs.append([0x80, midi_n, 0, t_on + dur_s])
-        total_dur = min(360.0, one_loop_sec * loop_count + 1.2)
+        total_dur = min(360.0, one_loop_sec * eff_loops + 1.2)
     elif payload.drum_pattern:
         drum_maps = {
             "gm": {"kick": 36, "snare": 38, "clap": 39, "ch": 42, "oh": 46, "perc": 47},
@@ -5173,6 +5185,42 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
     meta["total_size_bytes"] = int(meta.get("total_size_bytes") or 0) + out_path.stat().st_size
     _write_stem_meta_and_state(folder_path, meta)
     return {"ok": True, "track": new_stem, "stems": meta}
+
+
+@app.post("/api/daw/vst/preview-note")
+def api_daw_vst_preview_note(payload: dict) -> dict:
+    """Render a short real audio note preview from a VST3 instrument (uses saved raw_state)."""
+    import base64
+
+    host_ok, _ = _pedalboard_status()
+    if not host_ok:
+        raise HTTPException(status_code=400, detail="Host VST3 não instalado.")
+    p = Path(str(payload.get("plugin_path") or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
+    midi_n = max(0, min(127, int(payload.get("midi", 60))))
+    vel = max(1, min(127, int(payload.get("velocity", 108))))
+    dur_s = max(0.2, min(2.0, float(payload.get("duration", 0.7))))
+    total_dur = dur_s + 0.65
+    tmp_wav = TEMP_DIR / f"vstprev_{uuid.uuid4().hex[:8]}.wav"
+    try:
+        _run_vst_worker(
+            "render-midi",
+            {
+                "path": str(p.resolve()),
+                "state_file": str(_vst_state_file(p)),
+                "params": {},
+                "midi_msgs": [[0x90, midi_n, vel, 0.0], [0x80, midi_n, 0, dur_s]],
+                "duration": total_dur,
+                "sample_rate": 44100,
+                "out_wav_path": str(tmp_wav),
+            },
+            timeout=30,
+        )
+        raw = tmp_wav.read_bytes()
+        return {"ok": True, "mime": "audio/wav", "audio_b64": base64.b64encode(raw).decode("ascii")}
+    finally:
+        _remove_file_quiet(tmp_wav)
 
 
 @app.post("/api/daw/vst/render-track")
@@ -5384,6 +5432,7 @@ async def api_daw_upload_track(
     replace_key: str = Form(""),
     label: str = Form(""),
     offset: float = Form(0.0),
+    force_replace: str = Form("0"),
 ) -> dict:
     try:
         folder_path = safe_resolve(STEMS_DIR, folder)
@@ -5420,6 +5469,9 @@ async def api_daw_upload_track(
         rk = replace_key.strip()
         for s in stems:
             if isinstance(s, dict) and str(s.get("key") or "") == rk:
+                # Safety lock: never silently overwrite a non-empty track!
+                if not bool(s.get("empty")) and str(s.get("filename") or "").strip() and force_replace != "1":
+                    break
                 old_fn_to_remove = str(s.get("filename") or "")
                 s["filename"] = out_path.name
                 s["size_bytes"] = out_path.stat().st_size

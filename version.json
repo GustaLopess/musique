@@ -1,7 +1,7 @@
 {
-  "version": "5.10.3",
-  "tag": "v5.10.3",
-  "notes": "Copiar, recortar (Ctrl+X) e colar clipes (Ctrl+V) entre faixas diferentes (inclusive colando direto dentro de uma faixa vazia ou criando faixa nova automaticamente), novo botão Duplicar Faixa (⧉) no cabeçalho de cada faixa, e limite do Piano Roll no servidor ampliado para 128 compassos.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.3/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.3/Musique-Setup.exe"
+  "version": "5.11.0",
+  "tag": "v5.11.0",
+  "notes": "Novo Channel Rack estilo FL Studio (com seletor rápido de VST3 e botão GUI por canal, Mute LED, Volume e 16 steps), gravação 100% protegida contra sobrescrita (sempre cria nova faixa se já existir áudio), Piano Roll limpo e liberado em 128 compassos desde o início (com corte automático do silêncio após a última nota), e preview real de timbre VSTi direto do plugin.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.0/Musique-Setup.exe"
 }
