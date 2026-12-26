@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.12.2" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.12.2" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.12.2" />
-  <script>window.__MUSIQUE_VERSION__ = "5.12.2";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.13.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.13.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.13.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.13.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.12.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.13.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -859,7 +859,8 @@
                     </div>
                   </div>
                   <div class="dock-toolbar pr-toolbar pr-toolbar-minimal">
-                    <button type="button" id="btn-pr-preview-play" class="btn btn-secondary btn-xs daw-loop-audition-btn" data-tip="Ouvir MIDI">▶</button>
+                    <button type="button" id="btn-pr-preview-play" class="btn btn-secondary btn-xs daw-loop-audition-btn" data-tip="Tocar / Pausar Piano Roll">▶</button>
+                    <button type="button" id="btn-pr-rec" class="btn btn-secondary btn-xs pro-tbtn-rec" data-tip="Gravar notas ao vivo tocando no teclado MIDI / PC / Piano Virtual">● REC</button>
                     <button type="button" id="btn-pr-snap" class="btn btn-secondary btn-xs is-active" data-tip="Ligar/Desligar grade (Snap) — segure Alt para mover livremente" aria-pressed="true">Grid</button>
                     <button type="button" id="btn-pr-midi-enable" class="btn btn-secondary btn-xs" data-tip="Conectar teclado MIDI USB">MIDI</button>
                     <select id="pr-midi-in-select" class="compact-select" data-tip="Escolher teclado MIDI de entrada" style="max-width:150px;"><option value="">MIDI: Todos</option></select>
@@ -1253,7 +1254,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.12.2</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.13.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1339,7 +1340,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.12.2</h3>
+                  <h3>Novidades da v5.13.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1586,8 +1587,18 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.12.2</span>
+            <span class="mode-badge">v5.13.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Novo motor VST3 persistente em RAM (<code>backend/vst_daemon.py</code>):</strong> o plugin é carregado uma única vez e fica pronto na memória (~<strong>15× mais rápido</strong> — caiu de ~4.500ms para ~230ms por nota nova e <strong>0ms</strong> no cache!).</li>
+            <li><strong>Botão <code>● REC</code> dentro do Piano Roll:</strong> dê play/rec direto no Piano Roll para gravar tudo o que você tocar no teclado MIDI, teclado do PC (<code>A–K</code>) ou Piano Virtual enquanto a agulha acompanha a música.</li>
+            <li><strong>Warmup automático do VST3:</strong> ao escolher um plugin no Channel Rack, ele já carrega silenciosamente na memória e avisa quando estiver pronto para tocar!</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.12.2</span>
           </div>
           <ul>
             <li><strong>Seletor de teclado MIDI direto no Piano Roll:</strong> escolha qual controlador MIDI quer usar sem sair do editor (sincronizado e salvo automaticamente).</li>
@@ -2491,7 +2502,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=5.12.2"></script>
-  <script src="/static/studio_pro.js?v=5.12.2"></script>
+  <script src="/static/app.js?v=5.13.0"></script>
+  <script src="/static/studio_pro.js?v=5.13.0"></script>
 </body>
 </html>

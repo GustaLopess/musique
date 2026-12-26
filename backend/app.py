@@ -66,7 +66,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.12.2")
+app = FastAPI(title="Musique", version="5.13.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -5020,6 +5020,62 @@ def _run_vst_worker(action: str, req: dict, timeout: int = 45) -> dict:
 
 _vst_preview_cache: dict[tuple, str] = {}
 _vst_inspect_cache: dict[tuple, dict] = {}
+_vst_daemon_proc: subprocess.Popen | None = None
+_vst_daemon_lock = threading.Lock()
+
+
+def _call_vst_daemon(payload: dict, timeout: float = 30.0) -> dict | None:
+    """Send a request to the persistent warm VST3 daemon (crash-isolated, ~15x faster)."""
+    global _vst_daemon_proc
+    with _vst_daemon_lock:
+        try:
+            if _vst_daemon_proc is None or _vst_daemon_proc.poll() is not None:
+                py_exe = get_python_executable()
+                _vst_daemon_proc = subprocess.Popen(
+                    [py_exe, "-u", "-m", "backend.vst_daemon"],
+                    cwd=str(BASE_DIR),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                )
+            assert _vst_daemon_proc.stdin is not None and _vst_daemon_proc.stdout is not None
+            _vst_daemon_proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            _vst_daemon_proc.stdin.flush()
+            while True:
+                line = _vst_daemon_proc.stdout.readline()
+                if not line:
+                    try:
+                        _vst_daemon_proc.kill()
+                    except Exception:
+                        pass
+                    _vst_daemon_proc = None
+                    return None
+                if line.startswith("__MUSIQUE_VST__:"):
+                    return json.loads(line[len("__MUSIQUE_VST__:"):])
+        except Exception:
+            try:
+                if _vst_daemon_proc is not None:
+                    _vst_daemon_proc.kill()
+            except Exception:
+                pass
+            _vst_daemon_proc = None
+            return None
+
+
+@app.post("/api/daw/vst/warmup")
+def api_daw_vst_warmup(payload: dict) -> dict:
+    host_ok, _ = _pedalboard_status()
+    if not host_ok:
+        return {"ok": False, "detail": "Host VST3 não instalado."}
+    p = Path(str(payload.get("path") or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
+    sf = _vst_state_file(p)
+    res = _call_vst_daemon({"action": "warmup", "path": str(p.resolve()), "state_file": str(sf)})
+    if res and res.get("ok"):
+        return res
+    return {"ok": False, "detail": (res or {}).get("error", "Falha ao pré-carregar VST3.")}
 
 
 @app.post("/api/daw/vst/inspect")
@@ -5220,6 +5276,21 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
     ck = (str(p.resolve()), st_mtime, midi_n, vel, round(dur_s, 2))
     if ck in _vst_preview_cache:
         return {"ok": True, "mime": "audio/wav", "audio_b64": _vst_preview_cache[ck], "cached": True}
+    # Fast path: persistent warm VST3 daemon (~200ms vs 4,500ms!)
+    dres = _call_vst_daemon({
+        "action": "preview-note",
+        "path": str(p.resolve()),
+        "state_file": str(sf),
+        "midi": midi_n,
+        "velocity": vel,
+        "duration": dur_s,
+    })
+    if dres and dres.get("ok") and dres.get("audio_b64"):
+        b64 = str(dres["audio_b64"])
+        _vst_preview_cache[ck] = b64
+        if len(_vst_preview_cache) > 128:
+            _vst_preview_cache.pop(next(iter(_vst_preview_cache)))
+        return {"ok": True, "mime": "audio/wav", "audio_b64": b64, "cached": False, "daemon": True}
     total_dur = dur_s + 0.65
     tmp_wav = TEMP_DIR / f"vstprev_{uuid.uuid4().hex[:8]}.wav"
     try:

@@ -677,6 +677,13 @@
   async function prewarmVstiNotes(pluginPath, midis = [48, 52, 55, 60, 62, 64, 65, 67, 69, 71, 72]) {
     if (!pluginPath || _prewarmingVst === pluginPath) return;
     _prewarmingVst = pluginPath;
+    try {
+      await app().apiJson("/api/daw/vst/warmup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: pluginPath }),
+      });
+    } catch {}
     for (const m of midis) {
       const ck = `${pluginPath}|${m}`;
       if (_vstiDataUrlCache.has(ck)) continue;
@@ -684,7 +691,7 @@
         const data = await app().apiJson("/api/daw/vst/preview-note", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plugin_path: pluginPath, midi: m, velocity: 108, duration: 0.7 }),
+          body: JSON.stringify({ plugin_path: pluginPath, midi: m, velocity: 108, duration: 0.65 }),
         });
         if (data?.audio_b64) _vstiDataUrlCache.set(ck, `data:audio/wav;base64,${data.audio_b64}`);
       } catch {
@@ -2675,6 +2682,23 @@
         app().showToast?.("Faixa MIDI criada com Piano Roll aberto! Escolha seu VST3 no Channel Rack.", "info");
       }
       renderChannelRack();
+    });
+    $("btn-pr-rec")?.addEventListener("click", () => {
+      const st = app().state;
+      if (!st?.mixer) return;
+      pro.prMidiRec = !pro.prMidiRec;
+      const b = $("btn-pr-rec");
+      if (b) b.classList.toggle("is-recording", pro.prMidiRec);
+      if (pro.prMidiRec) {
+        st.mixer.recording = true;
+        if (!st.mixer.playing) app().toggleMixerPlay?.();
+        app().showToast?.("● Gravando MIDI ao vivo no Piano Roll! Toque suas notas.", "info");
+      } else {
+        st.mixer.recording = false;
+        if (st.mixer.playing) app().toggleMixerPlay?.();
+        app().saveDawStateToServer?.(true);
+        app().showToast?.("Gravação MIDI finalizada e salva!");
+      }
     });
     $("btn-pr-snap")?.addEventListener("click", () => {
       pro.prSnapEnabled = pro.prSnapEnabled === false ? true : false;

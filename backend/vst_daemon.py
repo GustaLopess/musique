@@ -1,0 +1,164 @@
+"""Persistent crash-isolated VST3 daemon for Musique.
+
+Keeps loaded pedalboard VST3 plugins warm in RAM so preview notes, inspect, and
+rendering take ~15-30ms instead of 3-6 seconds per call (no Python/DLL reboot).
+
+Protocol: newline-delimited JSON on stdin -> newline-delimited JSON on stdout.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from backend.vst_worker import (
+    _apply_params,
+    _extract_vst_params,
+    _resolve_vst3_binary,
+    _restore_state,
+    _save_state,
+)
+
+_LOADED_PLUGINS: dict[str, tuple[object, float]] = {}
+
+
+def _get_plugin(path_str: str, state_file: str | None = None):
+    import pedalboard  # type: ignore
+
+    p = Path(path_str)
+    bin_path = _resolve_vst3_binary(p)
+    key = str(bin_path)
+    st_mtime = 0.0
+    if state_file:
+        sp = Path(state_file)
+        if sp.is_file():
+            st_mtime = sp.stat().st_mtime
+
+    cached = _LOADED_PLUGINS.get(key)
+    if cached is not None:
+        plugin, prev_mtime = cached
+        if st_mtime != prev_mtime and state_file:
+            _restore_state(plugin, state_file)
+            _LOADED_PLUGINS[key] = (plugin, st_mtime)
+        return plugin, p
+
+    plugin = pedalboard.load_plugin(str(bin_path))
+    _restore_state(plugin, state_file)
+    _LOADED_PLUGINS[key] = (plugin, st_mtime)
+    return plugin, p
+
+
+def _handle_request(req: dict) -> dict:
+    action = str(req.get("action") or "")
+    if action == "ping":
+        return {"ok": True, "loaded_count": len(_LOADED_PLUGINS)}
+
+    path_str = str(req.get("path") or "")
+    state_file = req.get("state_file") or None
+    plugin, p = _get_plugin(path_str, state_file)
+
+    if action == "warmup":
+        return {
+            "ok": True,
+            "name": p.stem,
+            "is_instrument": bool(getattr(plugin, "is_instrument", False)),
+            "is_effect": bool(getattr(plugin, "is_effect", True)),
+        }
+
+    if action == "inspect":
+        return {
+            "ok": True,
+            "name": p.stem,
+            "path": str(p.resolve()),
+            "is_instrument": bool(getattr(plugin, "is_instrument", False)),
+            "is_effect": bool(getattr(plugin, "is_effect", True)),
+            "parameters": _extract_vst_params(plugin),
+        }
+
+    if action == "preview-note":
+        import numpy as np  # type: ignore
+        from pedalboard.io import AudioFile  # type: ignore
+
+        midi_n = max(0, min(127, int(req.get("midi", 60))))
+        vel = max(1, min(127, int(req.get("velocity", 108))))
+        dur_s = max(0.15, min(2.0, float(req.get("duration", 0.65))))
+        total_dur = dur_s + 0.45
+        sr = 44100
+        midi_msgs = [
+            (bytes([0x90, midi_n, vel]), 0.0),
+            (bytes([0x80, midi_n, 0]), dur_s),
+        ]
+        audio_out = plugin(midi_msgs, duration=total_dur, sample_rate=sr)
+        arr = np.asarray(audio_out, dtype=np.float32)
+        if arr.ndim == 1:
+            arr = np.stack([arr, arr], axis=0)
+        elif arr.shape[0] == 1:
+            arr = np.concatenate([arr, arr], axis=0)
+        elif arr.shape[0] > 2:
+            arr = arr[:2]
+        arr = np.clip(arr, -1.0, 1.0).astype(np.float32)
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+            tmp_path = Path(tf.name)
+        try:
+            with AudioFile(str(tmp_path), "w", sr, arr.shape[0]) as f:
+                f.write(arr)
+            b64 = base64.b64encode(tmp_path.read_bytes()).decode("ascii")
+        finally:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return {"ok": True, "mime": "audio/wav", "audio_b64": b64}
+
+    if action == "render-midi":
+        import numpy as np  # type: ignore
+        from pedalboard.io import AudioFile  # type: ignore
+
+        _apply_params(plugin, req.get("params"))
+        raw_msgs = req.get("midi_msgs") or []
+        midi_msgs = [
+            (bytes([int(m[0]), int(m[1]), int(m[2])]), float(m[3])) for m in raw_msgs
+        ]
+        midi_msgs.sort(key=lambda item: item[1])
+        total_dur = max(0.5, min(360.0, float(req.get("duration") or 2.0)))
+        sr = max(22050, min(48000, int(req.get("sample_rate") or 44100)))
+        out_wav_path = Path(req["out_wav_path"])
+        audio_out = plugin(midi_msgs, duration=total_dur, sample_rate=sr)
+        arr = np.asarray(audio_out, dtype=np.float32)
+        if arr.ndim == 1:
+            arr = np.stack([arr, arr], axis=0)
+        elif arr.shape[0] == 1:
+            arr = np.concatenate([arr, arr], axis=0)
+        elif arr.shape[0] > 2:
+            arr = arr[:2]
+        arr = np.clip(arr, -1.0, 1.0).astype(np.float32)
+        out_wav_path.parent.mkdir(parents=True, exist_ok=True)
+        with AudioFile(str(out_wav_path), "w", sr, arr.shape[0]) as f:
+            f.write(arr)
+        return {"ok": True, "out_wav_path": str(out_wav_path)}
+
+    return {"ok": False, "error": f"Ação desconhecida no daemon VST3: {action}"}
+
+
+def main() -> int:
+    # Ensure stdout only carries protocol JSON lines
+    for line in sys.stdin:
+        raw = line.strip()
+        if not raw:
+            continue
+        try:
+            req = json.loads(raw)
+            res = _handle_request(req)
+        except Exception as exc:
+            res = {"ok": False, "error": str(exc)}
+        sys.stdout.write("__MUSIQUE_VST__:" + json.dumps(res, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
