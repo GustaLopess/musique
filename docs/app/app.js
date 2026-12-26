@@ -6291,9 +6291,11 @@ function openMixer(stemMeta) {
       });
 
       // Drag virtual clip horizontally (>= 0.00s) directly on the timeline!
+      // Single-click ONLY selects (so Delete works cleanly without popping open the editor).
+      // Double-click opens the Drum / Piano Roll editor!
       let vDrag = null;
       lane.addEventListener("pointerdown", (e) => {
-        if (e.target.closest(".midi-clip-stretch, button")) return;
+        if (e.button !== 0 || e.target.closest(".midi-clip-stretch, button")) return;
         selectThisTrack();
         state.mixer.selectedClip = null;
         document.querySelectorAll(".daw-midi-clip.is-selected, .daw-audio-clip.is-selected").forEach((el) => el.classList.remove("is-selected"));
@@ -6306,7 +6308,7 @@ function openMixer(stemMeta) {
           startOffset: Number(track.offset || 0),
           moved: false,
           w: Math.max(100, waveCol.getBoundingClientRect().width || waveCol.clientWidth || 600),
-          dur: Math.max(1, getMasterDuration()),
+          dur: Math.max(1, getTimelineViewDuration()),
         };
         lane.setPointerCapture?.(e.pointerId);
       });
@@ -6326,10 +6328,14 @@ function openMixer(stemMeta) {
         vDrag = null;
         lane.classList.remove("is-dragging");
         if (wasMoved) saveDawStateToServer(true);
-        else window.MusiqueStudioPro?.selectVirtualTrack?.(track);
       };
       lane.addEventListener("pointerup", endVDrag);
       lane.addEventListener("pointercancel", endVDrag);
+      lane.addEventListener("dblclick", (e) => {
+        if (e.target.closest(".midi-clip-stretch, button")) return;
+        e.stopPropagation();
+        window.MusiqueStudioPro?.selectVirtualTrack?.(track);
+      });
 
       // Stretch right edge to adjust loopReps (compassos) live!
       let sDrag = null;
