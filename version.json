@@ -1,7 +1,7 @@
 {
-  "version": "5.12.1",
-  "tag": "v5.12.1",
-  "notes": "Todas as notas MIDI agora saem direto com o timbre do plugin VST3 selecionado — no teclado MIDI físico, no Piano Virtual, no teclado do PC (A–K), ao clicar/arrastar notas no Piano Roll e no ▶ Ouvir, mesmo sem estar gravando.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.1/Musique-Setup.exe"
+  "version": "5.12.2",
+  "tag": "v5.12.2",
+  "notes": "Seletor de teclado MIDI direto no Piano Roll (sincronizado com as Configurações) e cache local em memória (0ms) com pré-render automático das notas do VST3 selecionado para tocar instantaneamente sem esperar.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.2/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.2/Musique-Setup.exe"
 }

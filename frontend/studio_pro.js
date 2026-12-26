@@ -641,9 +641,17 @@
   }
 
   let cachedVstList = [];
+  const _vstiDataUrlCache = new Map();
   let _previewAudioEl = null;
   async function previewVstiNote(pluginPath, midi, velocity = 108) {
     if (!pluginPath) return false;
+    const ck = `${pluginPath}|${midi}`;
+    if (_vstiDataUrlCache.has(ck)) {
+      const a = new Audio(_vstiDataUrlCache.get(ck));
+      a.volume = Math.max(0.15, Math.min(1, velocity / 127));
+      a.play().catch(() => {});
+      return true;
+    }
     try {
       const data = await app().apiJson("/api/daw/vst/preview-note", {
         method: "POST",
@@ -651,14 +659,39 @@
         body: JSON.stringify({ plugin_path: pluginPath, midi, velocity, duration: 0.7 }),
       });
       if (data?.audio_b64) {
-        if (!_previewAudioEl) _previewAudioEl = new Audio();
-        _previewAudioEl.src = `data:audio/wav;base64,${data.audio_b64}`;
-        _previewAudioEl.currentTime = 0;
-        _previewAudioEl.play().catch(() => {});
+        const url = `data:audio/wav;base64,${data.audio_b64}`;
+        _vstiDataUrlCache.set(ck, url);
+        if (_vstiDataUrlCache.size > 128) {
+          _vstiDataUrlCache.delete(_vstiDataUrlCache.keys().next().value);
+        }
+        const a = new Audio(url);
+        a.volume = Math.max(0.15, Math.min(1, velocity / 127));
+        a.play().catch(() => {});
         return true;
       }
     } catch {}
     return false;
+  }
+
+  let _prewarmingVst = "";
+  async function prewarmVstiNotes(pluginPath, midis = [48, 52, 55, 60, 62, 64, 65, 67, 69, 71, 72]) {
+    if (!pluginPath || _prewarmingVst === pluginPath) return;
+    _prewarmingVst = pluginPath;
+    for (const m of midis) {
+      const ck = `${pluginPath}|${m}`;
+      if (_vstiDataUrlCache.has(ck)) continue;
+      try {
+        const data = await app().apiJson("/api/daw/vst/preview-note", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plugin_path: pluginPath, midi: m, velocity: 108, duration: 0.7 }),
+        });
+        if (data?.audio_b64) _vstiDataUrlCache.set(ck, `data:audio/wav;base64,${data.audio_b64}`);
+      } catch {
+        break;
+      }
+    }
+    if (_prewarmingVst === pluginPath) _prewarmingVst = "";
   }
 
   function playTrackNote(tr, midi, durationSec = 0.45, velocity = 0.85) {
@@ -753,7 +786,10 @@
           $("pr-vsti-select").value = tr.vstiPath;
         }
         if (tr.vstiPath) {
-          app().showToast?.(`VST3 "${vstSel.options[vstSel.selectedIndex]?.text}" ligado ao canal "${tr.label}"!`);
+          app().showToast?.(`VST3 "${vstSel.options[vstSel.selectedIndex]?.text}" ligado — pré-carregando timbre...`, "info");
+          const used = (tr.notes || []).map((n) => n.midi);
+          const uniq = Array.from(new Set([...used.slice(0, 16), 48, 52, 55, 60, 62, 64, 65, 67, 69, 71, 72]));
+          prewarmVstiNotes(tr.vstiPath, uniq);
         }
         app().saveDawStateToServer?.(true);
       });
@@ -2428,12 +2464,29 @@
       if (pro.midiConfig.output_id) outSel.value = pro.midiConfig.output_id;
     }
     if (!sel) return;
-    sel.innerHTML = "";
     const inputs = Array.from(pro.midiAccess.inputs.values());
-    if (!inputs.length) { sel.innerHTML = '<option value="">Nenhum MIDI</option>'; return; }
-    const all = document.createElement("option"); all.value = ""; all.textContent = `Todos (${inputs.length})`; sel.appendChild(all);
+    const prSel = $("pr-midi-in-select");
+    [sel, prSel].filter(Boolean).forEach((sEl) => {
+      sEl.innerHTML = "";
+      if (!inputs.length) {
+        sEl.innerHTML = '<option value="">Nenhum MIDI</option>';
+        return;
+      }
+      const all = document.createElement("option");
+      all.value = "";
+      all.textContent = `Todos (${inputs.length})`;
+      sEl.appendChild(all);
+      inputs.forEach((inp) => {
+        const o = document.createElement("option");
+        o.value = inp.id;
+        o.textContent = inp.name || "MIDI";
+        sEl.appendChild(o);
+      });
+      if (pro.selectedMidiInputId && [...sEl.options].some((o) => o.value === pro.selectedMidiInputId)) {
+        sEl.value = pro.selectedMidiInputId;
+      }
+    });
     inputs.forEach((inp) => {
-      const o = document.createElement("option"); o.value = inp.id; o.textContent = inp.name || "MIDI"; sel.appendChild(o);
       inp.onmidimessage = (ev) => {
         if (pro.selectedMidiInputId && inp.id !== pro.selectedMidiInputId) return;
         const data = ev.data || [];
@@ -2649,9 +2702,17 @@
     $("btn-proj-midi-refresh")?.addEventListener("click", () => { loadAudioDevices(true); promptMidiPermission(); });
     $("proj-cfg-midi-in")?.addEventListener("change", (e) => {
       pro.selectedMidiInputId = e.target.value || "";
+      if ($("pr-midi-in-select")) $("pr-midi-in-select").value = pro.selectedMidiInputId;
       pro.midiConfig = Object.assign({}, pro.midiConfig, { input_id: pro.selectedMidiInputId });
       try { localStorage.setItem("musique_midi_cfg_v1", JSON.stringify(pro.midiConfig)); } catch {}
       app().showToast?.(`Entrada MIDI: ${e.target.options[e.target.selectedIndex]?.text || "Todos"}`, "info");
+    });
+    $("pr-midi-in-select")?.addEventListener("change", (e) => {
+      pro.selectedMidiInputId = e.target.value || "";
+      if ($("proj-cfg-midi-in")) $("proj-cfg-midi-in").value = pro.selectedMidiInputId;
+      pro.midiConfig = Object.assign({}, pro.midiConfig, { input_id: pro.selectedMidiInputId });
+      try { localStorage.setItem("musique_midi_cfg_v1", JSON.stringify(pro.midiConfig)); } catch {}
+      app().showToast?.(`Teclado MIDI: ${e.target.options[e.target.selectedIndex]?.text || "Todos"}`, "info");
     });
     $("proj-cfg-midi-out")?.addEventListener("change", (e) => {
       pro.midiConfig = Object.assign({}, pro.midiConfig, { output_id: e.target.value || "" });
