@@ -701,12 +701,56 @@
     if (_prewarmingVst === pluginPath) _prewarmingVst = "";
   }
 
+  let _rtLoadedVstPath = "";
+  async function loadRtVst(pluginPath) {
+    if (!pluginPath) return false;
+    if (_rtLoadedVstPath === pluginPath) return true;
+    try {
+      const r = await app().apiJson("/api/rt/load-vst", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: pluginPath }),
+      });
+      if (r?.ok && r.audio_running) {
+        _rtLoadedVstPath = pluginPath;
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function playRtNote(midi, velocity = 108, durationSec = 0.55) {
+    fetch("/api/rt/note-on", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: midi, velocity: Math.max(1, Math.min(127, velocity)) }),
+    }).catch(() => {});
+    setTimeout(() => {
+      fetch("/api/rt/note-off", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: midi }),
+      }).catch(() => {});
+    }, Math.max(80, Math.round(durationSec * 1000)));
+  }
+
   function playTrackNote(tr, midi, durationSec = 0.45, velocity = 0.85) {
     const vp = tr?.vstiPath || $("pr-vsti-select")?.value || "";
     const vol = Math.max(0.08, Math.min(1.0, Number(velocity ?? 0.85)));
     if (vp) {
-      previewVstiNote(vp, midi, Math.max(1, Math.min(127, Math.round(vol * 127)))).then((ok) => {
-        if (!ok) playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, durationSec, vol * 0.42);
+      const v127 = Math.max(1, Math.min(127, Math.round(vol * 127)));
+      // Fast real-time engine path (ZERO WAV, works even while VST3 GUI is open!)
+      if (_rtLoadedVstPath === vp) {
+        playRtNote(midi, v127, durationSec);
+        return;
+      }
+      loadRtVst(vp).then((ok) => {
+        if (ok) playRtNote(midi, v127, durationSec);
+        else {
+          previewVstiNote(vp, midi, v127).then((ok2) => {
+            if (!ok2) playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, durationSec, vol * 0.42);
+          });
+        }
       });
       return;
     }
@@ -793,10 +837,10 @@
           $("pr-vsti-select").value = tr.vstiPath;
         }
         if (tr.vstiPath) {
-          app().showToast?.(`VST3 "${vstSel.options[vstSel.selectedIndex]?.text}" ligado — pré-carregando timbre...`, "info");
-          const used = (tr.notes || []).map((n) => n.midi);
-          const uniq = Array.from(new Set([...used.slice(0, 16), 48, 52, 55, 60, 62, 64, 65, 67, 69, 71, 72]));
-          prewarmVstiNotes(tr.vstiPath, uniq);
+          app().showToast?.(`Carregando "${vstSel.options[vstSel.selectedIndex]?.text}" no motor em tempo real...`, "info");
+          loadRtVst(tr.vstiPath).then((ok) => {
+            if (ok) app().showToast?.(`Motor em tempo real pronto! Toque com Alt+B ou teclado MIDI.`);
+          });
         }
         app().saveDawStateToServer?.(true);
       });
@@ -809,19 +853,18 @@
         guiBtn.addEventListener("click", async () => {
         if (tr.vstiPath) {
           try {
-            app().showToast?.(`Abrindo interface de "${vstSel.options[vstSel.selectedIndex]?.text || "VST3"}"...`, "info");
-            await app().apiJson("/api/daw/vst/open-editor", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ path: tr.vstiPath }),
-            });
-            // Invalidate cached note previews so tweaked presets/knobs apply IMMEDIATELY!
-            for (const k of Array.from(_vstiDataUrlCache.keys())) {
-              if (k.startsWith(`${tr.vstiPath}|`)) _vstiDataUrlCache.delete(k);
+            app().showToast?.(`Abrindo interface de "${vstSel.options[vstSel.selectedIndex]?.text || "VST3"}" (motor continua tocando ao vivo!)...`, "info");
+            const okRt = await loadRtVst(tr.vstiPath);
+            if (okRt) {
+              await app().apiJson("/api/rt/open-editor", { method: "POST" });
+              toggleFloatingVmidiKeyboard(true);
+            } else {
+              await app().apiJson("/api/daw/vst/open-editor", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path: tr.vstiPath }),
+              });
             }
-            const used = (tr.notes || []).map((n) => n.midi);
-            prewarmVstiNotes(tr.vstiPath, Array.from(new Set([...used.slice(0, 16), 48, 52, 55, 60, 62, 64, 65, 67, 69, 71, 72])));
-            app().showToast?.("Ajustes do VST3 salvos! Timbre atualizado.");
           } catch (err) {
             app().showToast?.(err.message || "Falha ao abrir plugin VST3.", "error");
           }
@@ -2854,27 +2897,27 @@
         st.mixer.armedTrackKey = newest.key;
         st.mixer.selectedTrackKey = newest.key;
         renderChannelRack();
-        prewarmVstiNotes(selPath);
-        if (openGui) {
-          toggleFloatingVmidiKeyboard(true);
-          app().showToast?.(`"${vName}" pronto! Abrindo janela do plugin + Teclado Virtual (Alt+B)...`, "info");
-          try {
-            await app().apiJson("/api/daw/vst/open-editor", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ path: selPath }),
-            });
-            for (const k of Array.from(_vstiDataUrlCache.keys())) {
-              if (k.startsWith(`${selPath}|`)) _vstiDataUrlCache.delete(k);
+        loadRtVst(selPath).then(async (okRt) => {
+          if (openGui) {
+            toggleFloatingVmidiKeyboard(true);
+            app().showToast?.(`"${vName}" AO VIVO! Troque presets e toque no Alt+B ao mesmo tempo!`, "info");
+            try {
+              if (okRt) {
+                await app().apiJson("/api/rt/open-editor", { method: "POST" });
+              } else {
+                await app().apiJson("/api/daw/vst/open-editor", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ path: selPath }),
+                });
+              }
+            } catch (err) {
+              app().showToast?.(err.message || "Falha ao abrir plugin VST3.", "error");
             }
-            prewarmVstiNotes(selPath);
-            app().showToast?.(`Ajustes de "${vName}" salvos! Toque no Teclado Virtual (Alt+B).`);
-          } catch (err) {
-            app().showToast?.(err.message || "Falha ao abrir plugin VST3.", "error");
+          } else {
+            app().showToast?.(`Faixa "${vName}" criada, armada (●) e carregada no motor em tempo real!`);
           }
-        } else {
-          app().showToast?.(`Faixa "${vName}" criada e armada (●)!`);
-        }
+        });
       }
     });
     // Global Alt+B shortcut (exact same as REAPER Virtual MIDI Keyboard!)

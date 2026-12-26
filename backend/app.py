@@ -66,7 +66,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.15.0")
+app = FastAPI(title="Musique", version="5.16.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -5016,6 +5016,138 @@ def _run_vst_worker(action: str, req: dict, timeout: int = 45) -> dict:
         status_code=500,
         detail=f"O plugin VST3 fechou inesperadamente (código {rc}). O Musique protegeu sua sessão e continuou aberto!",
     )
+
+
+_rt_proc: subprocess.Popen | None = None
+_rt_port: int | None = None
+_rt_lock = threading.Lock()
+_rt_port_file = TEMP_DIR / "musique_rt_engine.port"
+
+
+def _ensure_rt_engine() -> int:
+    global _rt_proc, _rt_port
+    import urllib.request
+
+    with _rt_lock:
+        if _rt_proc is not None and _rt_proc.poll() is None and _rt_port:
+            return _rt_port
+        try:
+            _rt_port_file.unlink(missing_ok=True)
+        except Exception:
+            pass
+        py_exe = get_python_executable()
+        _rt_proc = subprocess.Popen(
+            [py_exe, "-m", "backend.realtime_engine", str(_rt_port_file)],
+            cwd=str(BASE_DIR),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(60):
+            if _rt_port_file.is_file():
+                txt = _rt_port_file.read_text(encoding="utf-8").strip()
+                if txt.isdigit():
+                    _rt_port = int(txt)
+                    return _rt_port
+            if _rt_proc.poll() is not None:
+                break
+            time.sleep(0.08)
+        raise HTTPException(status_code=500, detail="Não foi possível iniciar o motor de áudio em tempo real.")
+
+
+def _rt_http(method: str, path: str, payload: dict | None = None, timeout: float = 30.0) -> dict:
+    import urllib.request
+
+    port = _ensure_rt_engine()
+    data = json.dumps(payload or {}).encode("utf-8") if method == "POST" else None
+    headers = {"Content-Type": "application/json"} if method == "POST" else {}
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+@app.get("/api/rt/status")
+def api_rt_status() -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": True, "audio_running": False, "plugin_name": "", "plugin_path": "", "midi_devices": []}
+    try:
+        return _rt_http("GET", "/status", timeout=5.0)
+    except Exception:
+        return {"ok": True, "audio_running": False, "plugin_name": "", "plugin_path": "", "midi_devices": []}
+
+
+@app.get("/api/rt/midi-devices")
+def api_rt_midi_devices() -> dict:
+    try:
+        return _rt_http("GET", "/midi", timeout=5.0)
+    except Exception as exc:
+        return {"ok": False, "devices": [], "open": [], "error": str(exc)}
+
+
+@app.post("/api/rt/load-vst")
+def api_rt_load_vst(payload: dict) -> dict:
+    host_ok, _ = _pedalboard_status()
+    if not host_ok:
+        raise HTTPException(status_code=400, detail="Host VST3 não instalado.")
+    p = Path(str(payload.get("path") or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
+    return _rt_http(
+        "POST",
+        "/load-vst",
+        {"path": str(p.resolve()), "state_file": str(_vst_state_file(p))},
+        timeout=45.0,
+    )
+
+
+@app.post("/api/rt/open-editor")
+def api_rt_open_editor() -> dict:
+    return _rt_http("POST", "/open-editor", {}, timeout=12.0)
+
+
+@app.post("/api/rt/note-on")
+def api_rt_note_on(payload: dict) -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": False, "audio_running": False}
+    try:
+        return _rt_http(
+            "POST",
+            "/note-on",
+            {
+                "note": int(payload.get("note", 60)),
+                "velocity": int(payload.get("velocity", 108)),
+                "channel": int(payload.get("channel", 0)),
+            },
+            timeout=2.0,
+        )
+    except Exception:
+        return {"ok": False}
+
+
+@app.post("/api/rt/note-off")
+def api_rt_note_off(payload: dict) -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": False}
+    try:
+        return _rt_http(
+            "POST",
+            "/note-off",
+            {"note": int(payload.get("note", 60)), "channel": int(payload.get("channel", 0))},
+            timeout=2.0,
+        )
+    except Exception:
+        return {"ok": False}
+
+
+@app.post("/api/rt/midi-select")
+def api_rt_midi_select(payload: dict) -> dict:
+    return _rt_http("POST", "/midi-select", {"index": int(payload.get("index", -1))}, timeout=5.0)
+
+
+@app.post("/api/rt/stop")
+def api_rt_stop() -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": True}
+    return _rt_http("POST", "/stop", {}, timeout=5.0)
 
 
 _vst_preview_cache: dict[tuple, str] = {}

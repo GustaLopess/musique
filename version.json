@@ -1,7 +1,7 @@
 {
-  "version": "5.15.0",
-  "tag": "v5.15.0",
-  "notes": "Fluxo de VSTi e Teclado Virtual idêntico ao REAPER (inspirado no vídeo): botão +VST abre seletor filtrável de plugins VST3, cria a faixa armada (●), abre a janela nativa do plugin e traz o novo Virtual MIDI Keyboard flutuante (Alt+B) com teclas A–K para testar presets e tocar na hora!",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.15.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.15.0/Musique-Setup.exe"
+  "version": "5.16.0",
+  "tag": "v5.16.0",
+  "notes": "Novo motor VST3 em tempo real (backend/realtime_engine.py): sounddevice (PortAudio) + pedalboard (reset=False) + MIDI nativo winmm.dll! ZERO arquivos WAV para tocar ao vivo, ~6ms por bloco de áudio, janela GUI do plugin aberta ENQUANTO você toca e troca presets (igual ao REAPER!).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.16.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.16.0/Musique-Setup.exe"
 }
