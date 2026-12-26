@@ -10333,6 +10333,51 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
   width: 100%;
 }
 
+/* ==================== V5.11.2 REAPER-STYLE PIANO ROLL POLISH ==================== */
+#dock-pane-pianoroll .pr-viewport {
+  background: #17191f;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+#dock-pane-pianoroll .pr-grid-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+#dock-pane-pianoroll .pr-grid-row.is-black {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+#dock-pane-pianoroll .pr-grid-row.is-c {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+#dock-pane-pianoroll .pr-note {
+  background: linear-gradient(180deg, #68d391 0%, #2f855a 100%) !important;
+  border: 1px solid #9ae6b4 !important;
+  border-left: 3px solid #f0fff4 !important;
+  border-radius: 3px !important;
+  color: #052e16 !important;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+#dock-pane-pianoroll .pr-note.is-selected {
+  background: linear-gradient(180deg, #fbd38d 0%, #dd6b20 100%) !important;
+  border-color: #fefcbf !important;
+  border-left: 3px solid #fff !important;
+  color: #431407 !important;
+  box-shadow: 0 0 8px rgba(251, 211, 141, 0.55);
+}
+
+#dock-pane-pianoroll .pr-ruler-tick.bar {
+  font-weight: 700;
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+  padding-left: 4px;
+}
+
 /* ==================== V5.11 CHANNEL RACK (FL STUDIO STYLE) ==================== */
 .channel-rack-rows {
   display: flex;

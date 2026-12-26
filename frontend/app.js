@@ -9661,10 +9661,47 @@ function initFloatingFxWindow() {
 
   $("btn-fx-win-vst-apply")?.addEventListener("click", async () => {
     const tr = currentFxWindowTrack;
-    if (!tr || tr.empty || !tr.filename) { showToast("Carregue um áudio nesta faixa antes de aplicar VST3.", "info"); return; }
     const p = currentFxVstPath || $("fx-win-vst-select")?.value;
+    if (!tr) { showToast("Selecione uma faixa primeiro.", "info"); return; }
     if (!p) { showToast("Selecione e carregue um plugin VST3.", "info"); return; }
     const btn = $("btn-fx-win-vst-apply");
+    // If this track is MIDI (or empty without audio), a VSTi GENERATES audio from Piano Roll notes!
+    if (tr.kind === "midi" || tr.empty || !tr.filename) {
+      tr.vstiPath = p;
+      const notes = Array.isArray(tr.notes) ? tr.notes : [];
+      if (!notes.length) {
+        tr.kind = "midi";
+        saveDawStateToServer(true);
+        window.MusiqueStudioPro?.selectVirtualTrack?.(tr);
+        showToast("VSTi ligado à faixa! Desenhe notas no Piano Roll e clique em Jogar WAV para gerar o som.", "info");
+        return;
+      }
+      btn.disabled = true; btn.textContent = "Gerando som VSTi...";
+      try {
+        const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
+        const data = await apiJson("/api/daw/vst/render-midi", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            folder: state.mixer.folder,
+            plugin_path: p,
+            bpm,
+            bars: 128,
+            loop_count: 1,
+            label: `${tr.label} (VSTi)`,
+            offset: Math.max(0, Number(tr.offset || 0)),
+            sample_rate: 44100,
+            notes,
+          }),
+        });
+        if (data.stems) openMixer(data.stems);
+        showToast("Som gerado pelo plugin VSTi a partir do Piano Roll!");
+      } catch (err) {
+        showToast(err.message || "Erro ao gerar som com VSTi.", "error");
+      } finally {
+        btn.disabled = false; btn.textContent = "Aplicar na Faixa";
+      }
+      return;
+    }
     btn.disabled = true; btn.textContent = "Renderizando...";
     try {
       await apiJson("/api/daw/vst/render-track", {

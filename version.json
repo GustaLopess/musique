@@ -1,7 +1,7 @@
 {
-  "version": "5.11.1",
-  "tag": "v5.11.1",
-  "notes": "Clique esquerdo em clipes de Bateria ou MIDI agora apenas seleciona o clipe (para você apertar Delete ou mover sem abrir o editor na cara); duplo clique (ou botão direito → Editar) abre o editor.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.1/Musique-Setup.exe"
+  "version": "5.11.2",
+  "tag": "v5.11.2",
+  "notes": "Piano Roll refeito no estilo REAPER com renderização instantânea (128 compassos via CSS grid sem lag de 2.000 elementos DOM, régua limpa por compasso e notas verdes/douradas selecionadas), e correção definitiva do fluxo VSTi: agora o plugin escolhido no Channel Rack gera áudio direto das notas do Piano Roll (inclusive ao clicar em Aplicar na Faixa no FX Window).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.2/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.2/Musique-Setup.exe"
 }

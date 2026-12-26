@@ -1084,16 +1084,18 @@
     wrap.style.height = `${totalH}px`;
     ruler.style.width = `${totalW}px`;
 
-    // Ruler
+    // Ruler (REAPER style: clean bar numbers only — 128 lightweight nodes!)
+    const rulerFrag = document.createDocumentFragment();
     ruler.innerHTML = "";
-    for (let b = 0; b < totalBeats; b++) {
+    const barW = beatsPerBar * PR_BEAT_W;
+    for (let bar = 0; bar < bars; bar++) {
       const tick = document.createElement("div");
-      const isBar = b % beatsPerBar === 0;
-      tick.className = `pr-ruler-tick${isBar ? " bar" : ""}`;
-      tick.style.left = `${b * PR_BEAT_W}px`;
-      tick.textContent = isBar ? `${Math.floor(b / beatsPerBar) + 1}.1` : `${Math.floor(b / beatsPerBar) + 1}.${(b % beatsPerBar) + 1}`;
-      ruler.appendChild(tick);
+      tick.className = "pr-ruler-tick bar";
+      tick.style.left = `${bar * barW}px`;
+      tick.textContent = String(bar + 1);
+      rulerFrag.appendChild(tick);
     }
+    ruler.appendChild(rulerFrag);
 
     // Piano Keys (left fixed column)
     keysEl.innerHTML = "";
@@ -1122,7 +1124,8 @@
       keysEl.appendChild(btn);
     }
 
-    // Background Grid
+    // Background Grid (REAPER style: pure CSS gradients — zero DOM lag for 128 bars!)
+    const rowFrag = document.createDocumentFragment();
     bgEl.innerHTML = "";
     for (let midi = PR_HIGH_MIDI; midi >= PR_LOW_MIDI; midi--) {
       const semi = midi % 12;
@@ -1130,17 +1133,17 @@
       const inScale = pro.scaleLock && isMidiInScale(midi);
       const row = document.createElement("div");
       row.className = `pr-grid-row${isBlack ? " is-black" : ""}${semi === 0 ? " is-c" : ""}${inScale ? " in-scale" : ""}`;
-      bgEl.appendChild(row);
+      rowFrag.appendChild(row);
     }
-    const subDiv = pro.quantizeDiv > 0 ? pro.quantizeDiv : 0.25;
-    for (let b = 0; b <= totalBeats; b += subDiv) {
-      const isBar = Math.abs(b % beatsPerBar) < 0.001;
-      const isBeat = Math.abs(b - Math.round(b)) < 0.001;
-      const vl = document.createElement("div");
-      vl.className = `pr-grid-vline${isBar ? " bar" : isBeat ? " beat" : ""}`;
-      vl.style.left = `${(b * PR_BEAT_W).toFixed(1)}px`;
-      bgEl.appendChild(vl);
-    }
+    bgEl.appendChild(rowFrag);
+    const subW = Math.max(8, PR_BEAT_W * (pro.quantizeDiv > 0 ? pro.quantizeDiv : 0.25));
+    const beatW = PR_BEAT_W;
+    const barPx = beatsPerBar * PR_BEAT_W;
+    bgEl.style.backgroundImage = [
+      `repeating-linear-gradient(90deg, rgba(255,255,255,0.20) 0 1.5px, transparent 1.5px ${barPx}px)`,
+      `repeating-linear-gradient(90deg, rgba(255,255,255,0.09) 0 1px, transparent 1px ${beatW}px)`,
+      `repeating-linear-gradient(90deg, rgba(255,255,255,0.035) 0 1px, transparent 1px ${subW}px)`,
+    ].join(",");
 
     // Notes Layer
     notesLayer.innerHTML = "";
@@ -1567,7 +1570,7 @@
     if (!tr || !app().state?.mixer?.folder) { app().showToast?.("Selecione uma faixa primeiro.", "info"); return; }
     const loopSel = $(kind === "drums" ? "drum-bounce-loops" : "midi-bounce-loops");
     const vstiSel = $(kind === "drums" ? "drum-vsti-select" : "pr-vsti-select");
-    const vstiPath = vstiSel?.value || "";
+    const vstiPath = tr.vstiPath || vstiSel?.value || "";
     const loopMode = loopSel?.value || "4";
     const bpm = getBpm();
     const beatSec = 60 / bpm;
