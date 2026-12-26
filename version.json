@@ -1,7 +1,7 @@
 {
-  "version": "5.9.2",
-  "tag": "v5.9.2",
-  "notes": "Gravação reformulada na DAW (indicador vermelho pulsante REC com cronômetro no transporte, barra de gravação ao vivo na faixa e gravação direta dentro da faixa vazia selecionada com preservação do offset), excluir clipe agora remove apenas a mídia mantendo a faixa vazia (sem apagar a faixa inteira), e redimensionamento/Trim de clipes de áudio e Bateria/MIDI corrigido para o zoom atual com atualização suave em 60fps.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.2/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.2/Musique-Setup.exe"
+  "version": "5.10.0",
+  "tag": "v5.10.0",
+  "notes": "Tela cheia responsiva (100dvh sem cortar a parte de baixo), copiar/colar clipes de mídia (Ctrl+C / Ctrl+V na agulha), permissão MIDI sob demanda com modal elegante, janelas VST3 nativas ajustadas e centralizadas na tela (movíveis e redimensionáveis), Piano Virtual MIDI embutido na janela FX/VST para testar plugins, Piano Roll de música inteira (até 128 compassos + botão Música inteira + monitor MIDI ao vivo), e seletor de paletas de cores da arte da DAW com embaralhamento dinâmico.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.10.0/Musique-Setup.exe"
 }

@@ -137,7 +137,85 @@ def _handle_inspect(req: dict) -> dict:
     }
 
 
+def _fit_win32_editor_window(plugin_name: str, stop_event) -> None:
+    """Keep third-party VST3 editor windows movable, resizable, centered, and inside screen bounds."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        import os
+
+        user32 = ctypes.windll.user32
+        pid = os.getpid()
+
+        GWL_STYLE = -16
+        WS_CAPTION = 0x00C00000
+        WS_SYSMENU = 0x00080000
+        WS_THICKFRAME = 0x00040000
+        WS_MINIMIZEBOX = 0x00020000
+        SWP_NOZORDER = 0x0004
+        SWP_FRAMECHANGED = 0x0020
+        SWP_SHOWWINDOW = 0x0040
+        SPI_GETWORKAREA = 0x0030
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG), ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+        wa = RECT()
+        if not user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(wa), 0):
+            wa.left, wa.top, wa.right, wa.bottom = 0, 0, 1280, 720
+        max_w = max(520, int((wa.right - wa.left) * 0.88))
+        max_h = max(360, int((wa.bottom - wa.top) * 0.84))
+
+        found_hwnds: set[int] = set()
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def _cb(hwnd, _lp):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            win_pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(win_pid))
+            if win_pid.value != pid or hwnd in found_hwnds:
+                return True
+            r = RECT()
+            if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+                return True
+            w = r.right - r.left
+            h = r.bottom - r.top
+            if w < 120 or h < 80:
+                return True
+            found_hwnds.add(hwnd)
+            # Ensure clean movable/resizable window chrome
+            style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+            want_style = style | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX
+            if want_style != style:
+                user32.SetWindowLongW(hwnd, GWL_STYLE, want_style)
+            nw = min(w, max_w)
+            nh = min(h, max_h)
+            cx = wa.left + max(0, ((wa.right - wa.left) - nw) // 2)
+            cy = wa.top + max(0, ((wa.bottom - wa.top) - nh) // 2)
+            user32.SetWindowPos(hwnd, 0, cx, cy, nw, nh, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+            try:
+                user32.SetWindowTextW(hwnd, f"Musique VST3 — {plugin_name}")
+            except Exception:
+                pass
+            return True
+
+        cb_ref = WNDENUMPROC(_cb)
+        for _ in range(30):
+            if stop_event.is_set():
+                return
+            user32.EnumWindows(cb_ref, 0)
+            if found_hwnds:
+                return
+            stop_event.wait(0.15)
+    except Exception:
+        return
+
+
 def _handle_open_editor(req: dict) -> dict:
+    import threading
     import pedalboard  # type: ignore
 
     p = Path(req["path"])
@@ -153,7 +231,14 @@ def _handle_open_editor(req: dict) -> dict:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
-    plugin.show_editor()
+    stop_ev = threading.Event()
+    t = threading.Thread(target=_fit_win32_editor_window, args=(p.stem, stop_ev), daemon=True)
+    t.start()
+    try:
+        plugin.show_editor()
+    finally:
+        stop_ev.set()
+        t.join(timeout=0.3)
     _save_state(plugin, state_file)
     return {
         "ok": True,

@@ -2081,17 +2081,43 @@
 
   function updateMidiMonitor(msg) {
     const el = $("proj-midi-monitor");
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.add("is-active");
-    clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove("is-active"), 900);
+    if (el) {
+      el.textContent = msg;
+      el.classList.add("is-active");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("is-active"), 900);
+    }
+    const prBadge = $("pr-midi-status");
+    if (prBadge) {
+      prBadge.textContent = msg;
+      prBadge.classList.add("is-connected", "is-active");
+      clearTimeout(prBadge._t);
+      prBadge._t = setTimeout(() => prBadge.classList.remove("is-active"), 900);
+    }
+  }
+
+  function updateMidiConnectionBadge() {
+    const prBadge = $("pr-midi-status");
+    if (!prBadge) return;
+    const count = pro.midiAccess ? pro.midiAccess.inputs.size : 0;
+    if (count > 0) {
+      const first = Array.from(pro.midiAccess.inputs.values())[0];
+      prBadge.textContent = count === 1 ? `MIDI: ${(first?.name || "Conectado").slice(0, 18)}` : `MIDI: ${count} disp.`;
+      prBadge.classList.add("is-connected");
+    } else if (pro.midiAccess) {
+      prBadge.textContent = "MIDI: Sem teclado";
+      prBadge.classList.remove("is-connected");
+    } else {
+      prBadge.textContent = "MIDI: Off";
+      prBadge.classList.remove("is-connected");
+    }
   }
 
   function bindMidiInputs() {
     const sel = $("proj-cfg-midi-in");
     const outSel = $("proj-cfg-midi-out");
     if (!pro.midiAccess) return;
+    updateMidiConnectionBadge();
     const outputs = Array.from(pro.midiAccess.outputs.values());
     if (outSel) {
       outSel.innerHTML = '<option value="">Nenhuma saída</option>';
@@ -2145,13 +2171,77 @@
   }
 
   async function initWebMidi(notify = false) {
-    if (!navigator.requestMIDIAccess) return;
+    if (!navigator.requestMIDIAccess) {
+      if (notify) app().showToast?.("Web MIDI não disponível neste navegador.", "info");
+      return;
+    }
     try {
       pro.midiAccess = await navigator.requestMIDIAccess();
       pro.midiAccess.onstatechange = bindMidiInputs;
       bindMidiInputs();
-      if (notify) app().showToast?.(`${pro.midiAccess.inputs.size} dispositivo(s) MIDI.`);
-    } catch {}
+      updateMidiConnectionBadge();
+      if (notify) app().showToast?.(`${pro.midiAccess.inputs.size} dispositivo(s) MIDI conectado(s)!`);
+    } catch {
+      if (notify) app().showToast?.("Permissão MIDI negada.", "info");
+    }
+  }
+
+  function promptMidiPermission() {
+    if (pro.midiAccess) {
+      bindMidiInputs();
+      updateMidiConnectionBadge();
+      app().showToast?.(`${pro.midiAccess.inputs.size} dispositivo(s) MIDI ativo(s)!`);
+      return;
+    }
+    const modal = $("modal-midi-permission");
+    if (!modal) { initWebMidi(true); return; }
+    modal.classList.remove("hidden");
+  }
+
+  let vpianoOctave = 4;
+  function renderVirtualPiano() {
+    const host = $("fx-win-virtual-piano");
+    if (!host) return;
+    if ($("vpiano-oct-label")) $("vpiano-oct-label").textContent = `C${vpianoOctave}`;
+    host.innerHTML = "";
+    const whiteOffsets = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19]; // C..G (12 white keys)
+    const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const baseMidi = (vpianoOctave + 1) * 12;
+    const playKey = (midi, el) => {
+      el.classList.add("is-down");
+      setTimeout(() => el.classList.remove("is-down"), 220);
+      const tr = getSelectedTrack("midi");
+      flashMidiLed();
+      flashKeyEl(midi, 220);
+      updateMidiMonitor(`Virtual • ${midiToName(midi)} • vel 102`);
+      playSynthNote(getCtx(), midi, tr?.instrument || "piano", null, 0.55, 0.36);
+      recordLiveMidiNote(midi, 0.8);
+    };
+    whiteOffsets.forEach((off, idx) => {
+      const midi = baseMidi + off;
+      const k = document.createElement("div");
+      k.className = "vp-key-white";
+      k.dataset.midi = String(midi);
+      k.textContent = off % 12 === 0 ? `C${vpianoOctave + Math.floor(off / 12)}` : names[off % 12];
+      k.addEventListener("pointerdown", (e) => { e.preventDefault(); playKey(midi, k); });
+      host.appendChild(k);
+    });
+    const whiteW = 100 / whiteOffsets.length;
+    const blackMap = [
+      { after: 0, off: 1 }, { after: 1, off: 3 },
+      { after: 3, off: 6 }, { after: 4, off: 8 }, { after: 5, off: 10 },
+      { after: 7, off: 13 }, { after: 8, off: 15 },
+      { after: 10, off: 18 },
+    ];
+    blackMap.forEach(({ after, off }) => {
+      const midi = baseMidi + off;
+      const bk = document.createElement("div");
+      bk.className = "vp-key-black";
+      bk.dataset.midi = String(midi);
+      bk.style.left = `${((after + 1) * whiteW).toFixed(2)}%`;
+      bk.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); playKey(midi, bk); });
+      host.appendChild(bk);
+    });
   }
 
   const FALLBACK_FREE_VSTS = [
@@ -2213,7 +2303,49 @@
     });
     $("btn-settings-audio-save")?.addEventListener("click", () => saveAudioSettings("settings"));
     $("btn-settings-audio-refresh")?.addEventListener("click", () => loadAudioDevices(true));
-    $("btn-proj-midi-refresh")?.addEventListener("click", () => { loadAudioDevices(true); initWebMidi(true); });
+    $("btn-proj-midi-refresh")?.addEventListener("click", () => { loadAudioDevices(true); promptMidiPermission(); });
+    $("btn-pr-midi-enable")?.addEventListener("click", promptMidiPermission);
+    $("btn-midi-perm-allow")?.addEventListener("click", () => {
+      $("modal-midi-permission")?.classList.add("hidden");
+      initWebMidi(true);
+    });
+    $("btn-midi-perm-cancel")?.addEventListener("click", () => {
+      $("modal-midi-permission")?.classList.add("hidden");
+    });
+    $("btn-vpiano-oct-down")?.addEventListener("click", () => {
+      vpianoOctave = Math.max(1, vpianoOctave - 1);
+      renderVirtualPiano();
+    });
+    $("btn-vpiano-oct-up")?.addEventListener("click", () => {
+      vpianoOctave = Math.min(6, vpianoOctave + 1);
+      renderVirtualPiano();
+    });
+    $("btn-pr-fit-song")?.addEventListener("click", () => {
+      const st = app().state;
+      const bpm = Math.max(40, Number(st?.mixer?.targetBpm || 120));
+      const beatsPerBar = getTimeSigBeats();
+      const barSec = (60 / bpm) * beatsPerBar;
+      const projDur = Math.max(16, Number(app().getMasterDuration?.() || 60));
+      const needBars = Math.max(4, Math.min(128, Math.ceil(projDur / Math.max(0.5, barSec))));
+      const tr = getSelectedTrack("midi");
+      if (tr) {
+        tr.bars = needBars;
+        tr.loopReps = 1;
+        app().saveDawStateToServer?.(true);
+      }
+      const sel = $("midi-bars");
+      if (sel) {
+        if (!Array.from(sel.options).some((o) => Number(o.value) === needBars)) {
+          const opt = document.createElement("option");
+          opt.value = String(needBars);
+          opt.textContent = `${needBars} comp.`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(needBars);
+      }
+      renderPianoRoll();
+      app().showToast?.(`Piano Roll expandido para ${needBars} compassos (música inteira)!`);
+    });
     $("proj-cfg-midi-in")?.addEventListener("change", (e) => { pro.selectedMidiInputId = e.target.value || ""; });
 
     $("btn-daw-set-grid-origin")?.addEventListener("click", () => {
@@ -2426,8 +2558,9 @@
 
     bindPianoRollCanvas();
     populateVstiSelects();
+    renderVirtualPiano();
     loadAudioDevices(false);
-    initWebMidi(false);
+    updateMidiConnectionBadge();
     updateLcd();
   }
 

@@ -2625,7 +2625,9 @@ function renderTrackClips(track) {
       selectDawClip(track, clip);
       openContextMenu(e.clientX, e.clientY, [
         { icon: "✂", label: "Cortar clipe na agulha (S)", primary: true, onClick: () => splitSelectedTrackAtPlayhead(track) },
-        { icon: "⧉", label: "Duplicar clipe (Ctrl+D)", onClick: () => duplicateSelectedClip() },
+        { icon: "⧉", label: "Copiar clipe (Ctrl+C)", onClick: () => copySelectedClip() },
+        { icon: "📋", label: "Colar na agulha (Ctrl+V)", onClick: () => pasteCopiedClip() },
+        { icon: "⊕", label: "Duplicar clipe (Ctrl+D)", onClick: () => duplicateSelectedClip() },
         { icon: clip.muted ? "🔊" : "🔇", label: clip.muted ? "Ativar som deste clipe" : "Silenciar este clipe", onClick: () => { clip.muted = !clip.muted; renderTrackClips(track); applyMixerVolumes(); saveDawStateToServer(true); } },
         { icon: "↺", label: "Restaurar Trim (clipe inteiro)", onClick: () => { clip.trimStart = 0; clip.trimEnd = null; syncLegacyClipProps(track); renderTrackClips(track); saveDawStateToServer(true); } },
         { sep: true },
@@ -6538,6 +6540,8 @@ function handleKeydown(e) {
   if (e.ctrlKey || e.metaKey) {
     const kl = e.key.toLowerCase();
     if (kl === "s") { e.preventDefault(); saveDawStateToServer(false); return; }
+    if (kl === "c" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); copySelectedClip(); return; }
+    if (kl === "v" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); pasteCopiedClip(); return; }
     if (kl === "d" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); duplicateSelectedClip(); return; }
     if (kl === "e") { e.preventDefault(); $("btn-daw-export-open")?.click(); return; }
     if (kl === "t" && !e.shiftKey) { e.preventDefault(); addEmptyDawTrack(); return; }
@@ -7604,6 +7608,7 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", handleKeydown);
+  initDawPaletteMenu();
   let resizeTimer = null;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
@@ -9109,6 +9114,138 @@ function deleteSelectedClip() {
   if (dur > 0) buildDawRuler(dur);
   saveDawStateToServer(true);
   showToast("Clipe removido da faixa!");
+}
+
+const DAW_PALETTES = {
+  classic: ["#a78bfa", "#f97316", "#22d3ee", "#facc15", "#4ade80", "#94a3b8", "#38bdf8", "#fb7185"],
+  neon:    ["#f43f5e", "#e879f9", "#38bdf8", "#a3e635", "#fb923c", "#2dd4bf", "#818cf8", "#facc15"],
+  warm:    ["#f59e0b", "#ef4444", "#eab308", "#fb923c", "#d97706", "#f87171", "#fcd34d", "#b45309"],
+  ocean:   ["#0ea5e9", "#06b6d4", "#6366f1", "#2dd4bf", "#3b82f6", "#67e8f9", "#818cf8", "#0284c7"],
+  pastel:  ["#c4b5fd", "#fda4af", "#7dd3fc", "#fde68a", "#86efac", "#fdba74", "#99f6e4", "#f9a8d4"],
+};
+
+let activeDawPalette = "classic";
+let customDawColorOrder = null;
+
+function applyDawTrackPalette(paletteName, shuffle = false) {
+  const base = DAW_PALETTES[paletteName] || DAW_PALETTES.classic;
+  activeDawPalette = DAW_PALETTES[paletteName] ? paletteName : "classic";
+  let colors = base.slice();
+  if (shuffle) {
+    for (let i = colors.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [colors[i], colors[j]] = [colors[j], colors[i]];
+    }
+    customDawColorOrder = colors;
+  } else {
+    customDawColorOrder = null;
+  }
+  try {
+    localStorage.setItem("musique_daw_palette", activeDawPalette);
+    if (customDawColorOrder) localStorage.setItem("musique_daw_palette_order", JSON.stringify(customDawColorOrder));
+    else localStorage.removeItem("musique_daw_palette_order");
+  } catch {}
+  document.querySelectorAll("[data-daw-palette]").forEach((el) => {
+    el.classList.toggle("is-active", el.dataset.dawPalette === activeDawPalette);
+  });
+  (state.mixer.tracks || []).forEach((tr, idx) => {
+    const c = colors[idx % colors.length];
+    tr.color = c;
+    if (tr.stripEl) {
+      tr.stripEl.style.setProperty("--stem-color", c);
+      tr.stripEl.style.borderLeftColor = c;
+      const dot = tr.stripEl.querySelector(".track-color-dot");
+      if (dot) dot.style.background = c;
+    }
+    if (tr.clipsLayerEl) renderTrackClips(tr);
+    if (tr.previewEl) tr.previewEl.style.setProperty("--stem-color", c);
+  });
+  window.MusiqueStudioPro?.renderConsoleMixer?.();
+}
+
+function initDawPaletteMenu() {
+  const btn = $("btn-daw-palette");
+  const menu = $("daw-palette-menu");
+  if (!btn || !menu || btn.dataset.wired) return;
+  btn.dataset.wired = "1";
+  try {
+    activeDawPalette = localStorage.getItem("musique_daw_palette") || "classic";
+    const saved = localStorage.getItem("musique_daw_palette_order");
+    if (saved) customDawColorOrder = JSON.parse(saved);
+  } catch {}
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    menu.classList.toggle("hidden");
+  });
+  menu.querySelectorAll("[data-daw-palette]").forEach((opt) => {
+    opt.addEventListener("click", () => {
+      applyDawTrackPalette(opt.dataset.dawPalette, false);
+      menu.classList.add("hidden");
+      showToast(`Paleta da DAW: ${opt.textContent.trim()}`);
+    });
+  });
+  $("btn-daw-palette-shuffle")?.addEventListener("click", () => {
+    applyDawTrackPalette(activeDawPalette, true);
+    showToast("Ordem das cores das faixas embaralhada!");
+  });
+  document.addEventListener("click", (e) => {
+    if (!menu.classList.contains("hidden") && !e.target.closest(".daw-palette-wrap")) {
+      menu.classList.add("hidden");
+    }
+  });
+}
+
+function copySelectedClip() {
+  const sc = state.mixer.selectedClip;
+  if (!sc) {
+    showToast("Clique em um clipe de áudio primeiro para copiar (Ctrl+C).", "info");
+    return;
+  }
+  const tr = state.mixer.tracks.find((t) => t.key === sc.trackKey);
+  const orig = tr?.clips?.find((c) => c.id === sc.clipId);
+  if (!tr || !orig) return;
+  state.mixer.copiedClip = {
+    sourceTrackKey: tr.key,
+    filename: tr.filename,
+    label: tr.label,
+    trimStart: Number(orig.trimStart || 0),
+    trimEnd: orig.trimEnd == null ? null : Number(orig.trimEnd),
+    gain: Number(orig.gain ?? 1),
+    muted: Boolean(orig.muted),
+  };
+  showToast(`Clipe de "${tr.label}" copiado! Posicione a agulha e aperte Ctrl+V.`, "info");
+}
+
+function pasteCopiedClip() {
+  const cc = state.mixer.copiedClip;
+  if (!cc) {
+    showToast("Nenhum clipe copiado ainda. Selecione um clipe e aperte Ctrl+C.", "info");
+    return;
+  }
+  const target = state.mixer.tracks.find((t) => t.key === cc.sourceTrackKey)
+    || state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey && !t.empty);
+  if (!target || !Array.isArray(target.clips)) {
+    showToast("Abra a faixa de origem para colar este clipe.", "info");
+    return;
+  }
+  const pasteAt = Math.max(0, Math.round(getCurrentMixerTime() * 1000) / 1000);
+  const pasted = {
+    id: makeClipId(),
+    offset: pasteAt,
+    trimStart: cc.trimStart,
+    trimEnd: cc.trimEnd,
+    gain: cc.gain,
+    muted: cc.muted,
+  };
+  target.clips.push(pasted);
+  syncLegacyClipProps(target);
+  renderTrackClips(target);
+  selectDawClip(target, pasted);
+  const dur = getMasterDuration();
+  if (dur > 0) buildDawRuler(dur);
+  if (state.mixer.playing) syncTracksToGlobalTime(getCurrentMixerTime(), true);
+  saveDawStateToServer(true);
+  showToast(`Clipe colado em ${formatTimeDaw(pasteAt)} na faixa "${target.label}"!`);
 }
 
 function duplicateSelectedClip() {

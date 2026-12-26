@@ -7506,9 +7506,11 @@ body.is-daw-fullscreen {
 body.is-daw-fullscreen .app-shell {
   max-width: none !important;
   width: 100vw !important;
-  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
   margin: 0 !important;
   gap: 0 !important;
+  overflow: hidden !important;
 }
 
 body.is-daw-fullscreen .topbar {
@@ -7517,9 +7519,11 @@ body.is-daw-fullscreen .topbar {
 
 body.is-daw-fullscreen .app-workspace {
   gap: 0 !important;
-  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
   display: grid !important;
   grid-template-columns: 58px minmax(0, 1fr) !important;
+  overflow: hidden !important;
 }
 
 body.is-daw-fullscreen .sidebar-nav {
@@ -7543,13 +7547,15 @@ body.is-daw-fullscreen .sidebar-nav .tab-label {
 
 body.is-daw-fullscreen .workspace-content {
   width: 100% !important;
-  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
   padding: 0 !important;
   overflow: hidden !important;
 }
 
 body.is-daw-fullscreen #tab-daw.active {
-  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
@@ -7564,8 +7570,9 @@ body.is-daw-fullscreen #daw-floating-bar {
 }
 
 body.is-daw-fullscreen #mixer-panel.daw-horizontal {
-  flex: 1 1 auto !important;
-  height: 100vh !important;
+  flex: 1 1 0 !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
   width: 100% !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -7590,8 +7597,8 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 
 /* Zone 2: Full-Width Arrangement Canvas */
 #mixer-panel.daw-horizontal .daw-arrangement {
-  flex: 1 1 auto;
-  min-height: 220px;
+  flex: 1 1 0;
+  min-height: 120px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -10141,4 +10148,195 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   font-weight: 700;
+}
+
+/* ==================== V5.10 RESPONSIVE DOCK, PALETTE, VIRTUAL PIANO & MIDI MODAL ==================== */
+body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
+  max-height: 44dvh;
+  flex: 0 0 auto;
+}
+
+.daw-palette-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 210px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+  z-index: 2100;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.daw-palette-menu.hidden {
+  display: none !important;
+}
+
+.daw-palette-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 2px 6px 5px;
+}
+
+.daw-pal-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.daw-pal-opt:hover,
+.daw-pal-opt.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.daw-pal-swatches {
+  width: 34px;
+  height: 12px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.daw-palette-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+.pr-midi-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-midi-badge.is-connected {
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(22, 163, 74, 0.16);
+}
+
+.pr-midi-badge.is-active {
+  color: #fff;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* Virtual MIDI Piano (inside FX / VST window) */
+.vpiano-keys {
+  position: relative;
+  display: flex;
+  height: 76px;
+  margin-top: 6px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #0d1016;
+  user-select: none;
+  touch-action: none;
+}
+
+.vp-key-white {
+  position: relative;
+  flex: 1 1 0;
+  height: 100%;
+  background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 85%, #cbd5e1 100%);
+  border-right: 1px solid #94a3b8;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+}
+
+.vp-key-white:last-of-type {
+  border-right: none;
+}
+
+.vp-key-white.is-down {
+  background: linear-gradient(180deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 75%, #fff) 100%);
+  color: #0b0d11;
+}
+
+.vp-key-black {
+  position: absolute;
+  top: 0;
+  width: 6.2%;
+  height: 58%;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #1e293b 0%, #090c10 100%);
+  border: 1px solid #020617;
+  border-radius: 0 0 5px 5px;
+  z-index: 3;
+  cursor: pointer;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.55);
+}
+
+.vp-key-black.is-down {
+  background: linear-gradient(180deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 60%, #000) 100%);
+}
+
+/* Sleek MIDI permission modal */
+.midi-perm-card {
+  max-width: 400px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 24px 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.midi-perm-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.midi-perm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+  width: 100%;
+}
+
+/* Detached Piano Roll & Drum window inner overflow + resize safety */
+.dock-pane.daw-detached-win .pr-viewport,
+.dock-pane.daw-detached-win .drum-grid-wrap {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
 }
