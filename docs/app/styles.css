@@ -10333,6 +10333,110 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
   width: 100%;
 }
 
+/* ==================== V5.17 REAPER MENU BAR & PER-TRACK INPUT SELECTOR ==================== */
+.daw-reaper-menubar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--bg, #0d1016) 80%, var(--surface));
+  border-bottom: 1px solid var(--border);
+  font-size: 0.74rem;
+  user-select: none;
+  z-index: 40;
+  position: relative;
+}
+
+.rmenu-item {
+  position: relative;
+}
+
+.rmenu-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 9px;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.rmenu-btn:hover,
+.rmenu-btn.is-open {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: #fff;
+}
+
+.rmenu-drop {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 248px;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 2200;
+}
+
+.rmenu-drop.hidden {
+  display: none !important;
+}
+
+.rmenu-drop button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.rmenu-drop button span {
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.rmenu-drop button:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: #fff;
+}
+
+.rmenu-drop button.rmenu-highlight {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.rmenu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 3px 4px;
+}
+
+.track-in-sel {
+  width: 100%;
+  max-width: 138px;
+  font-size: 0.65rem;
+  padding: 2px 4px;
+  margin-top: 2px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  cursor: pointer;
+}
+
 /* ==================== V5.15 REAPER VIRTUAL MIDI KEYBOARD (Alt+B) & VSTi PICKER ==================== */
 .daw-vmidi-win {
   position: fixed;

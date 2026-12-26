@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.16.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.16.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.16.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.16.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.17.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.17.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.17.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.17.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.16.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.17.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -512,6 +512,61 @@
           <!-- Console DAW ativo (HORIZONTAL) -->
           <div id="mixer-panel" class="panel mixer-panel daw-panel daw-horizontal hidden">
             <!-- Barra Única Horizontal: Projeto | Transporte + LCD | Ferramentas -->
+            <!-- Barra de Menus estilo REAPER (mesmo fluxo e caminho do vídeo!) -->
+            <nav id="daw-reaper-menubar" class="daw-reaper-menubar" aria-label="Menu principal da DAW">
+              <div class="rmenu-item">
+                <button type="button" class="rmenu-btn" data-rmenu="file">File</button>
+                <div class="rmenu-drop hidden" data-rmenu-drop="file">
+                  <button type="button" data-raction="save">Salvar sessão <span>Ctrl+S</span></button>
+                  <button type="button" data-raction="export">Exportar projeto / master... <span>Ctrl+E</span></button>
+                  <div class="rmenu-sep"></div>
+                  <button type="button" data-raction="close">Fechar sessão</button>
+                </div>
+              </div>
+              <div class="rmenu-item">
+                <button type="button" class="rmenu-btn" data-rmenu="edit">Edit</button>
+                <div class="rmenu-drop hidden" data-rmenu-drop="edit">
+                  <button type="button" data-raction="cut">Recortar clipe <span>Ctrl+X</span></button>
+                  <button type="button" data-raction="copy">Copiar clipe <span>Ctrl+C</span></button>
+                  <button type="button" data-raction="paste">Colar clipe na agulha <span>Ctrl+V</span></button>
+                  <button type="button" data-raction="dup">Duplicar clipe <span>Ctrl+D</span></button>
+                  <div class="rmenu-sep"></div>
+                  <button type="button" data-raction="split">Dividir item na agulha <span>S</span></button>
+                </div>
+              </div>
+              <div class="rmenu-item">
+                <button type="button" class="rmenu-btn" data-rmenu="view">View</button>
+                <div class="rmenu-drop hidden" data-rmenu-drop="view">
+                  <button type="button" data-raction="view-mixer">Mixer <span>X</span></button>
+                  <button type="button" data-raction="view-rack">Channel Rack</button>
+                  <button type="button" data-raction="view-pr">Piano Roll <span>P</span></button>
+                  <button type="button" data-raction="view-drums">Bateria <span>B</span></button>
+                  <div class="rmenu-sep"></div>
+                  <button type="button" data-raction="view-vmidi" class="rmenu-highlight">Virtual MIDI Keyboard <span>Alt+B</span></button>
+                </div>
+              </div>
+              <div class="rmenu-item">
+                <button type="button" class="rmenu-btn" data-rmenu="insert">Insert</button>
+                <div class="rmenu-drop hidden" data-rmenu-drop="insert">
+                  <button type="button" data-raction="insert-vsti" class="rmenu-highlight">Virtual instrument on new track...</button>
+                  <button type="button" data-raction="insert-midi">New MIDI item <span>Ctrl+Shift+M</span></button>
+                  <button type="button" data-raction="insert-drums">Drum track <span>Ctrl+Shift+D</span></button>
+                  <button type="button" data-raction="insert-media">Media file... <span>Ctrl+Shift+A</span></button>
+                  <div class="rmenu-sep"></div>
+                  <button type="button" data-raction="insert-empty">Empty track <span>Ctrl+T</span></button>
+                  <button type="button" data-raction="insert-marker">Marker <span>M</span></button>
+                </div>
+              </div>
+              <div class="rmenu-item">
+                <button type="button" class="rmenu-btn" data-rmenu="track">Track</button>
+                <div class="rmenu-drop hidden" data-rmenu-drop="track">
+                  <button type="button" data-raction="insert-empty">Insert new track <span>Ctrl+T</span></button>
+                  <button type="button" data-raction="insert-vsti">Insert virtual instrument on new track...</button>
+                  <button type="button" data-raction="view-vmidi">Open Virtual MIDI Keyboard <span>Alt+B</span></button>
+                </div>
+              </div>
+            </nav>
+
             <!-- ZONA 1: Toolbar Superior por Ícones SVG (Hover mostra função + atalho) -->
             <div class="daw-top-unified">
               <div class="daw-u-left">
@@ -1257,7 +1312,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.16.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.17.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1343,7 +1398,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.16.0</h3>
+                  <h3>Novidades da v5.17.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1590,8 +1645,17 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.16.0</span>
+            <span class="mode-badge">v5.17.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Barra de Menus estilo REAPER (<code>File | Edit | View | Insert | Track</code>):</strong> mesmo caminho exato do vídeo — clique em <strong>Insert → Virtual instrument on new track...</strong> para inserir seu VST3 ou <strong>View → Virtual MIDI Keyboard (Alt+B)</strong> mantendo a identidade visual do Musique.</li>
+            <li><strong>Seletor <code>Input</code> direto no cabeçalho de cada faixa:</strong> escolha Audio, All MIDI Inputs, Virtual MIDI Keyboard ou qualquer controlador <code>winmm.dll</code> (como <code>SMK25II</code>) direto na track.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.16.0</span>
           </div>
           <ul>
             <li><strong>NOVO MOTOR VST3 EM TEMPO REAL (<code>backend/realtime_engine.py</code>):</strong> usa <code>sounddevice</code> (PortAudio) + <code>pedalboard</code> (<code>reset=False</code>) + <strong>MIDI nativo do Windows (<code>winmm.dll</code>)</strong>!</li>
@@ -2582,8 +2646,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.16.0"></script>
-  <script src="./app.js?v=5.16.0"></script>
-  <script src="./studio_pro.js?v=5.16.0"></script>
+  <script src="./web_shim.js?v=5.17.0"></script>
+  <script src="./app.js?v=5.17.0"></script>
+  <script src="./studio_pro.js?v=5.17.0"></script>
 </body>
 </html>

@@ -2687,6 +2687,58 @@
     }
   }
 
+  function initReaperMenuBar() {
+    const bar = $("daw-reaper-menubar");
+    if (!bar || bar.dataset.wired) return;
+    bar.dataset.wired = "1";
+    const closeAll = () => {
+      bar.querySelectorAll(".rmenu-drop").forEach((d) => d.classList.add("hidden"));
+      bar.querySelectorAll(".rmenu-btn").forEach((b) => b.classList.remove("is-open"));
+    };
+    bar.querySelectorAll(".rmenu-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const name = btn.dataset.rmenu;
+        const drop = bar.querySelector(`[data-rmenu-drop="${name}"]`);
+        const wasOpen = drop && !drop.classList.contains("hidden");
+        closeAll();
+        if (!wasOpen && drop) {
+          drop.classList.remove("hidden");
+          btn.classList.add("is-open");
+        }
+      });
+    });
+    bar.querySelectorAll("[data-raction]").forEach((item) => {
+      item.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const act = item.dataset.raction;
+        closeAll();
+        if (act === "save") app().saveDawStateToServer?.(false);
+        else if (act === "export") $("btn-daw-export-open")?.click();
+        else if (act === "close") $("btn-mixer-close")?.click();
+        else if (act === "cut") app().cutSelectedClip?.();
+        else if (act === "copy") app().copySelectedClip?.();
+        else if (act === "paste") app().pasteCopiedClip?.();
+        else if (act === "dup") app().duplicateSelectedClip?.();
+        else if (act === "split") app().splitSelectedTrackAtPlayhead?.();
+        else if (act === "view-mixer") openDockTab("console");
+        else if (act === "view-rack") openDockTab("rack");
+        else if (act === "view-pr") openDockTab("pianoroll");
+        else if (act === "view-drums") openDockTab("drums");
+        else if (act === "view-vmidi") toggleFloatingVmidiKeyboard(true);
+        else if (act === "insert-vsti") openInsertVstiModal();
+        else if (act === "insert-midi") addVirtualTrack("midi");
+        else if (act === "insert-drums") addVirtualTrack("drums");
+        else if (act === "insert-media") $("btn-daw-add-audio")?.click();
+        else if (act === "insert-empty") app().addEmptyDawTrack?.();
+        else if (act === "insert-marker") app().addDawMarkerAtPlayhead?.();
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#daw-reaper-menubar")) closeAll();
+    });
+  }
+
   function initVmidiDragging() {
     const hdr = $("daw-vmidi-hdr");
     const win = $("daw-virtual-midi-kb");
@@ -2928,6 +2980,7 @@
       }
     });
     initVmidiDragging();
+    initReaperMenuBar();
     $("btn-pr-rec")?.addEventListener("click", () => {
       const st = app().state;
       if (!st?.mixer) return;
