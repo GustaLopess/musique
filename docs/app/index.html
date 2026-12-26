@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.13.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.13.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.13.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.13.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.14.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.14.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.14.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.14.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.13.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.14.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -865,6 +865,8 @@
                     <button type="button" id="btn-pr-midi-enable" class="btn btn-secondary btn-xs" data-tip="Conectar teclado MIDI USB">MIDI</button>
                     <select id="pr-midi-in-select" class="compact-select" data-tip="Escolher teclado MIDI de entrada" style="max-width:150px;"><option value="">MIDI: Todos</option></select>
                     <span id="pr-midi-status" class="pr-midi-badge">MIDI: Off</span>
+                    <button type="button" id="btn-pr-oct-down" class="btn btn-ghost btn-xs" data-tip="Transpor notas 1 oitava abaixo">−8</button>
+                    <button type="button" id="btn-pr-oct-up" class="btn btn-ghost btn-xs" data-tip="Transpor notas 1 oitava acima">+8</button>
                     <button type="button" id="btn-pr-quantize" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Quantizar • Q" aria-label="Quantizar"><span class="daw-key-glyph">Q</span></button>
                     <button type="button" id="btn-pr-del" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Excluir notas • Del" aria-label="Excluir seleção">
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
@@ -1254,7 +1256,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.13.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.14.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1340,7 +1342,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.13.0</h3>
+                  <h3>Novidades da v5.14.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1587,8 +1589,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.13.0</span>
+            <span class="mode-badge">v5.14.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Playback com <code>Espaço</code> toca o som REAL do VST3:</strong> corrigido o <code>onTick()</code> que ainda chamava o piano interno — agora toda a música tocando com <code>Espaço</code> sai com o timbre real do plugin escolhido no Channel Rack!</li>
+            <li><strong>Fechou a janela <code>GUI</code> do VST3? Timbre atualiza na hora:</strong> ao salvar/fechar a interface nativa do plugin, o cache local é limpo e o novo preset já é pré-carregado automaticamente.</li>
+            <li><strong>Gravação MIDI ao vivo instantânea e alinhada à agulha:</strong> agora grava direto sem re-renderizar o Piano Roll inteiro a cada nota e respeita o botão <code>Grid</code> / <code>Livre</code>.</li>
+            <li><strong>Botões <code>−8</code> / <code>+8</code> no Piano Roll:</strong> transponha notas selecionadas (ou todas) uma oitava abaixo ou acima com 1 clique.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.13.0</span>
           </div>
           <ul>
             <li><strong>Novo motor VST3 persistente em RAM (<code>backend/vst_daemon.py</code>):</strong> o plugin é carregado uma única vez e fica pronto na memória (~<strong>15× mais rápido</strong> — caiu de ~4.500ms para ~230ms por nota nova e <strong>0ms</strong> no cache!).</li>
@@ -2505,8 +2518,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.13.0"></script>
-  <script src="./app.js?v=5.13.0"></script>
-  <script src="./studio_pro.js?v=5.13.0"></script>
+  <script src="./web_shim.js?v=5.14.0"></script>
+  <script src="./app.js?v=5.14.0"></script>
+  <script src="./studio_pro.js?v=5.14.0"></script>
 </body>
 </html>

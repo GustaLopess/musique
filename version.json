@@ -1,7 +1,7 @@
 {
-  "version": "5.13.0",
-  "tag": "v5.13.0",
-  "notes": "Novo motor VST3 persistente em RAM (backend/vst_daemon.py — ~15x mais rápido, plugins ficam carregados na memória com warmup automático!), e botão ● REC direto no Piano Roll para gravar notas ao vivo tocando no teclado MIDI, PC ou Piano Virtual.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.13.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.13.0/Musique-Setup.exe"
+  "version": "5.14.0",
+  "tag": "v5.14.0",
+  "notes": "Playback com Espaço agora toca o timbre real do plugin VST3 (não mais o piano interno!), fechar a janela GUI do plugin atualiza o timbre na hora (invalida cache e recarrega preset), gravação MIDI ao vivo sem lag e alinhada exatamente à agulha, e botões rápidos de oitava (−8 / +8) no Piano Roll.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.14.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.14.0/Musique-Setup.exe"
 }

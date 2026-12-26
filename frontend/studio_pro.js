@@ -806,14 +806,22 @@
       guiBtn.className = "btn btn-secondary btn-xs";
       guiBtn.textContent = "GUI";
       guiBtn.title = "Abrir janela do plugin VST3";
-      guiBtn.addEventListener("click", async () => {
+        guiBtn.addEventListener("click", async () => {
         if (tr.vstiPath) {
           try {
+            app().showToast?.(`Abrindo interface de "${vstSel.options[vstSel.selectedIndex]?.text || "VST3"}"...`, "info");
             await app().apiJson("/api/daw/vst/open-editor", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ path: tr.vstiPath }),
             });
+            // Invalidate cached note previews so tweaked presets/knobs apply IMMEDIATELY!
+            for (const k of Array.from(_vstiDataUrlCache.keys())) {
+              if (k.startsWith(`${tr.vstiPath}|`)) _vstiDataUrlCache.delete(k);
+            }
+            const used = (tr.notes || []).map((n) => n.midi);
+            prewarmVstiNotes(tr.vstiPath, Array.from(new Set([...used.slice(0, 16), 48, 52, 55, 60, 62, 64, 65, 67, 69, 71, 72])));
+            app().showToast?.("Ajustes do VST3 salvos! Timbre atualizado.");
           } catch (err) {
             app().showToast?.(err.message || "Falha ao abrir plugin VST3.", "error");
           }
@@ -1063,7 +1071,7 @@
             : (ns > prevBeat && ns <= curBeat);
           if (hit) {
             const vel = Math.max(0.05, Math.min(1, Number(n.velocity ?? 0.85)));
-            playSynthNote(ctx, n.midi, tr.instrument || "piano", null, Math.max(0.08, Number(n.duration || 0.25) * beatSec), 0.42 * vel * trVol);
+            playTrackNote(tr, n.midi, Math.max(0.08, Number(n.duration || 0.25) * beatSec), Math.max(0.1, vel * trVol));
             if (tr.key === pro.selectedTrackKey && !$("dock-pane-pianoroll")?.classList.contains("hidden")) {
               flashNoteEl(n.id, Math.max(140, Math.min(420, Number(n.duration || 0.25) * beatSec * 850)));
               flashKeyEl(n.midi, 200);
@@ -1506,18 +1514,31 @@
   function recordLiveMidiNote(midi, velocity = 0.85) {
     const tr = getSelectedTrack("midi");
     const st = app().state;
-    if (!tr || !st?.mixer?.playing || !st?.mixer?.recording) return;
+    const isRec = Boolean(st?.mixer?.recording || pro.prMidiRec);
+    if (!tr || !isRec || !st?.mixer?.playing) return;
     const beatSec = 60 / getBpm();
-    const totalBeats = Math.max(1, Number(tr.bars || 1)) * getTimeSigBeats();
-    const gridOff = Math.max(0, Number(st.mixer.gridOffset || 0));
+    const totalBeats = 128 * getTimeSigBeats();
     const latSec = Number(pro.midiConfig?.latency_ms || 0) / 1000;
-    const localSec = Math.max(0, Number(st.mixer.currentTime || 0) - gridOff - Number(tr.offset || 0) + latSec);
-    let b = (localSec / beatSec) % totalBeats;
-    if (pro.autoQuantize && pro.quantizeDiv > 0) b = snapBeat(b, false);
-    const note = { id: makeNoteId(), midi, start: Math.max(0, Math.min(totalBeats - 0.125, b)), duration: Math.max(0.25, pro.quantizeDiv || 0.25), velocity };
-    ensureTrackNotes(tr).push(note);
+    const localSec = Math.max(0, Number(st.mixer.currentTime || 0) - Number(tr.offset || 0) + latSec);
+    let b = Math.max(0, Math.min(totalBeats - 0.125, localSec / beatSec));
+    if (pro.prSnapEnabled !== false && pro.autoQuantize && pro.quantizeDiv > 0) b = snapBeat(b, false);
+    const note = {
+      id: makeNoteId(),
+      midi,
+      start: Math.round(b * 64) / 64,
+      duration: Math.max(0.25, pro.quantizeDiv || 0.25),
+      velocity,
+    };
+    const notes = ensureTrackNotes(tr);
+    notes.push(note);
     updateTrackPreviewLabel(tr);
-    if (!$("dock-pane-pianoroll")?.classList.contains("hidden")) renderPianoRoll();
+    // Append single DOM node for instant 0-lag chord recording!
+    const layer = $("pr-notes-layer");
+    if (layer && !$("dock-pane-pianoroll")?.classList.contains("hidden")) {
+      const nel = createNoteElement(note, tr, totalBeats);
+      nel.classList.add("is-new");
+      layer.appendChild(nel);
+    }
   }
 
   /* ==================== ENHANCED DRUM SEQUENCER (16/32 + ACCENTS) ==================== */
@@ -2700,6 +2721,8 @@
         app().showToast?.("Gravação MIDI finalizada e salva!");
       }
     });
+    $("btn-pr-oct-down")?.addEventListener("click", () => transposeSelectedNotes(-12));
+    $("btn-pr-oct-up")?.addEventListener("click", () => transposeSelectedNotes(12));
     $("btn-pr-snap")?.addEventListener("click", () => {
       pro.prSnapEnabled = pro.prSnapEnabled === false ? true : false;
       const b = $("btn-pr-snap");
