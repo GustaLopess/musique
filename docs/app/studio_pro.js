@@ -1211,8 +1211,8 @@
         const dx = ev.clientX - startX;
         const deltaBeat = dx / PR_BEAT_W;
         const rawEnd = note.start + origDur + deltaBeat;
-        const snappedEnd = ev.altKey || !pro.quantizeDiv
-          ? Math.max(note.start + 0.125, Math.min(totalBeats, rawEnd))
+        const snappedEnd = ev.altKey || pro.prSnapEnabled === false || !pro.quantizeDiv
+          ? Math.max(note.start + 0.0625, Math.min(totalBeats, rawEnd))
           : Math.max(note.start + Math.max(0.125, pro.quantizeDiv), Math.min(totalBeats, snapBeat(rawEnd, false)));
         note.duration = Math.max(0.125, Math.round((snappedEnd - note.start) * 64) / 64);
         el.style.width = `${Math.max(12, note.duration * PR_BEAT_W)}px`;
@@ -1265,7 +1265,7 @@
         const dBeat = dx / PR_BEAT_W;
         const dRow = Math.round(dy / PR_ROW_H);
         const rawStart = Math.max(0, Math.min(totalBeats - note.duration, origStart + dBeat));
-        note.start = ev.altKey ? Math.round(rawStart * 64) / 64 : Math.max(0, Math.min(totalBeats - 0.125, snapBeat(rawStart, false)));
+        note.start = (ev.altKey || pro.prSnapEnabled === false) ? Math.round(rawStart * 64) / 64 : Math.max(0, Math.min(totalBeats - 0.125, snapBeat(rawStart, false)));
         note.midi = Math.max(PR_LOW_MIDI, Math.min(PR_HIGH_MIDI, origMidi - dRow));
 
         el.style.left = `${note.start * PR_BEAT_W}px`;
@@ -2596,6 +2596,30 @@
     });
     ["proj-cfg-driver", "proj-cfg-asio", "proj-cfg-audio-in", "proj-cfg-audio-out", "proj-cfg-sr", "proj-cfg-buffer"].forEach((id) => {
       $(id)?.addEventListener("change", () => saveAudioSettings("proj-cfg", true));
+    });
+    $("btn-rack-add-vst")?.addEventListener("click", async () => {
+      const vsts = await ensureVstListCached(false);
+      await addVirtualTrack("midi");
+      const st = app().state;
+      const newest = (st?.mixer?.tracks || []).filter((t) => t.kind === "midi").slice(-1)[0];
+      if (newest && vsts.length) {
+        newest.vstiPath = vsts[0].path;
+        if ($("pr-vsti-select")) $("pr-vsti-select").value = vsts[0].path;
+        app().showToast?.(`Faixa VST criada com "${vsts[0].name}"! Troque o plugin no Channel Rack se quiser.`);
+      } else {
+        app().showToast?.("Faixa MIDI criada com Piano Roll aberto! Escolha seu VST3 no Channel Rack.", "info");
+      }
+      renderChannelRack();
+    });
+    $("btn-pr-snap")?.addEventListener("click", () => {
+      pro.prSnapEnabled = pro.prSnapEnabled === false ? true : false;
+      const b = $("btn-pr-snap");
+      if (b) {
+        b.classList.toggle("is-active", pro.prSnapEnabled !== false);
+        b.setAttribute("aria-pressed", String(pro.prSnapEnabled !== false));
+        b.textContent = pro.prSnapEnabled !== false ? "Grid" : "Livre";
+      }
+      app().showToast?.(pro.prSnapEnabled !== false ? "Piano Roll: Grade (Snap) ativada." : "Piano Roll: Modo Livre (mova notas para qualquer posição!).", "info");
     });
     $("btn-rack-add-midi")?.addEventListener("click", () => addVirtualTrack("midi"));
     $("btn-rack-add-drum")?.addEventListener("click", () => addVirtualTrack("drums"));

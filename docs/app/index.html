@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.11.2" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.11.2" />
-  <link rel="stylesheet" href="./styles.css?v=5.11.2" />
-  <script>window.__MUSIQUE_VERSION__ = "5.11.2";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.12.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.12.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.12.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.12.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.11.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.12.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -837,6 +837,7 @@
                     </div>
                   </div>
                   <div class="dock-toolbar rack-toolbar">
+                    <button type="button" id="btn-rack-add-vst" class="btn btn-primary btn-xs" title="Criar nova faixa MIDI com plugin VST3 e já abrir o Piano Roll">+ VST</button>
                     <button type="button" id="btn-rack-add-midi" class="btn btn-secondary btn-xs">+ Synth / Piano</button>
                     <button type="button" id="btn-rack-add-drum" class="btn btn-secondary btn-xs">+ Bateria</button>
                     <button type="button" id="btn-rack-add-empty" class="btn btn-secondary btn-xs">+ Áudio Vazio</button>
@@ -859,6 +860,7 @@
                   </div>
                   <div class="dock-toolbar pr-toolbar pr-toolbar-minimal">
                     <button type="button" id="btn-pr-preview-play" class="btn btn-secondary btn-xs daw-loop-audition-btn" data-tip="Ouvir MIDI">▶</button>
+                    <button type="button" id="btn-pr-snap" class="btn btn-secondary btn-xs is-active" data-tip="Ligar/Desligar grade (Snap) — segure Alt para mover livremente" aria-pressed="true">Grid</button>
                     <button type="button" id="btn-pr-midi-enable" class="btn btn-secondary btn-xs" data-tip="Conectar teclado MIDI USB">MIDI</button>
                     <span id="pr-midi-status" class="pr-midi-badge">MIDI: Off</span>
                     <button type="button" id="btn-pr-quantize" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Quantizar • Q" aria-label="Quantizar"><span class="daw-key-glyph">Q</span></button>
@@ -1250,7 +1252,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.11.2</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.12.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1336,7 +1338,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.11.2</h3>
+                  <h3>Novidades da v5.12.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1583,8 +1585,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.11.2</span>
+            <span class="mode-badge">v5.12.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Onda sonora REAL ao vivo durante a gravação:</strong> adeus quadrado vermelho parado — agora a barra de gravação desenha as ondas reais do seu microfone/guitarra em tempo real usando <code>AnalyserNode</code> para você saber exatamente se está saindo som.</li>
+            <li><strong>Arrastar clipe entre faixas diferentes:</strong> segure um clipe de áudio e solte em cima de outra faixa para movê-lo diretamente!</li>
+            <li><strong>Botão <code>Grid</code> (Snap Livre) no Piano Roll:</strong> desligue a grade com 1 clique (ou segure <code>Alt</code>) para posicionar notas livremente em qualquer lugar até o compasso 128.</li>
+            <li><strong>Botão <code>+ VST</code> no Channel Rack:</strong> cria uma faixa MIDI já pronta com o plugin VST3 selecionado e abre o Piano Roll na hora.</li>
+            <li><strong>Cache instantâneo de VST3:</strong> previews e inspeção de plugins ficam em cache em memória para eliminar a espera repetitiva ao testar sons.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.11.2</span>
           </div>
           <ul>
             <li><strong>VSTi gera som direto do Piano Roll:</strong> o plugin escolhido no <strong>Channel Rack</strong> agora é sempre usado em <strong>Jogar WAV</strong> e no botão <strong>Aplicar na Faixa</strong> do FX Window (não exige mais áudio prévio na faixa!).</li>
@@ -2462,8 +2476,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.11.2"></script>
-  <script src="./app.js?v=5.11.2"></script>
-  <script src="./studio_pro.js?v=5.11.2"></script>
+  <script src="./web_shim.js?v=5.12.0"></script>
+  <script src="./app.js?v=5.12.0"></script>
+  <script src="./studio_pro.js?v=5.12.0"></script>
 </body>
 </html>

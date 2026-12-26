@@ -66,7 +66,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.11.2")
+app = FastAPI(title="Musique", version="5.12.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -5018,6 +5018,10 @@ def _run_vst_worker(action: str, req: dict, timeout: int = 45) -> dict:
     )
 
 
+_vst_preview_cache: dict[tuple, str] = {}
+_vst_inspect_cache: dict[tuple, dict] = {}
+
+
 @app.post("/api/daw/vst/inspect")
 def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
     host_ok, _ = _pedalboard_status()
@@ -5029,12 +5033,22 @@ def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
     p = Path((payload.path or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
-
-    return _run_vst_worker(
+    sf = _vst_state_file(p)
+    st_mtime = round(sf.stat().st_mtime, 2) if sf.is_file() else 0.0
+    ck = (str(p.resolve()), st_mtime)
+    cached = _vst_inspect_cache.get(ck)
+    if cached is not None:
+        return cached
+    res = _run_vst_worker(
         "inspect",
-        {"path": str(p.resolve()), "state_file": str(_vst_state_file(p))},
+        {"path": str(p.resolve()), "state_file": str(sf)},
         timeout=60,
     )
+    if res.get("ok"):
+        _vst_inspect_cache[ck] = res
+        if len(_vst_inspect_cache) > 64:
+            _vst_inspect_cache.pop(next(iter(_vst_inspect_cache)))
+    return res
 
 
 @app.post("/api/daw/vst/open-editor")
@@ -5201,6 +5215,11 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
     midi_n = max(0, min(127, int(payload.get("midi", 60))))
     vel = max(1, min(127, int(payload.get("velocity", 108))))
     dur_s = max(0.2, min(2.0, float(payload.get("duration", 0.7))))
+    sf = _vst_state_file(p)
+    st_mtime = round(sf.stat().st_mtime, 2) if sf.is_file() else 0.0
+    ck = (str(p.resolve()), st_mtime, midi_n, vel, round(dur_s, 2))
+    if ck in _vst_preview_cache:
+        return {"ok": True, "mime": "audio/wav", "audio_b64": _vst_preview_cache[ck], "cached": True}
     total_dur = dur_s + 0.65
     tmp_wav = TEMP_DIR / f"vstprev_{uuid.uuid4().hex[:8]}.wav"
     try:
@@ -5208,7 +5227,7 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
             "render-midi",
             {
                 "path": str(p.resolve()),
-                "state_file": str(_vst_state_file(p)),
+                "state_file": str(sf),
                 "params": {},
                 "midi_msgs": [[0x90, midi_n, vel, 0.0], [0x80, midi_n, 0, dur_s]],
                 "duration": total_dur,
@@ -5218,7 +5237,11 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
             timeout=30,
         )
         raw = tmp_wav.read_bytes()
-        return {"ok": True, "mime": "audio/wav", "audio_b64": base64.b64encode(raw).decode("ascii")}
+        b64 = base64.b64encode(raw).decode("ascii")
+        _vst_preview_cache[ck] = b64
+        if len(_vst_preview_cache) > 96:
+            _vst_preview_cache.pop(next(iter(_vst_preview_cache)))
+        return {"ok": True, "mime": "audio/wav", "audio_b64": b64, "cached": False}
     finally:
         _remove_file_quiet(tmp_wav)
 

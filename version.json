@@ -1,7 +1,7 @@
 {
-  "version": "5.11.2",
-  "tag": "v5.11.2",
-  "notes": "Piano Roll refeito no estilo REAPER com renderização instantânea (128 compassos via CSS grid sem lag de 2.000 elementos DOM, régua limpa por compasso e notas verdes/douradas selecionadas), e correção definitiva do fluxo VSTi: agora o plugin escolhido no Channel Rack gera áudio direto das notas do Piano Roll (inclusive ao clicar em Aplicar na Faixa no FX Window).",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.2/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.11.2/Musique-Setup.exe"
+  "version": "5.12.0",
+  "tag": "v5.12.0",
+  "notes": "Onda sonora real ao vivo (AnalyserNode) dentro da barra de gravação, arrastar e soltar clipes entre faixas diferentes, botão Grid (Snap Livre) no Piano Roll para posicionar notas em qualquer lugar até o compasso 128, botão +VST no Channel Rack e cache instantâneo de previews/inspeção VST3.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.12.0/Musique-Setup.exe"
 }

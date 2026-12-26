@@ -2514,17 +2514,52 @@ function renderTrackClips(track) {
         }
         syncLegacyClipProps(track);
         if (track.offsetValEl) track.offsetValEl.textContent = `${track.offset > 0 ? "+" : ""}${track.offset.toFixed(2)}s`;
+        // Highlight target track when dragging vertically over another track!
+        document.querySelectorAll(".stem-strip.is-drop-target").forEach((s) => s.classList.remove("is-drop-target"));
+        const under = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".stem-strip");
+        if (under && under !== track.stripEl) under.classList.add("is-drop-target");
       }
     });
-    const endClipDrag = (e) => {
+    const endClipDrag = async (e) => {
       if (!drag || (e && e.pointerId !== drag.id)) return;
       const wasMoved = drag.moved;
       const clientX = drag.startX;
       const prevDur = drag.dur;
+      const dropX = e?.clientX ?? clientX;
+      const dropY = e?.clientY ?? 0;
       drag = null;
       el.classList.remove("is-dragging");
+      document.querySelectorAll(".stem-strip.is-drop-target").forEach((s) => s.classList.remove("is-drop-target"));
       if (track.offsetBadgeEl) track.offsetBadgeEl.classList.add("hidden");
       if (wasMoved) {
+        // Check cross-track drop!
+        const underStrip = document.elementFromPoint(dropX, dropY)?.closest?.(".stem-strip");
+        const targetTrack = underStrip && underStrip !== track.stripEl
+          ? state.mixer.tracks.find((t) => t.stripEl === underStrip)
+          : null;
+        if (targetTrack && state.mixer.folder) {
+          state.mixer.copiedClip = {
+            sourceTrackKey: track.key,
+            filename: track.filename,
+            label: track.label,
+            trimStart: Number(clip.trimStart || 0),
+            trimEnd: clip.trimEnd == null ? null : Number(clip.trimEnd),
+            gain: Number(clip.gain ?? 1),
+            muted: Boolean(clip.muted),
+            peaks: Array.isArray(track.peaks) ? track.peaks.slice() : [],
+          };
+          const dropOffset = Number(clip.offset || 0);
+          if (track.clips.length <= 1) clearTrackMedia(track);
+          else {
+            const ci = track.clips.findIndex((c) => c.id === clip.id);
+            if (ci >= 0) track.clips.splice(ci, 1);
+            syncLegacyClipProps(track);
+          }
+          state.mixer.selectedTrackKey = targetTrack.key;
+          await seekMixerTo(dropOffset);
+          await pasteCopiedClip();
+          return;
+        }
         const nextDur = getMasterDuration();
         if (nextDur > 0) {
           if ($("seek-bar")) $("seek-bar").max = String(nextDur);
@@ -9919,19 +9954,46 @@ function _setRecUiState(active, targetTrack = null, startedAtMs = 0) {
 
   if (timerEl) timerEl.textContent = "0:00";
   let liveBar = null;
+  let liveCanvas = null;
+  let liveCtx2d = null;
+  let liveLabel = null;
+  let recAnalyser = null;
+  let recAnaData = null;
+  let recPeaks = [];
   const startTimelineSec = Math.max(0, Number(state.mixer.recStartTime || 0));
   if (targetTrack?.stripEl) targetTrack.stripEl.classList.add("is-recording-target");
   if (targetTrack?.waveColEl) {
     liveBar = document.createElement("div");
     liveBar.className = "daw-live-rec-bar";
-    liveBar.textContent = `● REC ${formatTimeDaw(startTimelineSec)}`;
+    liveCanvas = document.createElement("canvas");
+    liveCanvas.className = "daw-live-rec-canvas";
+    liveLabel = document.createElement("span");
+    liveLabel.className = "daw-live-rec-label";
+    liveLabel.textContent = `● REC ${formatTimeDaw(startTimelineSec)}`;
+    liveBar.append(liveCanvas, liveLabel);
     const viewDur = Math.max(1, getTimelineViewDuration());
     liveBar.style.left = `${Math.max(0, Math.min(99, (startTimelineSec / viewDur) * 100)).toFixed(3)}%`;
     liveBar.style.width = "0.4%";
     targetTrack.waveColEl.appendChild(liveBar);
+    liveCtx2d = liveCanvas.getContext("2d");
+    // Attach real-time AnalyserNode to mic stream so user sees actual audio waves!
+    try {
+      if (state.mixer.recStream) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!state.mixer.audioCtx) state.mixer.audioCtx = new Ctx({ latencyHint: "interactive" });
+        const actx = state.mixer.audioCtx;
+        if (actx.state === "suspended") actx.resume().catch(() => {});
+        const rSrc = actx.createMediaStreamSource(state.mixer.recStream);
+        recAnalyser = actx.createAnalyser();
+        recAnalyser.fftSize = 256;
+        rSrc.connect(recAnalyser);
+        recAnaData = new Uint8Array(recAnalyser.frequencyBinCount);
+      }
+    } catch {}
   }
   const scrollWrap = document.querySelector(".daw-timeline-scroll");
   let lastLabelSec = -1;
+  let lastPeakAt = 0;
   const tickRec = () => {
     if (!state.mixer.recording) return;
     const elapsedSec = Math.max(0, (Date.now() - startedAtMs) / 1000);
@@ -9941,7 +10003,7 @@ function _setRecUiState(active, targetTrack = null, startedAtMs = 0) {
     if (timerEl && s !== lastLabelSec) {
       lastLabelSec = s;
       timerEl.textContent = `${m}:${String(s).padStart(2, "0")}`;
-      if (liveBar) liveBar.textContent = `● REC ${formatTimeDaw(curPlaySec)}`;
+      if (liveLabel) liveLabel.textContent = `● REC ${formatTimeDaw(curPlaySec)}`;
     }
     if (liveBar) {
       const viewDur = Math.max(1, getTimelineViewDuration());
@@ -9949,6 +10011,34 @@ function _setRecUiState(active, targetTrack = null, startedAtMs = 0) {
       const rightPct = Math.max(leftPct + 0.35, Math.min(100, (curPlaySec / viewDur) * 100));
       liveBar.style.left = `${leftPct.toFixed(3)}%`;
       liveBar.style.width = `${Math.max(0.35, rightPct - leftPct).toFixed(3)}%`;
+      // Sample live peak level & draw real waveform bars inside liveCanvas!
+      if (recAnalyser && recAnaData && Date.now() - lastPeakAt > 45) {
+        lastPeakAt = Date.now();
+        recAnalyser.getByteTimeDomainData(recAnaData);
+        let peak = 0;
+        for (let i = 0; i < recAnaData.length; i++) {
+          const v = Math.abs(recAnaData[i] - 128) / 128;
+          if (v > peak) peak = v;
+        }
+        recPeaks.push(Math.min(1, peak * 2.2));
+        if (recPeaks.length > 600) recPeaks.shift();
+      }
+      if (liveCanvas && liveCtx2d && recPeaks.length) {
+        const bw = Math.max(8, Math.round(liveBar.clientWidth || 12));
+        const bh = Math.max(16, Math.round(liveBar.clientHeight || 40));
+        if (liveCanvas.width !== bw || liveCanvas.height !== bh) {
+          liveCanvas.width = bw;
+          liveCanvas.height = bh;
+        }
+        liveCtx2d.clearRect(0, 0, bw, bh);
+        const mid = bh / 2;
+        const barW = Math.max(1.5, bw / Math.max(1, recPeaks.length));
+        liveCtx2d.fillStyle = "rgba(255, 255, 255, 0.85)";
+        for (let i = 0; i < recPeaks.length; i++) {
+          const h = Math.max(2, recPeaks[i] * (bh * 0.86));
+          liveCtx2d.fillRect(i * barW, mid - h / 2, Math.max(1, barW - 0.8), h);
+        }
+      }
       // Auto-scroll timeline horizontally so the user always sees where they are in the song
       if (scrollWrap && targetTrack?.waveColEl) {
         const laneW = targetTrack.waveColEl.getBoundingClientRect().width || 0;
