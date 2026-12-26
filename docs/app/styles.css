@@ -6659,10 +6659,75 @@ body.has-daw-floating-bar {
 }
 
 .is-recording {
-  background: rgba(239, 68, 68, 0.22) !important;
+  background: rgba(239, 68, 68, 0.28) !important;
   border-color: #ef4444 !important;
-  color: #ef4444 !important;
+  color: #fff !important;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35), 0 0 14px rgba(239, 68, 68, 0.45);
   animation: rec-pulse 1s ease-in-out infinite;
+}
+
+.daw-rec-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fecaca;
+  background: rgba(185, 28, 28, 0.35);
+  border: 1px solid rgba(239, 68, 68, 0.7);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.35);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.daw-rec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+  animation: rec-dot-blink 0.9s ease-in-out infinite;
+}
+
+@keyframes rec-dot-blink {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.25; transform: scale(0.8); }
+}
+
+.stem-strip.is-recording-target {
+  box-shadow: inset 3px 0 0 #ef4444, inset 0 0 0 1px rgba(239, 68, 68, 0.55) !important;
+  background: color-mix(in srgb, rgba(239, 68, 68, 0.14) 100%, var(--surface)) !important;
+}
+
+.daw-live-rec-bar {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  min-width: 6px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(220, 38, 38, 0.38), rgba(239, 68, 68, 0.62));
+  border: 1px solid rgba(248, 113, 113, 0.9);
+  border-right: 2px solid #fca5a5;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
+  pointer-events: none;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.daw-audio-clip.is-trimming {
+  box-shadow: 0 0 0 1.5px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 40%, transparent) !important;
 }
 
 .is-metronome-on {

@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.9.1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.9.1" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.9.1" />
-  <script>window.__MUSIQUE_VERSION__ = "5.9.1";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.9.2" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.9.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.9.2" />
+  <script>window.__MUSIQUE_VERSION__ = "5.9.2";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.9.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.9.2" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -737,6 +737,7 @@
                   <span class="daw-lcd-sep">/</span>
                   <span id="daw-lcd-time" class="daw-lcd-time">0:00.000</span>
                   <span id="daw-play-status" class="daw-play-status">[Parado]</span>
+                  <span id="daw-rec-indicator" class="daw-rec-indicator hidden" aria-live="polite"><span class="daw-rec-dot"></span>REC <strong id="daw-rec-timer">0:00</strong></span>
                 </div>
                 <span id="daw-grid-origin-val" class="daw-grid-pill hidden" data-tip="Deslocamento atual da grade 1.1">Grid: 0.00s</span>
               </div>
@@ -1226,7 +1227,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.9.1</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.9.2</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1312,7 +1313,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.9.1</h3>
+                  <h3>Novidades da v5.9.2</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1559,8 +1560,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.9.1</span>
+            <span class="mode-badge">v5.9.2</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Gravação com feedback visual claro:</strong> o botão <strong>REC</strong> agora pulsa em vermelho ao gravar, exibe um indicador <strong>● REC 0:00</strong> ao lado do transporte, destaca a faixa alvo e desenha uma barra vermelha ao vivo na timeline.</li>
+            <li><strong>Gravação direta na faixa vazia:</strong> ao clicar em gravar (ou apertar <code>R</code>), o áudio é salvo diretamente dentro da faixa vazia selecionada (ou da primeira vazia disponível), respeitando o nome e o ponto exato onde a agulha estava — só cria faixa nova se não houver nenhuma vazia.</li>
+            <li><strong>Excluir mídia sem excluir a faixa:</strong> clicar em <code>×</code> ou apertar <code>Delete</code> no único clipe de uma faixa agora remove apenas a mídia e mantém a faixa vazia, pronta para gravar ou adicionar outro áudio.</li>
+            <li><strong>Trim / redimensionamento de clipes corrigido:</strong> aparar bordas de áudio e esticar clipes de Bateria/MIDI agora acompanha perfeitamente o zoom atual (inclusive abaixo de 100%), com renderização suave em 60fps e leitura de duração em tempo real.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.9.1</span>
           </div>
           <ul>
             <li><strong>Agulha (Playhead) e Bateria 100% alinhados:</strong> agora a posição da agulha, do scrubber da régua e dos clipes de Bateria/MIDI é medida direto na área real da waveform (fim do desvio de ~18px onde o som chegava antes da agulha!), e a alça da agulha começa acima das faixas sem cobrir a Track 1.</li>
@@ -2327,7 +2339,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/app.js?v=5.9.1"></script>
-  <script src="/static/studio_pro.js?v=5.9.1"></script>
+  <script src="/static/app.js?v=5.9.2"></script>
+  <script src="/static/studio_pro.js?v=5.9.2"></script>
 </body>
 </html>

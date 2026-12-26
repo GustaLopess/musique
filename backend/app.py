@@ -66,7 +66,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.9.1")
+app = FastAPI(title="Musique", version="5.9.2")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -5424,8 +5424,11 @@ async def api_daw_upload_track(
                 s["filename"] = out_path.name
                 s["size_bytes"] = out_path.stat().st_size
                 s["empty"] = False
-                if clean_offset > 0:
-                    s["offset"] = clean_offset
+                s["kind"] = "audio"
+                s["offset"] = clean_offset
+                s["trim_start"] = 0.0
+                s["trim_end"] = None
+                s.pop("clips", None)
                 if label.strip():
                     s["label"] = clean_label
                 target_stem = s
@@ -5434,8 +5437,11 @@ async def api_daw_upload_track(
             if isinstance(t, dict) and str(t.get("key") or "") == rk:
                 t["filename"] = out_path.name
                 t["empty"] = False
-                if clean_offset > 0:
-                    t["offset"] = clean_offset
+                t["kind"] = "audio"
+                t["offset"] = clean_offset
+                t["trim_start"] = 0.0
+                t["trim_end"] = None
+                t.pop("clips", None)
                 if label.strip():
                     t["label"] = clean_label
                 break

@@ -2454,16 +2454,14 @@ function renderTrackClips(track) {
     delBtn.type = "button";
     delBtn.className = "daw-clip-mini-btn danger";
     delBtn.textContent = "×";
-    delBtn.title = clips.length > 1 ? "Excluir este clipe (Del)" : "Excluir esta faixa (Del)";
+    delBtn.title = clips.length > 1
+      ? "Excluir este clipe (Del)"
+      : "Remover mídia desta faixa (mantém a faixa vazia) • Del";
     delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     delBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (track.clips.length > 1) {
-        selectDawClip(track, clip);
-        deleteSelectedClip();
-      } else {
-        deleteDawTrack(track);
-      }
+      selectDawClip(track, clip);
+      deleteSelectedClip();
     });
 
     actions.append(gainInp, cutBtn, delBtn);
@@ -2549,9 +2547,10 @@ function renderTrackClips(track) {
     el.addEventListener("pointerup", endClipDrag);
     el.addEventListener("pointercancel", endClipDrag);
 
-    // Trim Left / Right per clip
+    // Trim Left / Right per clip (zoom-accurate + rAF throttled + live readout)
     const wireClipTrim = (handle, side) => {
       let td = null;
+      let rafPending = false;
       handle.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
         e.preventDefault(); e.stopPropagation();
@@ -2561,10 +2560,11 @@ function renderTrackClips(track) {
         td = {
           id: e.pointerId, startX: e.clientX,
           layerW: Math.max(100, layer.getBoundingClientRect().width || layer.clientWidth || 600),
-          dur: Math.max(1, getMasterDuration()),
+          dur: Math.max(1, getTimelineViewDuration()),
           origStart: cb.trimStart, origEnd: cb.effEnd, origOff: cb.startOnTimeline, rawDur: cb.rawDur,
         };
         handle.classList.add("is-trimming");
+        el.classList.add("is-trimming");
         handle.setPointerCapture?.(e.pointerId);
       });
       handle.addEventListener("pointermove", (e) => {
@@ -2581,13 +2581,36 @@ function renderTrackClips(track) {
         const nb = getClipBounds(track, clip);
         el.style.left = `${Math.max(0, Math.min(99, (nb.startOnTimeline / td.dur) * 100)).toFixed(3)}%`;
         el.style.width = `${Math.max(0.6, (nb.clipDur / td.dur) * 100).toFixed(3)}%`;
-        if (track.peaks?.length) drawOrganicWaveform(wave, track.peaks, track.color, nb.rawDur, nb.trimStart, nb.effEnd, clip.gain);
+        if (track.offsetBadgeEl) {
+          track.offsetBadgeEl.textContent = side === "left"
+            ? `Início ${nb.trimStart.toFixed(2)}s • ${nb.clipDur.toFixed(2)}s`
+            : `Fim ${nb.effEnd.toFixed(2)}s • ${nb.clipDur.toFixed(2)}s`;
+          track.offsetBadgeEl.classList.remove("hidden");
+        }
+        if (track.peaks?.length && !rafPending) {
+          rafPending = true;
+          requestAnimationFrame(() => {
+            rafPending = false;
+            const b2 = getClipBounds(track, clip);
+            drawOrganicWaveform(wave, track.peaks, track.color, b2.rawDur, b2.trimStart, b2.effEnd, clip.gain);
+          });
+        }
         syncLegacyClipProps(track);
       });
       const endT = (e) => {
         if (!td || (e && e.pointerId !== td.id)) return;
+        const prevDur = td.dur;
         td = null;
         handle.classList.remove("is-trimming");
+        el.classList.remove("is-trimming");
+        if (track.offsetBadgeEl) track.offsetBadgeEl.classList.add("hidden");
+        const nextDur = getTimelineViewDuration();
+        if (Math.abs(nextDur - prevDur) > 0.05) {
+          buildDawRuler(getMasterDuration());
+          refreshAllTrackWaveforms();
+        } else {
+          renderTrackClips(track);
+        }
         saveDawStateToServer(true);
       };
       handle.addEventListener("pointerup", endT);
@@ -2606,7 +2629,7 @@ function renderTrackClips(track) {
         { icon: clip.muted ? "🔊" : "🔇", label: clip.muted ? "Ativar som deste clipe" : "Silenciar este clipe", onClick: () => { clip.muted = !clip.muted; renderTrackClips(track); applyMixerVolumes(); saveDawStateToServer(true); } },
         { icon: "↺", label: "Restaurar Trim (clipe inteiro)", onClick: () => { clip.trimStart = 0; clip.trimEnd = null; syncLegacyClipProps(track); renderTrackClips(track); saveDawStateToServer(true); } },
         { sep: true },
-        { icon: "×", label: track.clips.length > 1 ? "Excluir este clipe (Del)" : "Excluir esta faixa (Del)", danger: true, onClick: () => deleteSelectedClip() },
+        { icon: "×", label: track.clips.length > 1 ? "Excluir este clipe (Del)" : "Remover mídia desta faixa (Del)", danger: true, onClick: () => deleteSelectedClip() },
       ]);
     });
 
@@ -4000,6 +4023,7 @@ function createCleanEmptyTrackStrip(stem, stemIdx) {
     fxNodes: null,
     dbEl,
     stripEl: strip,
+    waveColEl: waveCol,
     muteBtn,
     soloBtn,
     slider,
@@ -6269,7 +6293,7 @@ function openMixer(stemMeta) {
       stretch.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
         e.preventDefault(); e.stopPropagation();
-        const dur = Math.max(1, getMasterDuration());
+        const dur = Math.max(1, getTimelineViewDuration());
         const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
         const oneLoopSec = Math.max(1, Number(track.bars || 1)) * 4 * (60 / bpm);
         sDrag = {
@@ -6329,6 +6353,7 @@ function openMixer(stemMeta) {
         if (inp) { inp.value = ""; inp.click(); }
       });
       emptyLane.appendChild(loadAudioBtn);
+      track.waveColEl = waveCol;
       waveCol.appendChild(emptyLane);
     } else {
       const clipsLayer = document.createElement("div");
@@ -9001,12 +9026,66 @@ async function splitSelectedTrackAtPlayhead(explicitTrack = null) {
   showToast(`Clipe cortado em ${formatTimeDaw(cutTimeline)} — ambas as partes mantidas na mesma faixa!`);
 }
 
+function clearTrackMedia(track) {
+  if (!track) return;
+  try {
+    if (track.audio) {
+      track.audio.pause();
+      track.audio.removeAttribute("src");
+      track.audio.load?.();
+    }
+  } catch {}
+  track.audio = null;
+  track.filename = "";
+  track.empty = true;
+  track.kind = "empty";
+  track.clips = [];
+  track.peaks = [];
+  track.trimStart = 0;
+  track.trimEnd = null;
+  track.offset = 0;
+  if (state.mixer.selectedClip?.trackKey === track.key) {
+    state.mixer.selectedClip = null;
+  }
+  if (track.dbEl) track.dbEl.textContent = "Vazia";
+  if (track.offsetValEl) track.offsetValEl.textContent = "0.00s";
+  if (track.offsetBadgeEl) track.offsetBadgeEl.classList.add("hidden");
+  if (track.waveColEl) {
+    track.clipsLayerEl = null;
+    const emptyLane = document.createElement("div");
+    emptyLane.className = "empty-track-lane is-minimal";
+    const loadAudioBtn = document.createElement("button");
+    loadAudioBtn.type = "button";
+    loadAudioBtn.className = "btn btn-secondary btn-xs empty-track-add-audio-btn";
+    loadAudioBtn.textContent = "+ Áudio";
+    loadAudioBtn.title = "Carregar arquivo de áudio nesta faixa vazia";
+    loadAudioBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pendingTrackUploadReplaceKey = track.key || "";
+      const inp = $("daw-track-upload-input");
+      if (inp) { inp.value = ""; inp.click(); }
+    });
+    emptyLane.appendChild(loadAudioBtn);
+    track.waveColEl.replaceChildren(emptyLane);
+  }
+  applyMixerVolumes();
+  const dur = getMasterDuration();
+  if (dur > 0) buildDawRuler(dur);
+  window.MusiqueStudioPro?.renderConsoleMixer?.();
+  saveDawStateToServer(true);
+  showToast(`Mídia removida de "${track.label}" — faixa mantida vazia.`);
+}
+
 function deleteSelectedClip() {
   const sc = state.mixer.selectedClip;
   if (!sc) {
     const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
     if (selTrack) {
-      deleteDawTrack(selTrack);
+      if (!selTrack.empty && selTrack.clips?.length) {
+        clearTrackMedia(selTrack);
+      } else {
+        deleteDawTrack(selTrack);
+      }
       return;
     }
     showToast("Selecione um clipe ou faixa primeiro para excluir.", "info");
@@ -9015,7 +9094,7 @@ function deleteSelectedClip() {
   const tr = state.mixer.tracks.find((t) => t.key === sc.trackKey);
   if (!tr || !Array.isArray(tr.clips)) return;
   if (tr.clips.length <= 1) {
-    deleteDawTrack(tr);
+    clearTrackMedia(tr);
     return;
   }
   const idx = tr.clips.findIndex((c) => c.id === sc.clipId);
@@ -9408,11 +9487,58 @@ function toggleMetronome() {
   showToast(state.mixer.metronomeEnabled ? "Metrônomo ativado (sincronizado ao 1.1)" : "Metrônomo desativado", "info");
 }
 
+function _setRecUiState(active, targetTrack = null, startedAtMs = 0) {
+  const btns = [$("btn-daw-pro-rec"), $("btn-daw-record")].filter(Boolean);
+  btns.forEach((b) => {
+    b.classList.toggle("is-recording", active);
+    b.setAttribute("aria-pressed", String(active));
+  });
+  const ind = $("daw-rec-indicator");
+  const timerEl = $("daw-rec-timer");
+  const statusEl = $("daw-play-status");
+  if (ind) ind.classList.toggle("hidden", !active);
+  if (statusEl) statusEl.textContent = active ? "[Gravando]" : (state.mixer.playing ? "[Tocando]" : "[Parado]");
+  document.querySelectorAll(".stem-strip.is-recording-target").forEach((el) => el.classList.remove("is-recording-target"));
+  document.querySelectorAll(".daw-live-rec-bar").forEach((el) => el.remove());
+
+  if (state.mixer.recTimerId) {
+    clearInterval(state.mixer.recTimerId);
+    state.mixer.recTimerId = null;
+  }
+  if (!active) return;
+
+  if (timerEl) timerEl.textContent = "0:00";
+  let liveBar = null;
+  const startTimelineSec = Math.max(0, Number(state.mixer.recStartTime || 0));
+  if (targetTrack?.stripEl) targetTrack.stripEl.classList.add("is-recording-target");
+  if (targetTrack?.waveColEl) {
+    liveBar = document.createElement("div");
+    liveBar.className = "daw-live-rec-bar";
+    liveBar.textContent = "● REC";
+    const viewDur = Math.max(1, getTimelineViewDuration());
+    liveBar.style.left = `${Math.max(0, Math.min(98, (startTimelineSec / viewDur) * 100)).toFixed(2)}%`;
+    liveBar.style.width = "1%";
+    targetTrack.waveColEl.appendChild(liveBar);
+  }
+  state.mixer.recTimerId = setInterval(() => {
+    const elapsedSec = Math.max(0, (Date.now() - startedAtMs) / 1000);
+    const m = Math.floor(elapsedSec / 60);
+    const s = Math.floor(elapsedSec % 60);
+    if (timerEl) timerEl.textContent = `${m}:${String(s).padStart(2, "0")}`;
+    if (liveBar) {
+      const viewDur = Math.max(1, getTimelineViewDuration());
+      const leftPct = Math.max(0, Math.min(98, (startTimelineSec / viewDur) * 100));
+      const widthPct = Math.max(0.8, Math.min(100 - leftPct, (elapsedSec / viewDur) * 100));
+      liveBar.style.left = `${leftPct.toFixed(2)}%`;
+      liveBar.style.width = `${widthPct.toFixed(2)}%`;
+    }
+  }, 200);
+}
+
 async function toggleDawRecording() {
-  const btn = $("btn-daw-record");
   if (state.mixer.recording) {
     state.mixer.recording = false;
-    if (btn) { btn.classList.remove("is-recording"); btn.setAttribute("aria-pressed", "false"); }
+    _setRecUiState(false);
     stopMixerAudio();
     if (state.mixer.mediaRecorder && state.mixer.mediaRecorder.state !== "inactive") {
       state.mixer.mediaRecorder.stop();
@@ -9427,6 +9553,11 @@ async function toggleDawRecording() {
     showToast("Microfone não disponível neste navegador.", "error");
     return;
   }
+  const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
+  const targetTrack = (selTrack && selTrack.empty)
+    ? selTrack
+    : (state.mixer.tracks.find((t) => t.empty) || null);
+  const recStartTime = Math.max(0, Math.round(getCurrentMixerTime() * 1000) / 1000);
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
@@ -9435,6 +9566,9 @@ async function toggleDawRecording() {
     state.mixer.recStream = stream;
     state.mixer.mediaRecorder = rec;
     state.mixer.recChunks = [];
+    state.mixer.recStartTime = recStartTime;
+    state.mixer.recTargetKey = targetTrack ? targetTrack.key : "";
+    state.mixer.recTargetLabel = targetTrack ? targetTrack.label : "";
     rec.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) state.mixer.recChunks.push(ev.data);
     };
@@ -9443,31 +9577,45 @@ async function toggleDawRecording() {
       const ext = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "m4a" : "webm";
       const blob = new Blob(state.mixer.recChunks, { type: mime });
       stream.getTracks().forEach((tr) => tr.stop());
+      _setRecUiState(false);
       if (blob.size < 100) return;
       const now = new Date();
       const stamp = `${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
       const fd = new FormData();
       fd.append("folder", state.mixer.folder);
       fd.append("file", blob, `Gravacao_${stamp}.${ext}`);
+      fd.append("offset", String(state.mixer.recStartTime || 0));
+      if (state.mixer.recTargetKey) {
+        fd.append("replace_key", state.mixer.recTargetKey);
+        if (state.mixer.recTargetLabel) fd.append("label", state.mixer.recTargetLabel);
+      }
       try {
         const res = await fetch("/api/daw/track/upload", { method: "POST", body: fd });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Falha ao salvar gravação.");
         await loadLibrary();
-        if (data.stems) openMixer(data.stems);
-        showToast("Gravação adicionada ao projeto!");
+        if (data.stems) {
+          openMixer(data.stems);
+          seekMixerTo(state.mixer.recStartTime || 0);
+        }
+        showToast(state.mixer.recTargetKey
+          ? `Gravação salva na faixa "${state.mixer.recTargetLabel || "vazia"}"!`
+          : "Gravação adicionada ao projeto!");
       } catch (err) {
         showToast(err.message || "Erro ao salvar gravação.", "error");
       }
     };
     state.mixer.recording = true;
-    if (btn) { btn.classList.add("is-recording"); btn.setAttribute("aria-pressed", "true"); }
     rec.start();
+    _setRecUiState(true, targetTrack, Date.now());
     if (state.mixer.tracks.some((t) => !t.empty && t.audio) && !state.mixer.playing) {
       toggleMixerPlay();
     }
-    showToast("Gravando áudio... clique novamente para parar.", "info");
+    showToast(targetTrack
+      ? `Gravando na faixa "${targetTrack.label}"... clique em REC ou R para parar.`
+      : "Gravando áudio... clique em REC ou R para parar.", "info");
   } catch (err) {
+    _setRecUiState(false);
     showToast(`Permissão de microfone negada: ${err.message}`, "error");
   }
 }

@@ -1,7 +1,7 @@
 {
-  "version": "5.9.1",
-  "tag": "v5.9.1",
-  "notes": "Alinhamento pixel-exato da agulha, regua e clipes de Bateria/MIDI (som nunca mais toca antes da agulha e alca nao cobre a Track 1), fechamento e resize corrigidos nas janelas flutuantes (Bateria/Piano Roll/Ferramentas), exportacao FL Studio (.flp) agora com volume, pan, mute, mixer e clipes posicionados na Playlist (Event 233), e Musique.exe recompilado com o novo icone M do Windows.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.1/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.1/Musique-Setup.exe"
+  "version": "5.9.2",
+  "tag": "v5.9.2",
+  "notes": "Gravação reformulada na DAW (indicador vermelho pulsante REC com cronômetro no transporte, barra de gravação ao vivo na faixa e gravação direta dentro da faixa vazia selecionada com preservação do offset), excluir clipe agora remove apenas a mídia mantendo a faixa vazia (sem apagar a faixa inteira), e redimensionamento/Trim de clipes de áudio e Bateria/MIDI corrigido para o zoom atual com atualização suave em 60fps.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.2/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.9.2/Musique-Setup.exe"
 }
