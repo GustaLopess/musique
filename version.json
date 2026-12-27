@@ -1,7 +1,7 @@
 {
-  "version": "5.17.0",
-  "tag": "v5.17.0",
-  "notes": "Barra de menus estilo REAPER (File | Edit | View | Insert | Track) com Insert → Virtual instrument on new track... e View → Virtual MIDI Keyboard (Alt+B), mantendo a identidade visual escura do Musique.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.17.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.17.0/Musique-Setup.exe"
+  "version": "5.17.1",
+  "tag": "v5.17.1",
+  "notes": "Grande reforma da DAW (v5.17.1): motor VST3/realtime estabilizado e padronizado, Timeline dos sons reorganizada e responsiva, Mixer reestruturado e sincronizado, Piano Roll com zoom out amplo e ferramentas completas de cópia/seleção, e prioridade de janela/foco de teclado corrigida no Virtual MIDI Keyboard (Alt+B).",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.17.1/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.17.1/Musique-Setup.exe"
 }

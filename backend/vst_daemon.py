@@ -3,26 +3,43 @@
 Keeps loaded pedalboard VST3 plugins warm in RAM so preview notes, inspect, and
 rendering take ~15-30ms instead of 3-6 seconds per call (no Python/DLL reboot).
 
-Protocol: newline-delimited JSON on stdin -> newline-delimited JSON on stdout.
+Protocol: newline-delimited JSON on stdin -> newline-delimited JSON on dedicated
+protocol pipe (fd 1 duped at startup; OS fd 1 and sys.stdout redirected to stderr
+so C++ plugin console prints like ABP/ABPL never corrupt IPC).
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
 
 from backend.vst_worker import (
     _apply_params,
+    _classify_kind,
     _extract_vst_params,
+    _normalize_audio_array,
     _resolve_vst3_binary,
     _restore_state,
     _save_state,
 )
 
-_LOADED_PLUGINS: dict[str, tuple[object, float]] = {}
+_LOADED_PLUGINS: dict[tuple[str, str], tuple[object, int]] = {}
+
+
+def _state_mtime_ns(state_file: str | None) -> int:
+    if not state_file:
+        return 0
+    try:
+        sp = Path(state_file)
+        if sp.is_file():
+            return sp.stat().st_mtime_ns
+    except Exception:
+        pass
+    return 0
 
 
 def _get_plugin(path_str: str, state_file: str | None = None):
@@ -30,12 +47,8 @@ def _get_plugin(path_str: str, state_file: str | None = None):
 
     p = Path(path_str)
     bin_path = _resolve_vst3_binary(p)
-    key = str(bin_path)
-    st_mtime = 0.0
-    if state_file:
-        sp = Path(state_file)
-        if sp.is_file():
-            st_mtime = sp.stat().st_mtime
+    key = (str(bin_path), str(state_file or ""))
+    st_mtime = _state_mtime_ns(state_file)
 
     cached = _LOADED_PLUGINS.get(key)
     if cached is not None:
@@ -56,25 +69,52 @@ def _handle_request(req: dict) -> dict:
     if action == "ping":
         return {"ok": True, "loaded_count": len(_LOADED_PLUGINS)}
 
+    if action == "invalidate":
+        path_str = str(req.get("path") or "")
+        state_file = str(req.get("state_file") or "")
+        if path_str:
+            bin_path = str(_resolve_vst3_binary(Path(path_str)))
+            dead = [k for k in _LOADED_PLUGINS if k[0] == bin_path and (not state_file or k[1] == state_file)]
+            for k in dead:
+                _LOADED_PLUGINS.pop(k, None)
+        else:
+            _LOADED_PLUGINS.clear()
+        return {"ok": True}
+
     path_str = str(req.get("path") or "")
     state_file = req.get("state_file") or None
     plugin, p = _get_plugin(path_str, state_file)
+    is_inst = bool(getattr(plugin, "is_instrument", False))
+    is_fx = bool(getattr(plugin, "is_effect", True))
 
     if action == "warmup":
         return {
             "ok": True,
             "name": p.stem,
-            "is_instrument": bool(getattr(plugin, "is_instrument", False)),
-            "is_effect": bool(getattr(plugin, "is_effect", True)),
+            "plugin_name": str(getattr(plugin, "name", None) or p.stem),
+            "is_instrument": is_inst,
+            "is_effect": is_fx,
+            "kind": _classify_kind(is_inst, is_fx),
         }
 
     if action == "inspect":
         return {
             "ok": True,
             "name": p.stem,
+            "plugin_name": str(getattr(plugin, "name", None) or p.stem),
             "path": str(p.resolve()),
-            "is_instrument": bool(getattr(plugin, "is_instrument", False)),
-            "is_effect": bool(getattr(plugin, "is_effect", True)),
+            "is_instrument": is_inst,
+            "is_effect": is_fx,
+            "kind": _classify_kind(is_inst, is_fx),
+            "parameters": _extract_vst_params(plugin),
+        }
+
+    if action == "set-params":
+        _apply_params(plugin, req.get("params"))
+        _save_state(plugin, state_file)
+        return {
+            "ok": True,
+            "name": p.stem,
             "parameters": _extract_vst_params(plugin),
         }
 
@@ -92,14 +132,8 @@ def _handle_request(req: dict) -> dict:
             (bytes([0x80, midi_n, 0]), dur_s),
         ]
         audio_out = plugin(midi_msgs, duration=total_dur, sample_rate=sr)
-        arr = np.asarray(audio_out, dtype=np.float32)
-        if arr.ndim == 1:
-            arr = np.stack([arr, arr], axis=0)
-        elif arr.shape[0] == 1:
-            arr = np.concatenate([arr, arr], axis=0)
-        elif arr.shape[0] > 2:
-            arr = arr[:2]
-        arr = np.clip(arr, -1.0, 1.0).astype(np.float32)
+        arr = _normalize_audio_array(audio_out)
+        peak = float(np.max(np.abs(arr))) if arr.size else 0.0
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
             tmp_path = Path(tf.name)
@@ -112,7 +146,10 @@ def _handle_request(req: dict) -> dict:
                 tmp_path.unlink(missing_ok=True)
             except Exception:
                 pass
-        return {"ok": True, "mime": "audio/wav", "audio_b64": b64}
+        res: dict = {"ok": True, "mime": "audio/wav", "audio_b64": b64, "peak": peak}
+        if peak < 1e-6:
+            res["warning"] = "silence_detected"
+        return res
 
     if action == "render-midi":
         import numpy as np  # type: ignore
@@ -128,35 +165,62 @@ def _handle_request(req: dict) -> dict:
         sr = max(22050, min(48000, int(req.get("sample_rate") or 44100)))
         out_wav_path = Path(req["out_wav_path"])
         audio_out = plugin(midi_msgs, duration=total_dur, sample_rate=sr)
-        arr = np.asarray(audio_out, dtype=np.float32)
-        if arr.ndim == 1:
-            arr = np.stack([arr, arr], axis=0)
-        elif arr.shape[0] == 1:
-            arr = np.concatenate([arr, arr], axis=0)
-        elif arr.shape[0] > 2:
-            arr = arr[:2]
-        arr = np.clip(arr, -1.0, 1.0).astype(np.float32)
+        arr = _normalize_audio_array(audio_out)
+        peak = float(np.max(np.abs(arr))) if arr.size else 0.0
         out_wav_path.parent.mkdir(parents=True, exist_ok=True)
         with AudioFile(str(out_wav_path), "w", sr, arr.shape[0]) as f:
             f.write(arr)
-        return {"ok": True, "out_wav_path": str(out_wav_path)}
+        res = {"ok": True, "out_wav_path": str(out_wav_path), "peak": peak}
+        if peak < 1e-6:
+            res["warning"] = "silence_detected"
+        return res
 
     return {"ok": False, "error": f"Ação desconhecida no daemon VST3: {action}"}
 
 
-def main() -> int:
-    # Ensure stdout only carries protocol JSON lines
-    for line in sys.stdin:
-        raw = line.strip()
-        if not raw:
-            continue
+def _redirect_stdout_to_stderr():
+    """Duplicate fd 1 for clean IPC and redirect OS fd 1 + sys.stdout to stderr/devnull."""
+    proto_fd = os.dup(1)
+    proto_out = os.fdopen(proto_fd, "w", encoding="utf-8", buffering=1)
+    try:
+        err_fd = sys.stderr.fileno() if sys.stderr is not None else -1
+    except Exception:
+        err_fd = -1
+    if err_fd >= 0:
+        os.dup2(err_fd, 1)
+        sys.stdout = sys.stderr
+    else:
+        devnull_fd = os.open(os.devnull, os.O_WRONLY)
         try:
-            req = json.loads(raw)
-            res = _handle_request(req)
-        except Exception as exc:
-            res = {"ok": False, "error": str(exc)}
-        sys.stdout.write("__MUSIQUE_VST__:" + json.dumps(res, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+            os.dup2(devnull_fd, 1)
+        finally:
+            os.close(devnull_fd)
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    return proto_out
+
+
+def main() -> int:
+    proto_out = _redirect_stdout_to_stderr()
+    try:
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                break
+            raw = line.strip()
+            if not raw:
+                continue
+            try:
+                req = json.loads(raw)
+                res = _handle_request(req)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
+            proto_out.write("__MUSIQUE_VST__:" + json.dumps(res, ensure_ascii=False) + "\n")
+            proto_out.flush()
+    finally:
+        try:
+            proto_out.close()
+        except Exception:
+            pass
     return 0
 
 

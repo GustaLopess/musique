@@ -1,7 +1,7 @@
 """Isolated out-of-process VST3 worker for Musique.
 
-Runs pedalboard VST3 loading, GUI editor (show_editor on main thread), and
-audio/MIDI rendering in a dedicated child process so any native Win32/JUCE
+Runs pedalboard VST3 loading, probing, GUI editor (show_editor on main thread),
+and audio/MIDI rendering in a dedicated child process so any native Win32/JUCE
 crash or segfault inside a third-party .vst3 DLL cannot kill the main app.
 
 CLI: python -m backend.vst_worker <action> <req_json> <resp_json>
@@ -100,6 +100,24 @@ def _apply_params(plugin, params: dict | None) -> None:
             pass
 
 
+def _normalize_audio_array(audio_out):
+    import numpy as np  # type: ignore
+
+    arr = np.asarray(audio_out, dtype=np.float32)
+    arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
+    if arr.ndim == 1:
+        arr = np.stack([arr, arr], axis=0)
+    elif arr.ndim == 2:
+        if arr.shape[0] == 1:
+            arr = np.concatenate([arr, arr], axis=0)
+        elif arr.shape[0] > 2:
+            arr = arr[:2]
+    else:
+        arr = arr.reshape(1, -1)
+        arr = np.concatenate([arr, arr], axis=0)
+    return np.clip(arr, -1.0, 1.0).astype(np.float32)
+
+
 def _write_resp(resp_path: Path, payload: dict) -> None:
     resp_path.parent.mkdir(parents=True, exist_ok=True)
     resp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -120,25 +138,118 @@ def _resolve_vst3_binary(p: Path) -> Path:
     return rp
 
 
+def _classify_kind(is_inst: bool, is_fx: bool) -> str:
+    if is_inst and is_fx:
+        return "hybrid"
+    if is_inst:
+        return "instrument"
+    if is_fx:
+        return "effect"
+    return "unknown"
+
+
+def _handle_probe(req: dict) -> dict:
+    import pedalboard  # type: ignore
+
+    p = Path(req["path"])
+    bin_path = _resolve_vst3_binary(p)
+    sub_names: list[str] = []
+    try:
+        sub_names = [str(n) for n in (pedalboard.VST3Plugin.get_plugin_names_for_file(str(bin_path)) or []) if str(n).strip()]
+    except Exception:
+        sub_names = []
+
+    target_names = sub_names or [p.stem]
+    probed: list[dict] = []
+    for sub_name in target_names[:16]:
+        if sub_names and len(sub_names) > 1:
+            plugin = pedalboard.load_plugin(str(bin_path), plugin_name=sub_name)
+        else:
+            plugin = pedalboard.load_plugin(str(bin_path))
+        is_inst = bool(getattr(plugin, "is_instrument", False))
+        is_fx = bool(getattr(plugin, "is_effect", True))
+        p_name = str(getattr(plugin, "name", None) or sub_name or p.stem)
+        probed.append({
+            "name": p_name,
+            "plugin_name": sub_name,
+            "is_instrument": is_inst,
+            "is_effect": is_fx,
+            "kind": _classify_kind(is_inst, is_fx),
+        })
+
+    primary = probed[0]
+    return {
+        "ok": True,
+        "name": primary["name"],
+        "plugin_name": primary["plugin_name"],
+        "path": str(p.resolve()),
+        "is_instrument": primary["is_instrument"],
+        "is_effect": primary["is_effect"],
+        "kind": primary["kind"],
+        "sub_plugins": probed,
+    }
+
+
 def _handle_inspect(req: dict) -> dict:
     import pedalboard  # type: ignore
 
     p = Path(req["path"])
     bin_path = _resolve_vst3_binary(p)
-    plugin = pedalboard.load_plugin(str(bin_path))
+    plugin_name = str(req.get("plugin_name") or "").strip() or None
+    plugin = pedalboard.load_plugin(str(bin_path), plugin_name=plugin_name) if plugin_name else pedalboard.load_plugin(str(bin_path))
     _restore_state(plugin, req.get("state_file"))
+    is_inst = bool(getattr(plugin, "is_instrument", False))
+    is_fx = bool(getattr(plugin, "is_effect", True))
     return {
         "ok": True,
         "name": p.stem,
+        "plugin_name": str(getattr(plugin, "name", None) or p.stem),
         "path": str(p.resolve()),
-        "is_instrument": bool(getattr(plugin, "is_instrument", False)),
-        "is_effect": bool(getattr(plugin, "is_effect", True)),
+        "is_instrument": is_inst,
+        "is_effect": is_fx,
+        "kind": _classify_kind(is_inst, is_fx),
         "parameters": _extract_vst_params(plugin),
     }
 
 
-def _fit_win32_editor_window(plugin_name: str, stop_event) -> None:
-    """Keep third-party VST3 editor windows movable, resizable, centered, and inside screen bounds."""
+def _focus_win32_hwnd(hwnd: int) -> None:
+    if sys.platform != "win32" or not hwnd:
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        SW_RESTORE = 9
+        SW_SHOW = 5
+        HWND_TOP = 0
+        SWP_NOMOVE = 0x0002
+        SWP_NOSIZE = 0x0001
+        SWP_SHOWWINDOW = 0x0040
+        ASFW_ANY = -1
+
+        try:
+            user32.AllowSetForegroundWindow(ASFW_ANY)
+        except Exception:
+            pass
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        else:
+            user32.ShowWindow(hwnd, SW_SHOW)
+        user32.SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        try:
+            user32.BringWindowToTop(hwnd)
+        except Exception:
+            pass
+        try:
+            user32.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _fit_win32_editor_window(plugin_name: str, stop_event, hwnd_box: dict | None = None) -> None:
+    """Keep third-party VST3 editor windows movable, resizable, centered, foregrounded, and inside screen bounds."""
     if sys.platform != "win32":
         return
     try:
@@ -154,10 +265,12 @@ def _fit_win32_editor_window(plugin_name: str, stop_event) -> None:
         WS_SYSMENU = 0x00080000
         WS_THICKFRAME = 0x00040000
         WS_MINIMIZEBOX = 0x00020000
-        SWP_NOZORDER = 0x0004
+        HWND_TOP = 0
         SWP_FRAMECHANGED = 0x0020
         SWP_SHOWWINDOW = 0x0040
+        SW_RESTORE = 9
         SPI_GETWORKAREA = 0x0030
+        ASFW_ANY = -1
 
         class RECT(ctypes.Structure):
             _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG), ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
@@ -186,6 +299,10 @@ def _fit_win32_editor_window(plugin_name: str, stop_event) -> None:
             if w < 120 or h < 80:
                 return True
             found_hwnds.add(hwnd)
+            if hwnd_box is not None:
+                hwnd_box["hwnd"] = int(hwnd)
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, SW_RESTORE)
             # Ensure clean movable/resizable window chrome
             style = user32.GetWindowLongW(hwnd, GWL_STYLE)
             want_style = style | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX
@@ -195,15 +312,25 @@ def _fit_win32_editor_window(plugin_name: str, stop_event) -> None:
             nh = min(h, max_h)
             cx = wa.left + max(0, ((wa.right - wa.left) - nw) // 2)
             cy = wa.top + max(0, ((wa.bottom - wa.top) - nh) // 2)
-            user32.SetWindowPos(hwnd, 0, cx, cy, nw, nh, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+            try:
+                user32.AllowSetForegroundWindow(ASFW_ANY)
+            except Exception:
+                pass
+            user32.SetWindowPos(hwnd, HWND_TOP, cx, cy, nw, nh, SWP_FRAMECHANGED | SWP_SHOWWINDOW)
             try:
                 user32.SetWindowTextW(hwnd, f"Musique VST3 — {plugin_name}")
+            except Exception:
+                pass
+            try:
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
             except Exception:
                 pass
             return True
 
         cb_ref = WNDENUMPROC(_cb)
-        for _ in range(30):
+        # Poll up to 18s (120 * 0.15s) to accommodate heavy plugins like Surge XT
+        for _ in range(120):
             if stop_event.is_set():
                 return
             user32.EnumWindows(cb_ref, 0)
@@ -220,7 +347,8 @@ def _handle_open_editor(req: dict) -> dict:
 
     p = Path(req["path"])
     bin_path = _resolve_vst3_binary(p)
-    plugin = pedalboard.load_plugin(str(bin_path))
+    plugin_name = str(req.get("plugin_name") or "").strip() or None
+    plugin = pedalboard.load_plugin(str(bin_path), plugin_name=plugin_name) if plugin_name else pedalboard.load_plugin(str(bin_path))
     state_file = req.get("state_file")
     _restore_state(plugin, state_file)
     # Runs on this child process's main thread (Win32/JUCE GUI safe)
@@ -232,7 +360,8 @@ def _handle_open_editor(req: dict) -> dict:
         except Exception:
             pass
     stop_ev = threading.Event()
-    t = threading.Thread(target=_fit_win32_editor_window, args=(p.stem, stop_ev), daemon=True)
+    hwnd_box: dict = {}
+    t = threading.Thread(target=_fit_win32_editor_window, args=(p.stem, stop_ev, hwnd_box), daemon=True)
     t.start()
     try:
         plugin.show_editor()
@@ -240,12 +369,17 @@ def _handle_open_editor(req: dict) -> dict:
         stop_ev.set()
         t.join(timeout=0.3)
     _save_state(plugin, state_file)
+    is_inst = bool(getattr(plugin, "is_instrument", False))
+    is_fx = bool(getattr(plugin, "is_effect", True))
     return {
         "ok": True,
         "name": p.stem,
+        "plugin_name": str(getattr(plugin, "name", None) or p.stem),
         "path": str(p.resolve()),
-        "is_instrument": bool(getattr(plugin, "is_instrument", False)),
-        "is_effect": bool(getattr(plugin, "is_effect", True)),
+        "is_instrument": is_inst,
+        "is_effect": is_fx,
+        "kind": _classify_kind(is_inst, is_fx),
+        "state_updated": True,
         "parameters": _extract_vst_params(plugin),
     }
 
@@ -257,7 +391,8 @@ def _handle_render_midi(req: dict) -> dict:
 
     p = Path(req["path"])
     bin_path = _resolve_vst3_binary(p)
-    plugin = pedalboard.load_plugin(str(bin_path))
+    plugin_name = str(req.get("plugin_name") or "").strip() or None
+    plugin = pedalboard.load_plugin(str(bin_path), plugin_name=plugin_name) if plugin_name else pedalboard.load_plugin(str(bin_path))
     _restore_state(plugin, req.get("state_file"))
     _apply_params(plugin, req.get("params"))
 
@@ -271,19 +406,16 @@ def _handle_render_midi(req: dict) -> dict:
     out_wav_path = Path(req["out_wav_path"])
 
     audio_out = plugin(midi_msgs, duration=total_dur, sample_rate=sr)
-    arr = np.asarray(audio_out, dtype=np.float32)
-    if arr.ndim == 1:
-        arr = np.stack([arr, arr], axis=0)
-    elif arr.shape[0] == 1:
-        arr = np.concatenate([arr, arr], axis=0)
-    elif arr.shape[0] > 2:
-        arr = arr[:2]
-    arr = np.clip(arr, -1.0, 1.0).astype(np.float32)
+    arr = _normalize_audio_array(audio_out)
+    peak = float(np.max(np.abs(arr))) if arr.size else 0.0
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
     with AudioFile(str(out_wav_path), "w", sr, arr.shape[0]) as f:
         f.write(arr)
-    return {"ok": True, "out_wav_path": str(out_wav_path)}
+    res: dict = {"ok": True, "out_wav_path": str(out_wav_path), "peak": peak}
+    if peak < 1e-6:
+        res["warning"] = "silence_detected"
+    return res
 
 
 def _handle_render_track(req: dict) -> dict:
@@ -293,7 +425,8 @@ def _handle_render_track(req: dict) -> dict:
 
     p = Path(req["path"])
     bin_path = _resolve_vst3_binary(p)
-    plugin = pedalboard.load_plugin(str(bin_path))
+    plugin_name = str(req.get("plugin_name") or "").strip() or None
+    plugin = pedalboard.load_plugin(str(bin_path), plugin_name=plugin_name) if plugin_name else pedalboard.load_plugin(str(bin_path))
     if getattr(plugin, "is_instrument", False) and not getattr(plugin, "is_effect", True):
         return {
             "ok": False,
@@ -310,12 +443,13 @@ def _handle_render_track(req: dict) -> dict:
         sr = int(f.samplerate)
         dry = f.read(f.frames)
 
-    wet = plugin(dry.astype(np.float32, copy=False), sr)
+    dry_norm = _normalize_audio_array(dry)
+    wet = _normalize_audio_array(plugin(dry_norm.astype(np.float32, copy=False), sr))
     dw = max(0.0, min(1.0, float(req.get("dry_wet", 1.0))))
-    if wet.shape == dry.shape:
-        out = np.clip(dry * (1.0 - dw) + wet * dw, -1.0, 1.0).astype(np.float32)
+    if wet.shape == dry_norm.shape:
+        out = np.clip(dry_norm * (1.0 - dw) + wet * dw, -1.0, 1.0).astype(np.float32)
     else:
-        out = np.clip(wet, -1.0, 1.0).astype(np.float32)
+        out = wet
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
     with AudioFile(str(out_wav_path), "w", sr, out.shape[0]) as f:
@@ -332,7 +466,9 @@ def main(argv: list[str]) -> int:
     resp_path = Path(argv[3])
     try:
         req = json.loads(req_path.read_text(encoding="utf-8"))
-        if action == "inspect":
+        if action == "probe":
+            res = _handle_probe(req)
+        elif action == "inspect":
             res = _handle_inspect(req)
         elif action == "open-editor":
             res = _handle_open_editor(req)

@@ -19,18 +19,27 @@ import ctypes
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import queue
 import sys
 import threading
 from pathlib import Path
 
-from backend.vst_worker import _resolve_vst3_binary, _restore_state, _save_state
+from backend.vst_worker import (
+    _apply_params,
+    _extract_vst_params,
+    _focus_win32_hwnd,
+    _resolve_vst3_binary,
+    _restore_state,
+    _save_state,
+)
 
-SAMPLE_RATE = 44100
-BLOCK_SIZE = 512
+DEFAULT_SAMPLE_RATE = 44100
+DEFAULT_BLOCK_SIZE = 512
 
 CALLBACK_FUNCTION = 0x00030000
 MIM_DATA = 0x3C3
+WM_CLOSE = 0x0010
 
 
 class MIDIINCAPSW(ctypes.Structure):
@@ -49,9 +58,11 @@ class _EngineState:
         self.plugin = None
         self.plugin_path = ""
         self.plugin_name = ""
+        self.track_key = ""
         self.state_file = ""
-        self.sample_rate = SAMPLE_RATE
-        self.block_size = BLOCK_SIZE
+        self.sample_rate = DEFAULT_SAMPLE_RATE
+        self.block_size = DEFAULT_BLOCK_SIZE
+        self.audio_output = ""
         self.midi_queue: queue.Queue[bytes] = queue.Queue(maxsize=2048)
         self.stream = None
         self.stream_running = False
@@ -59,6 +70,9 @@ class _EngineState:
         self.midi_names: list[str] = []
         self._midi_cb_ref = None
         self.editor_open = False
+        self.editor_hwnd = 0
+        self.editor_closed_ev = threading.Event()
+        self.editor_closed_ev.set()
         self.last_error = ""
         self.cmd_queue: queue.Queue[tuple[dict, dict, threading.Event]] = queue.Queue()
         self.running = True
@@ -66,6 +80,24 @@ class _EngineState:
 
 
 STATE = _EngineState()
+
+
+def _init_settings_defaults() -> None:
+    try:
+        from backend.config import get_settings
+
+        s = get_settings()
+        sr = int(s.get("sample_rate") or DEFAULT_SAMPLE_RATE)
+        bs = int(s.get("buffer_size") or DEFAULT_BLOCK_SIZE)
+        if sr in (44100, 48000, 88200, 96000):
+            STATE.sample_rate = sr
+        if bs in (64, 128, 256, 512, 1024):
+            STATE.block_size = bs
+        STATE.audio_output = str(s.get("audio_output") or "").strip()
+    except Exception:
+        STATE.sample_rate = DEFAULT_SAMPLE_RATE
+        STATE.block_size = DEFAULT_BLOCK_SIZE
+        STATE.audio_output = ""
 
 
 def _list_winmm_midi_inputs() -> list[dict]:
@@ -146,13 +178,22 @@ def _open_winmm_midi(device_index: int = -1) -> list[str]:
     return list(STATE.midi_names)
 
 
+def _send_all_notes_off() -> None:
+    while True:
+        try:
+            STATE.midi_queue.get_nowait()
+        except queue.Empty:
+            break
+    for ch in range(16):
+        for cc in (123, 64):
+            try:
+                STATE.midi_queue.put_nowait(bytes([0xB0 | ch, cc, 0]))
+            except queue.Full:
+                break
+
+
 def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
     import numpy as np  # type: ignore
-
-    plugin = STATE.plugin
-    if plugin is None:
-        outdata.fill(0)
-        return
 
     msgs: list[tuple[bytes, float]] = []
     while True:
@@ -162,49 +203,106 @@ def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
         except queue.Empty:
             break
 
+    with STATE.lock:
+        plugin = STATE.plugin
+        if plugin is None:
+            outdata.fill(0)
+            return
+        sr = STATE.sample_rate
+        try:
+            dur = float(frames) / float(sr)
+            rendered = plugin(
+                msgs,
+                duration=dur,
+                sample_rate=sr,
+                num_channels=2,
+                reset=False,
+            )
+            arr = np.asarray(rendered, dtype=np.float32)
+            arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
+            if arr.ndim == 1:
+                block = np.column_stack((arr, arr))
+            elif arr.ndim == 2 and arr.shape[0] == 1:
+                block = np.column_stack((arr[0], arr[0]))
+            elif arr.ndim == 2 and arr.shape[0] >= 2:
+                block = arr[:2].T
+            else:
+                block = np.zeros((frames, 2), dtype=np.float32)
+
+            if len(block) < frames:
+                pad = np.zeros((frames - len(block), 2), dtype=np.float32)
+                block = np.vstack((block, pad))
+            outdata[:] = np.clip(block[:frames], -1.0, 1.0)
+        except Exception as exc:
+            STATE.last_error = str(exc)
+            outdata.fill(0)
+
+
+def _resolve_output_device_index(sd_mod, output_name: str) -> int | None:
+    if not output_name:
+        return None
+    target = output_name.strip().lower()
     try:
-        dur = float(frames) / float(STATE.sample_rate)
-        rendered = plugin(
-            msgs,
-            duration=dur,
-            sample_rate=STATE.sample_rate,
-            num_channels=2,
-            reset=False,
-        )
-        arr = np.asarray(rendered, dtype=np.float32)
-        if arr.ndim == 1:
-            block = np.column_stack((arr, arr))
-        elif arr.shape[0] == 1:
-            block = np.column_stack((arr[0], arr[0]))
-        elif arr.shape[0] >= 2:
-            block = arr[:2].T
-        else:
-            block = np.zeros((frames, 2), dtype=np.float32)
-
-        if len(block) < frames:
-            pad = np.zeros((frames - len(block), 2), dtype=np.float32)
-            block = np.vstack((block, pad))
-        outdata[:] = np.clip(block[:frames], -1.0, 1.0)
-    except Exception as exc:
-        STATE.last_error = str(exc)
-        outdata.fill(0)
+        devs = sd_mod.query_devices()
+        for idx, d in enumerate(devs):
+            if int(d.get("max_output_channels") or 0) <= 0:
+                continue
+            nm = str(d.get("name") or "").strip().lower()
+            if nm == target or target in nm:
+                return idx
+    except Exception:
+        pass
+    return None
 
 
-def _ensure_audio_stream() -> None:
+def _ensure_audio_stream(
+    sample_rate: int | None = None,
+    block_size: int | None = None,
+    audio_output: str | None = None,
+) -> None:
     import sounddevice as sd  # type: ignore
 
-    if STATE.stream_running and STATE.stream is not None:
+    req_sr = int(sample_rate) if sample_rate in (44100, 48000, 88200, 96000) else STATE.sample_rate
+    req_bs = int(block_size) if block_size in (64, 128, 256, 512, 1024) else STATE.block_size
+    req_out = STATE.audio_output if audio_output is None else str(audio_output).strip()
+
+    changed = (req_sr != STATE.sample_rate) or (req_bs != STATE.block_size) or (req_out != STATE.audio_output)
+    if STATE.stream_running and STATE.stream is not None and not changed:
         return
-    st = sd.OutputStream(
-        samplerate=STATE.sample_rate,
-        blocksize=STATE.block_size,
-        channels=2,
-        dtype="float32",
-        callback=_audio_callback,
-    )
-    st.start()
-    STATE.stream = st
-    STATE.stream_running = True
+    if changed and STATE.stream is not None:
+        _stop_audio_stream()
+
+    dev_idx = _resolve_output_device_index(sd, req_out)
+    attempts: list[tuple[int | None, int, int]] = [(dev_idx, req_sr, req_bs)]
+    if dev_idx is not None:
+        attempts.append((None, req_sr, req_bs))
+    if (req_sr, req_bs) != (DEFAULT_SAMPLE_RATE, DEFAULT_BLOCK_SIZE):
+        attempts.append((None, DEFAULT_SAMPLE_RATE, DEFAULT_BLOCK_SIZE))
+
+    last_exc: Exception | None = None
+    for d_idx, sr, bs in attempts:
+        try:
+            STATE.sample_rate = sr
+            STATE.block_size = bs
+            STATE.audio_output = req_out if d_idx == dev_idx else ""
+            kwargs: dict = {
+                "samplerate": sr,
+                "blocksize": bs,
+                "channels": 2,
+                "dtype": "float32",
+                "callback": _audio_callback,
+            }
+            if d_idx is not None:
+                kwargs["device"] = d_idx
+            st = sd.OutputStream(**kwargs)
+            st.start()
+            STATE.stream = st
+            STATE.stream_running = True
+            return
+        except Exception as exc:
+            last_exc = exc
+    if last_exc is not None:
+        raise last_exc
 
 
 def _stop_audio_stream() -> None:
@@ -219,11 +317,75 @@ def _stop_audio_stream() -> None:
             pass
 
 
-def _load_vst(path_str: str, state_file: str = "") -> dict:
+def _find_process_editor_hwnd() -> int:
+    if sys.platform != "win32":
+        return 0
+    if STATE.editor_hwnd:
+        try:
+            if ctypes.windll.user32.IsWindow(STATE.editor_hwnd):
+                return STATE.editor_hwnd
+        except Exception:
+            pass
+    try:
+        user32 = ctypes.windll.user32
+        pid = os.getpid()
+        found = 0
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG), ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+        def _cb(hwnd, _lp):
+            nonlocal found
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            win_pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(win_pid))
+            if win_pid.value != pid:
+                return True
+            r = RECT()
+            if user32.GetWindowRect(hwnd, ctypes.byref(r)) and (r.right - r.left) >= 120 and (r.bottom - r.top) >= 80:
+                found = int(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_cb), 0)
+        if found:
+            STATE.editor_hwnd = found
+        return found
+    except Exception:
+        return 0
+
+
+def _close_editor_window(timeout: float = 3.0) -> bool:
+    if not STATE.editor_open:
+        return True
+    if sys.platform == "win32":
+        hwnd = _find_process_editor_hwnd()
+        if hwnd:
+            try:
+                ctypes.windll.user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+            except Exception:
+                pass
+    return STATE.editor_closed_ev.wait(timeout=timeout)
+
+
+def _load_vst(
+    path_str: str,
+    state_file: str = "",
+    track_key: str = "",
+    sample_rate: int | None = None,
+    buffer_size: int | None = None,
+    audio_output: str | None = None,
+) -> dict:
     import pedalboard  # type: ignore
 
     p = Path(path_str)
     bin_path = _resolve_vst3_binary(p)
+    _send_all_notes_off()
+    with STATE.lock:
+        if STATE.plugin is not None and STATE.state_file:
+            _save_state(STATE.plugin, STATE.state_file)
     plugin = pedalboard.load_plugin(str(bin_path))
     if state_file:
         _restore_state(plugin, state_file)
@@ -231,19 +393,23 @@ def _load_vst(path_str: str, state_file: str = "") -> dict:
         STATE.plugin = plugin
         STATE.plugin_path = str(p.resolve())
         STATE.plugin_name = p.stem
+        STATE.track_key = track_key
         STATE.state_file = state_file
         STATE.last_error = ""
-    _ensure_audio_stream()
+    _ensure_audio_stream(sample_rate=sample_rate, block_size=buffer_size, audio_output=audio_output)
     if not STATE.midi_handles:
         _open_winmm_midi(-1)
     return {
         "ok": True,
         "name": p.stem,
         "path": str(p.resolve()),
+        "track_key": track_key,
         "is_instrument": bool(getattr(plugin, "is_instrument", False)),
         "is_effect": bool(getattr(plugin, "is_effect", True)),
         "midi_devices": list(STATE.midi_names),
         "audio_running": STATE.stream_running,
+        "sample_rate": STATE.sample_rate,
+        "block_size": STATE.block_size,
     }
 
 
@@ -252,8 +418,10 @@ def _status_dict() -> dict:
         "ok": True,
         "plugin_name": STATE.plugin_name,
         "plugin_path": STATE.plugin_path,
+        "track_key": STATE.track_key,
         "audio_running": STATE.stream_running,
         "editor_open": STATE.editor_open,
+        "editor_hwnd": STATE.editor_hwnd,
         "midi_devices": list(STATE.midi_names),
         "available_midi": _list_winmm_midi_inputs(),
         "sample_rate": STATE.sample_rate,
@@ -312,15 +480,63 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply({"ok": True, "note": n})
             return
 
+        if self.path == "/panic":
+            _send_all_notes_off()
+            self._reply({"ok": True})
+            return
+
+        if self.path == "/set-params":
+            with STATE.lock:
+                plugin = STATE.plugin
+                if plugin is None:
+                    self._reply({"ok": False, "error": "Nenhum plugin carregado no motor em tempo real."}, 400)
+                    return
+                _apply_params(plugin, req.get("params"))
+                if STATE.state_file:
+                    _save_state(plugin, STATE.state_file)
+                params_out = _extract_vst_params(plugin)
+            self._reply({"ok": True, "parameters": params_out, "state_updated": True})
+            return
+
+        if self.path == "/close-editor":
+            closed = _close_editor_window(timeout=3.0)
+            params_out: list[dict] = []
+            with STATE.lock:
+                if STATE.plugin is not None:
+                    params_out = _extract_vst_params(STATE.plugin)
+            self._reply({
+                "ok": True,
+                "closed": closed,
+                "editor_open": STATE.editor_open,
+                "state_updated": True,
+                "plugin_path": STATE.plugin_path,
+                "track_key": STATE.track_key,
+                "parameters": params_out,
+            })
+            return
+
+        if self.path == "/focus-editor":
+            if not STATE.editor_open:
+                self._reply({"ok": False, "editor_open": False, "error": "Editor VST3 não está aberto."})
+                return
+            hwnd = _find_process_editor_hwnd()
+            if hwnd:
+                _focus_win32_hwnd(hwnd)
+            self._reply({"ok": bool(hwnd), "editor_open": STATE.editor_open, "editor_hwnd": hwnd})
+            return
+
         if self.path == "/midi-select":
             names = _open_winmm_midi(int(req.get("index", -1)))
             self._reply({"ok": True, "open": names})
             return
 
         if self.path == "/quit":
+            if STATE.editor_open:
+                _close_editor_window(timeout=3.0)
             STATE.running = False
             ev = threading.Event()
             STATE.cmd_queue.put(({"action": "quit"}, {}, ev))
+            ev.wait(timeout=2.0)
             self._reply({"ok": True})
             return
 
@@ -334,6 +550,16 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply({"ok": False, "error": "Unknown route"}, 404)
             return
 
+        if action == "open_editor" and STATE.editor_open:
+            hwnd = _find_process_editor_hwnd()
+            if hwnd:
+                _focus_win32_hwnd(hwnd)
+            self._reply({"ok": True, "editor_open": True, "already_open": True, "name": STATE.plugin_name})
+            return
+
+        if action in ("load_vst", "stop") and STATE.editor_open:
+            _close_editor_window(timeout=3.0)
+
         req["action"] = action
         resp_box: dict = {}
         ev = threading.Event()
@@ -346,7 +572,10 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def _open_editor_on_main(resp_box: dict, ev: threading.Event) -> None:
-    plugin = STATE.plugin
+    with STATE.lock:
+        plugin = STATE.plugin
+        plugin_name = STATE.plugin_name
+        state_file = STATE.state_file
     if plugin is None:
         resp_box.update({"ok": False, "error": "Nenhum plugin carregado no motor em tempo real."})
         ev.set()
@@ -356,33 +585,42 @@ def _open_editor_on_main(resp_box: dict, ev: threading.Event) -> None:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+    STATE.editor_hwnd = 0
+    STATE.editor_closed_ev.clear()
     STATE.editor_open = True
-    resp_box.update({"ok": True, "editor_open": True, "name": STATE.plugin_name})
+    resp_box.update({"ok": True, "editor_open": True, "name": plugin_name})
     ev.set()
     try:
         from backend.vst_worker import _fit_win32_editor_window
 
         stop_ev = threading.Event()
-        t = threading.Thread(
-            target=_fit_win32_editor_window,
-            args=(STATE.plugin_name, stop_ev),
-            daemon=True,
-        )
+        hwnd_box: dict = {}
+
+        def _fit_and_track() -> None:
+            _fit_win32_editor_window(plugin_name, stop_ev, hwnd_box)
+            if hwnd_box.get("hwnd"):
+                STATE.editor_hwnd = int(hwnd_box["hwnd"])
+
+        t = threading.Thread(target=_fit_and_track, daemon=True)
         t.start()
         try:
             plugin.show_editor()
         finally:
             stop_ev.set()
             t.join(timeout=0.3)
-        if STATE.state_file:
-            _save_state(plugin, STATE.state_file)
+        if state_file:
+            with STATE.lock:
+                _save_state(plugin, state_file)
     except Exception as exc:
         STATE.last_error = str(exc)
     finally:
+        STATE.editor_hwnd = 0
         STATE.editor_open = False
+        STATE.editor_closed_ev.set()
 
 
 def main() -> int:
+    _init_settings_defaults()
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     port = int(srv.server_address[1])
     if len(sys.argv) >= 2 and sys.argv[1]:
@@ -403,20 +641,36 @@ def main() -> int:
             action = str(req.get("action") or "")
             try:
                 if action == "load_vst":
-                    res = _load_vst(str(req.get("path") or ""), str(req.get("state_file") or ""))
+                    res = _load_vst(
+                        str(req.get("path") or ""),
+                        str(req.get("state_file") or ""),
+                        str(req.get("track_key") or ""),
+                        sample_rate=req.get("sample_rate"),
+                        buffer_size=req.get("buffer_size"),
+                        audio_output=req.get("audio_output"),
+                    )
                     resp_box.update(res)
                     ev.set()
                 elif action == "open_editor":
                     _open_editor_on_main(resp_box, ev)
                 elif action == "stop":
+                    _send_all_notes_off()
                     _stop_audio_stream()
                     _close_winmm_midi()
-                    STATE.plugin = None
-                    STATE.plugin_path = ""
-                    STATE.plugin_name = ""
+                    with STATE.lock:
+                        if STATE.plugin is not None and STATE.state_file:
+                            _save_state(STATE.plugin, STATE.state_file)
+                        STATE.plugin = None
+                        STATE.plugin_path = ""
+                        STATE.plugin_name = ""
+                        STATE.track_key = ""
+                        STATE.state_file = ""
                     resp_box.update({"ok": True})
                     ev.set()
                 elif action == "quit":
+                    with STATE.lock:
+                        if STATE.plugin is not None and STATE.state_file:
+                            _save_state(STATE.plugin, STATE.state_file)
                     ev.set()
                     break
             except Exception as exc:

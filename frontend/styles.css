@@ -7613,15 +7613,21 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
   border-radius: 0;
 }
 
+#mixer-panel.daw-horizontal {
+  --tcp-width: 296px;
+  --track-h: 96px;
+}
+
 #mixer-panel.daw-horizontal .daw-timeline-head {
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: var(--tcp-width, 296px) minmax(0, 1fr);
   position: sticky;
   top: 0;
-  z-index: 8;
+  z-index: 20;
+  background: var(--surface-2);
 }
 
 #mixer-panel.daw-horizontal .stem-strip {
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: var(--tcp-width, 296px) minmax(0, 1fr);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -7629,23 +7635,17 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 #mixer-panel.daw-horizontal .track-head-col {
   position: sticky;
   left: 0;
-  z-index: 6;
-  padding: 7px 9px 7px 14px;
+  z-index: 10;
+  box-sizing: border-box;
+  padding: 6px 9px 6px 12px;
   background: color-mix(in srgb, var(--track-color, var(--accent)) 18%, var(--surface)) !important;
-  border-left: 5px solid var(--track-color, var(--accent)) !important;
+  border-left: 4px solid var(--track-color, var(--accent)) !important;
   border-right: 1px solid var(--border);
 }
 
 #mixer-panel.daw-horizontal .track-wave-col {
   padding: 4px 0;
   background-color: #16181d;
-  background-image: repeating-linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.045) 0px,
-    rgba(255, 255, 255, 0.045) 1px,
-    transparent 1px,
-    transparent 40px
-  );
   overflow: hidden;
 }
 
@@ -7755,7 +7755,9 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 
 /* Zone 4: Bottom REAPER Mixer Dock (always visible by default!) */
 #mixer-panel.daw-horizontal .daw-studio-dock {
-  flex: 0 0 232px;
+  flex: 0 0 248px;
+  min-height: 180px;
+  max-height: 62dvh;
   margin: 0;
   border: none;
   border-radius: 0;
@@ -7766,22 +7768,28 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 }
 
 #mixer-panel.daw-horizontal .daw-studio-dock.is-collapsed {
-  flex: 0 0 auto;
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
 }
 
 #mixer-panel.daw-horizontal .daw-dock-body {
   flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
-  padding: 8px 10px;
+  padding: 6px 10px;
 }
 
 .reaper-mixer-row {
+  flex: 1 1 auto;
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
   height: 100%;
-  min-height: 168px;
+  min-height: 160px;
   overflow-x: auto;
+  overflow-y: hidden;
   padding-bottom: 2px;
 }
 
@@ -8069,7 +8077,7 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
   max-height: calc(100vh - 104px);
   display: flex;
   flex-direction: column;
-  z-index: 1500;
+  z-index: 1480;
   border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--border) 85%, var(--text-muted));
   background: var(--surface);
@@ -8278,7 +8286,7 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 
 /* ==================== Dock Expanded Mode ==================== */
 #mixer-panel.daw-horizontal .daw-studio-dock.is-expanded {
-  flex: 0 0 58vh !important;
+  flex: 0 0 56dvh !important;
 }
 
 /* ==================== Professional Interactive Piano Roll ==================== */
@@ -8378,7 +8386,7 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 }
 
 .pr-key-label {
-  height: 20px;
+  height: var(--pr-row-h, 18px);
   padding: 0 6px;
   display: flex;
   align-items: center;
@@ -8433,7 +8441,7 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 }
 
 .pr-grid-row {
-  height: 20px;
+  height: var(--pr-row-h, 18px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.045);
   background: rgba(255, 255, 255, 0.015);
 }
@@ -8475,7 +8483,7 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal {
 
 .pr-note {
   position: absolute;
-  height: 18px;
+  height: calc(var(--pr-row-h, 18px) - 2px);
   margin-top: 1px;
   border-radius: 4px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 96%, #fff), color-mix(in srgb, var(--accent) 78%, #000));
@@ -8677,16 +8685,28 @@ kbd {
   .shortcuts-grid { grid-template-columns: 1fr; }
 }
 
-/* ==================== V5.5 CIRCULAR ERGONOMIC TRACKS, V-ZOOM, RESIZERS, ROTARY KNOBS & DETACHED WINDOWS ==================== */
+/* ==================== V5.5 TIMELINE ALIGNMENT, V-ZOOM, RESIZERS, ROTARY KNOBS & DETACHED WINDOWS ==================== */
 #mixer-panel.daw-horizontal .daw-timeline-head {
-  grid-template-columns: var(--tcp-width, 296px) 1fr;
+  grid-template-columns: var(--tcp-width, 296px) minmax(0, 1fr);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
 }
 
 #mixer-panel.daw-horizontal .daw-track-head-label {
   position: sticky;
   left: 0;
-  z-index: 9;
-  padding-right: 12px;
+  z-index: 22;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
 }
 
 .daw-tcp-resizer {
@@ -8696,7 +8716,7 @@ kbd {
   bottom: 0;
   width: 7px;
   cursor: ew-resize;
-  z-index: 12;
+  z-index: 25;
   background: transparent;
   transition: background 0.15s ease;
 }
@@ -8737,64 +8757,74 @@ kbd {
   background: var(--accent);
 }
 
-/* Circular, tactile, spacious track cards (less rectangular / less AI-ish) */
+/* Flush, pixel-aligned track rows inside #daw-timeline-scroll */
 #mixer-panel.daw-horizontal .mixer-tracks {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 10px 16px;
+  gap: 6px;
+  padding: 6px 0 12px;
 }
 
 #mixer-panel.daw-horizontal .stem-strip {
   position: relative;
-  grid-template-columns: var(--tcp-width, 296px) 1fr;
-  min-height: var(--track-h, 108px);
-  height: var(--track-h, 108px);
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--track-color, var(--accent)) 26%, var(--border));
+  grid-template-columns: var(--tcp-width, 296px) minmax(0, 1fr);
+  min-height: var(--track-h, 96px);
+  height: var(--track-h, 96px);
+  border-radius: 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid color-mix(in srgb, var(--track-color, var(--accent)) 22%, var(--border));
   background: color-mix(in srgb, var(--surface) 92%, #000);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   overflow: visible;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 #mixer-panel.daw-horizontal .stem-strip:hover {
-  border-color: color-mix(in srgb, var(--track-color, var(--accent)) 52%, var(--border));
+  border-bottom-color: color-mix(in srgb, var(--track-color, var(--accent)) 52%, var(--border));
 }
 
 #mixer-panel.daw-horizontal .stem-strip.is-selected-track {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.32);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 4px 14px rgba(0, 0, 0, 0.32);
 }
 
 #mixer-panel.daw-horizontal .track-header-col,
 #mixer-panel.daw-horizontal .track-head-col {
-  border-radius: 13px 0 0 13px;
-  padding: 8px 10px 8px 14px;
+  position: sticky;
+  left: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 100%;
+  border-radius: 0;
+  padding: 5px 8px 5px 12px;
   border-left: 4px solid var(--track-color, var(--accent)) !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: 3px;
   min-width: 0;
   overflow: hidden;
 }
 
 #mixer-panel.daw-horizontal .track-wave-col {
-  border-radius: 0 13px 13px 0;
-  padding: 6px 8px;
+  border-radius: 0;
+  padding: 4px 0;
   display: flex;
   align-items: center;
   min-width: 0;
   height: 100%;
   overflow: hidden;
+  background-color: #16181d;
+  background-image: var(--tl-grid-bg, none);
+  background-position: var(--tl-grid-offset, 0px) 0;
 }
 
 #mixer-panel.daw-horizontal .track-wave-col .stem-wave {
   width: 100%;
   height: 100% !important;
   min-height: 46px;
-  border-radius: 10px;
+  border-radius: 6px;
   background: rgba(0, 0, 0, 0.22);
 }
 
@@ -9091,8 +9121,8 @@ kbd {
 
 /* 3-row readable Track Control Panel (TCP) */
 #mixer-panel.daw-horizontal .track-header-col {
-  gap: 5px;
-  padding: 8px 10px 8px 12px;
+  gap: 3px;
+  padding: 5px 8px 5px 12px;
   justify-content: space-between;
 }
 
@@ -9148,10 +9178,10 @@ kbd {
 }
 
 .track-head-row-btns .ms-btn {
-  min-width: 24px;
-  height: 22px;
-  padding: 0 6px;
-  font-size: 0.68rem;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  font-size: 0.66rem;
   font-weight: 700;
 }
 
@@ -9469,7 +9499,9 @@ kbd {
 #mixer-panel.daw-horizontal .daw-studio-dock {
   display: flex;
   flex-direction: column;
+  flex: 0 0 248px;
   min-height: 180px;
+  max-height: 62dvh;
 }
 
 #mixer-panel.daw-horizontal .daw-dock-body {
@@ -9478,7 +9510,7 @@ kbd {
   display: flex;
   flex-direction: column;
   overflow: auto;
-  padding: 8px 10px;
+  padding: 6px 10px;
 }
 
 #dock-pane-console {
@@ -9499,7 +9531,7 @@ kbd {
   align-items: stretch;
   gap: 8px;
   height: 100%;
-  min-height: 168px;
+  min-height: 160px;
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 2px;
@@ -9811,34 +9843,54 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
 .reaper-strip {
   flex: 0 0 108px !important;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   border-radius: 10px !important;
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
   border-top: 3px solid var(--track-color, var(--accent)) !important;
   background: linear-gradient(180deg, #1d2028 0%, #14161c 58%, #101217 100%) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 16px rgba(0, 0, 0, 0.34) !important;
+  overflow: hidden;
+}
+
+.reaper-strip.is-selected-track {
+  border-color: var(--accent) !important;
+  box-shadow: inset 0 0 0 1px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.45) !important;
 }
 
 .reaper-strip.master {
   flex: 0 0 118px !important;
+  position: sticky;
+  left: 0;
+  z-index: 4;
   border-top: 3px solid var(--accent) !important;
   border-color: color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.1)) !important;
   background: linear-gradient(180deg, #21242e 0%, #14171d 60%, #0e1015 100%) !important;
 }
 
 .reaper-strip-top {
-  padding: 7px 6px 6px;
-  gap: 6px;
+  height: 76px;
+  padding: 6px 6px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .reaper-strip-mid {
-  flex: 1 1 auto;
-  min-height: 92px;
+  flex: 1 1 0;
+  min-height: 56px;
+  min-width: 0;
   display: flex;
   align-items: stretch;
   justify-content: center;
   gap: 7px;
-  padding: 10px 6px;
+  padding: 8px 6px;
 }
 
 .studio-fader {
@@ -9846,7 +9898,7 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   flex: 0 0 34px;
   width: 34px;
   height: 100%;
-  min-height: 82px;
+  min-height: 56px;
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
@@ -9881,9 +9933,9 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   position: absolute;
   left: 4px;
   right: 4px;
-  bottom: 70%;
+  bottom: 50%;
   height: 1px;
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.28);
   pointer-events: none;
 }
 
@@ -9926,7 +9978,8 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   align-items: stretch;
   gap: 3px;
   height: 100%;
-  min-height: 82px;
+  min-height: 56px;
+  min-width: 0;
   padding: 2px;
   border-radius: 5px;
   background: #090a0d;
@@ -9976,7 +10029,10 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   align-items: center;
   justify-content: space-between;
   gap: 5px;
-  padding: 6px 8px;
+  height: 28px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 4px 8px;
   background: #0e1015 !important;
   color: var(--text) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
@@ -10094,28 +10150,67 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
 
 /* ==================== V5.9 DRAGGABLE PLAYHEAD, RULER SCRUB & FLOATING DRUM/PIANO WINDOWS ==================== */
 #daw-ruler {
+  display: block !important;
+  padding: 0 !important;
+  height: 28px !important;
   cursor: pointer;
   user-select: none;
   touch-action: none;
   position: relative;
-  z-index: 14;
+  z-index: 18;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.daw-ruler-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  padding-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  line-height: 28px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.daw-ruler-tick.is-bar {
+  border-left-color: rgba(255, 255, 255, 0.32);
+  color: var(--text);
+  font-weight: 700;
+}
+
+#daw-ruler .daw-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent, #e89c4f);
+  pointer-events: none;
+  z-index: 24;
+  left: 0;
 }
 
 #daw-global-playhead {
-  top: -34px !important;
+  top: 0 !important;
   bottom: 0 !important;
-  z-index: 22;
+  z-index: 9;
+  pointer-events: none;
 }
 
 .daw-playhead-handle {
   position: absolute;
-  top: 0;
+  bottom: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 16px;
-  height: 14px;
+  width: 15px;
+  height: 13px;
   background: var(--accent, #e89c4f);
-  clip-path: polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%);
+  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%);
   cursor: ew-resize;
   pointer-events: auto;
   touch-action: none;
@@ -10151,10 +10246,6 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
 }
 
 /* ==================== V5.10 RESPONSIVE DOCK, PALETTE, VIRTUAL PIANO & MIDI MODAL ==================== */
-body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
-  max-height: 44dvh;
-  flex: 0 0 auto;
-}
 
 .daw-palette-menu {
   position: absolute;
@@ -10443,7 +10534,7 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
   top: 76px;
   left: 72px;
   width: min(640px, 92vw);
-  z-index: 1620;
+  z-index: 1480;
   border-radius: 10px;
   background: #1b1e26;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.14));
@@ -10452,6 +10543,99 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
   flex-direction: column;
   overflow: hidden;
   user-select: none;
+  outline: none;
+}
+
+.daw-vmidi-win.is-win-focused,
+.daw-float-window.is-win-focused,
+.dock-pane.daw-detached-win.is-win-focused {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1.5px var(--accent), 0 28px 72px rgba(0, 0, 0, 0.78) !important;
+}
+
+#fx-win-virtual-piano:focus,
+#fx-win-virtual-piano:focus-within {
+  outline: 1.5px solid var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.vmidi-capture-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+}
+
+.vmidi-capture-badge.is-active {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #86efac;
+}
+
+.vsti-kind-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vsti-kind-tabs .is-active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.vsti-picker-item.is-disabled {
+  opacity: 0.58;
+}
+
+.vsti-picker-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.vst-kind-badge {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.vst-kind-badge.is-effect {
+  border-color: rgba(167, 139, 250, 0.4);
+  background: rgba(167, 139, 250, 0.14);
+  color: #c4b5fd;
+}
+
+.vst-status-badge {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.vst-status-badge.vst-status-quarantined {
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+.vst-status-badge.vst-status-warning {
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
 }
 
 .daw-vmidi-win.hidden {
@@ -10750,9 +10934,84 @@ body.is-daw-fullscreen #mixer-panel.daw-horizontal .daw-studio-dock {
 }
 
 .pr-toolbar-minimal {
-  gap: 6px !important;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  gap: 5px !important;
+  flex-wrap: wrap;
+}
+
+#dock-pane-pianoroll .pr-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+}
+
+.pr-tool-btn.is-active,
+#btn-pr-vel-toggle.is-active,
+#btn-pr-scale-lock.is-active {
+  background: color-mix(in srgb, var(--accent) 24%, transparent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  font-weight: 700;
+}
+
+.pr-zoom-badge {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 44px;
+  text-align: center;
+}
+
+.pr-marquee-box {
+  position: absolute;
+  border: 1.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.pr-marquee-box.hidden {
+  display: none !important;
+}
+
+.pr-vel-wrap {
+  flex: 0 0 46px;
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  border-top: 1px solid var(--border);
+  background: #14171e;
+  height: 46px;
+}
+
+.pr-vel-wrap.hidden {
+  display: none !important;
+}
+
+.pr-vel-corner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-right: 1px solid var(--border);
+}
+
+.pr-vel-canvas-host {
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+}
+
+.pr-vel-canvas {
+  display: block;
+  height: 44px;
+  cursor: ns-resize;
 }
 
 /* ==================== V5.10.2 RECORD ARM & LIVE INPUT MONITOR ==================== */

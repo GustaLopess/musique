@@ -1,10 +1,12 @@
 ﻿from __future__ import annotations
 
 import array
+import atexit
 import ctypes
 import gc
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -12,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import uuid
 import zipfile
@@ -21,7 +24,7 @@ from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
@@ -66,7 +69,7 @@ from .youtube import (
     fetch_video_info,
 )
 
-app = FastAPI(title="Musique", version="5.17.0")
+app = FastAPI(title="Musique", version="5.17.1")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -278,8 +281,24 @@ class DawCreateProjectRequest(BaseModel):
     scale: str = "major"
 
 
+class VstQuarantinedError(Exception):
+    def __init__(self, detail: str, path: str = "") -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.path = path
+
+
+@app.exception_handler(VstQuarantinedError)
+def _vst_quarantined_handler(_request: Request, exc: VstQuarantinedError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={"ok": False, "quarantined": True, "detail": exc.detail, "path": exc.path},
+    )
+
+
 class VstInspectRequest(BaseModel):
     path: str
+    track_key: str = ""
 
 
 class VstRenderTrackRequest(BaseModel):
@@ -288,6 +307,7 @@ class VstRenderTrackRequest(BaseModel):
     plugin_path: str
     params: dict = {}
     dry_wet: float = 1.0
+    track_key: str = ""
 
 
 class VstRevertTrackRequest(BaseModel):
@@ -297,6 +317,7 @@ class VstRevertTrackRequest(BaseModel):
 
 class VstOpenEditorRequest(BaseModel):
     path: str
+    track_key: str = ""
 
 
 class VstRenderMidiRequest(BaseModel):
@@ -314,6 +335,7 @@ class VstRenderMidiRequest(BaseModel):
     label: str = ""
     offset: float = 0.0
     sample_rate: int = 44100
+    track_key: str = ""
 
 
 class AudioSettingsRequest(BaseModel):
@@ -1723,7 +1745,13 @@ def register_desktop_hooks(show_cb=None, exit_cb=None) -> None:
     if show_cb is not None:
         _WINDOW_SHOW_CB = show_cb
     if exit_cb is not None:
-        _APP_EXIT_CB = exit_cb
+        def _wrapped_exit() -> None:
+            try:
+                _cleanup_vst_subprocesses()
+            except Exception:
+                pass
+            exit_cb()
+        _APP_EXIT_CB = _wrapped_exit
 
 
 def _has_active_jobs() -> bool:
@@ -1812,9 +1840,11 @@ def api_window_show() -> dict:
 @app.post("/api/shutdown")
 def api_shutdown() -> dict:
     def _exit_soon() -> None:
-        import time
-
         time.sleep(0.25)
+        try:
+            _cleanup_vst_subprocesses()
+        except Exception:
+            pass
         if _APP_EXIT_CB is not None:
             try:
                 _APP_EXIT_CB()
@@ -4234,6 +4264,8 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                 offset_val = max(0.0, min(600.0, round(float(s.get("offset") or 0.0), 3)))
             except (TypeError, ValueError):
                 offset_val = 0.0
+            vsti_path_val = str(s.get("vsti_path") or s.get("vstiPath") or "").strip()[:400]
+            vst_state_key_val = str(s.get("vst_state_key") or s.get("vstStateKey") or "").strip()[:64]
             if raw_kind in ("midi", "drums"):
                 entry: dict = {
                     "key": key,
@@ -4246,6 +4278,10 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                     "bars": max(1, min(128, int(s.get("bars") or 1))),
                     "loop_reps": max(1, min(32, int(s.get("loop_reps") or 1))),
                 }
+                if vsti_path_val:
+                    entry["vsti_path"] = vsti_path_val
+                if vst_state_key_val:
+                    entry["vst_state_key"] = vst_state_key_val
                 if raw_kind == "midi":
                     entry["instrument"] = str(s.get("instrument") or "piano")[:32]
                     entry["octave"] = max(1, min(6, int(s.get("octave") or 4)))
@@ -4292,7 +4328,7 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                 continue
             is_empty = raw_kind == "empty" or bool(s.get("empty")) or not fn
             if is_empty:
-                cleaned_stems.append({
+                entry_empty: dict = {
                     "key": key,
                     "label": label,
                     "filename": "",
@@ -4300,7 +4336,12 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                     "empty": True,
                     "kind": "empty",
                     "offset": offset_val,
-                })
+                }
+                if vsti_path_val:
+                    entry_empty["vsti_path"] = vsti_path_val
+                if vst_state_key_val:
+                    entry_empty["vst_state_key"] = vst_state_key_val
+                cleaned_stems.append(entry_empty)
             else:
                 sf = safe_resolve(folder_path, fn)
                 if sf.is_file():
@@ -4366,6 +4407,10 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                         "trim_start": ts_val,
                         "trim_end": te_val,
                     }
+                    if vsti_path_val:
+                        entry_audio["vsti_path"] = vsti_path_val
+                    if vst_state_key_val:
+                        entry_audio["vst_state_key"] = vst_state_key_val
                     if cleaned_clips:
                         entry_audio["clips"] = cleaned_clips
                     cleaned_stems.append(entry_audio)
@@ -4592,12 +4637,14 @@ def _is_allowed_vst3_path(p: Path) -> bool:
         if not p.exists() or p.suffix.lower() != ".vst3":
             return False
         rp = p.resolve()
+        ap = Path(os.path.abspath(os.path.normpath(str(p))))
         for base in _default_vst3_dirs():
-            try:
-                rp.relative_to(base)
+            if rp.is_relative_to(base) or ap.is_relative_to(base):
                 return True
-            except ValueError:
-                continue
+        with _vst_meta_lock:
+            scan_cache = _load_json_dict(_vst_scan_cache_file())
+        if str(rp).lower() in scan_cache:
+            return True
         return False
     except Exception:
         return False
@@ -4673,11 +4720,122 @@ def _detect_vst3_arch(p: Path) -> str:
     return "unknown"
 
 
-def _scan_vst3_plugins() -> list[dict]:
-    plugins: list[dict] = []
-    seen: set[str] = set()
+_vst_meta_lock = threading.Lock()
+_vst_scan_lock = threading.Lock()
+_vst_bg_scan_running = False
+
+
+def _vst_scan_cache_file() -> Path:
+    return TEMP_DIR / "vst_scan_cache.json"
+
+
+def _vst_quarantine_file() -> Path:
+    return TEMP_DIR / "vst_quarantine.json"
+
+
+def _load_json_dict(path: Path) -> dict:
+    try:
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_json_dict(path: Path, data: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _quarantine_key(p: Path) -> str:
+    try:
+        return str(p.resolve()).lower()
+    except Exception:
+        return str(p).lower()
+
+
+def _path_mtime_ns(p: Path) -> int:
+    try:
+        st = p.stat()
+        mtime = int(st.st_mtime_ns)
+        if p.is_dir():
+            x64_dir = p / "Contents" / "x86_64-win"
+            if x64_dir.is_dir():
+                for cand in x64_dir.glob("*.vst3"):
+                    try:
+                        mtime = max(mtime, int(cand.stat().st_mtime_ns))
+                    except Exception:
+                        pass
+        return mtime
+    except Exception:
+        return 0
+
+
+def _record_vst_quarantine(p: Path, error: str, exit_code: int | None = None) -> None:
+    key = _quarantine_key(p)
+    mtime_ns = _path_mtime_ns(p)
+    with _vst_meta_lock:
+        q = _load_json_dict(_vst_quarantine_file())
+        q[key] = {
+            "path": str(p.resolve()) if p.exists() else str(p),
+            "mtime_ns": mtime_ns,
+            "error": str(error)[:400],
+            "exit_code": exit_code,
+            "timestamp": time.time(),
+        }
+        _save_json_dict(_vst_quarantine_file(), q)
+
+
+def _clear_vst_quarantine(p: Path | None = None) -> None:
+    with _vst_meta_lock:
+        qf = _vst_quarantine_file()
+        if p is None:
+            _save_json_dict(qf, {})
+            return
+        q = _load_json_dict(qf)
+        key = _quarantine_key(p)
+        if key in q:
+            q.pop(key, None)
+            _save_json_dict(qf, q)
+
+
+def _get_quarantine_entry(p: Path, mtime_ns: int | None = None, q_map: dict | None = None) -> dict | None:
+    key = _quarantine_key(p)
+    if q_map is None:
+        with _vst_meta_lock:
+            q_map = _load_json_dict(_vst_quarantine_file())
+    entry = q_map.get(key)
+    if not isinstance(entry, dict):
+        return None
+    cur_mtime = _path_mtime_ns(p) if mtime_ns is None else mtime_ns
+    rec_mtime = int(entry.get("mtime_ns") or 0)
+    if rec_mtime and cur_mtime and rec_mtime != cur_mtime:
+        return None
+    return entry
+
+
+def _raise_if_quarantined(p: Path) -> None:
+    entry = _get_quarantine_entry(p)
+    if entry is not None:
+        err = str(entry.get("error") or "Plugin VST3 em quarentena por falha anterior.")
+        raise VstQuarantinedError(
+            detail=f"Plugin em quarentena ({p.stem}): {err} Use 'Tentar Novamente' no Gerenciador VST3 para reavaliar.",
+            path=str(p.resolve()) if p.exists() else str(p),
+        )
+
+
+def _walk_vst3_paths() -> list[tuple[str, Path, Path]]:
+    """Discover .vst3 files/bundles across standard + user dirs, safely following symlinks."""
+    discovered: list[tuple[str, Path, Path]] = []
+    seen_plugins: set[str] = set()
     for base in _default_vst3_dirs():
-        stack = [base]
+        visited_dirs: set[str] = {os.path.realpath(str(base)).lower()}
+        stack: list[Path] = [base]
         while stack:
             cur = stack.pop()
             try:
@@ -4686,26 +4844,227 @@ def _scan_vst3_plugins() -> list[dict]:
                         try:
                             ep = Path(entry.path)
                             if ep.suffix.lower() == ".vst3":
-                                rp = ep.resolve()
+                                rp = Path(os.path.realpath(str(ep)))
                                 key = str(rp).lower()
-                                if key not in seen:
-                                    seen.add(key)
-                                    plugins.append({
-                                        "name": ep.stem,
-                                        "path": str(rp),
-                                        "folder": str(base),
-                                        "arch": _detect_vst3_arch(rp),
-                                    })
-                                # Do not recurse inside .vst3 bundle directories
+                                if key not in seen_plugins:
+                                    seen_plugins.add(key)
+                                    discovered.append((ep.stem, rp, base))
+                                # Never recurse inside .vst3 bundle directories
                                 continue
-                            if entry.is_dir(follow_symlinks=False):
-                                stack.append(ep)
+                            if entry.is_dir(follow_symlinks=True):
+                                real_sub = os.path.realpath(entry.path)
+                                real_key = real_sub.lower()
+                                if real_key not in visited_dirs:
+                                    visited_dirs.add(real_key)
+                                    stack.append(Path(real_sub))
                         except Exception:
                             pass
             except Exception:
                 pass
-    plugins.sort(key=lambda x: (0 if x.get("arch") == "x64" else 1 if x.get("arch") == "unknown" else 2, x["name"].lower()))
-    return plugins
+    return discovered
+
+
+def _build_plugin_entries_from_probe(
+    stem: str,
+    rp: Path,
+    base: Path,
+    arch: str,
+    sub_plugins: list[dict],
+    default_status: str = "ok",
+    default_warning: str = "",
+) -> list[dict]:
+    out: list[dict] = []
+    items = sub_plugins or [{"name": stem, "plugin_name": stem, "is_instrument": False, "is_effect": True, "kind": "unknown"}]
+    multi = len(items) > 1
+    for sub in items:
+        p_name = str(sub.get("plugin_name") or sub.get("name") or stem)
+        disp_name = p_name if multi else stem
+        is_inst = bool(sub.get("is_instrument", False))
+        is_fx = bool(sub.get("is_effect", True))
+        kind = str(sub.get("kind") or ("hybrid" if is_inst and is_fx else "instrument" if is_inst else "effect" if is_fx else "unknown"))
+        out.append({
+            "name": disp_name,
+            "plugin_name": p_name,
+            "path": str(rp),
+            "folder": str(base),
+            "arch": arch,
+            "kind": kind,
+            "is_instrument": is_inst,
+            "is_effect": is_fx,
+            "status": str(sub.get("status") or default_status),
+            "warning": str(sub.get("warning") if sub.get("warning") is not None else default_warning),
+        })
+    return out
+
+
+def _scan_vst3_plugins(force_refresh: bool = False) -> list[dict]:
+    with _vst_scan_lock:
+        discovered = _walk_vst3_paths()
+        host_ok, _ = _pedalboard_status()
+        if force_refresh:
+            _clear_vst_quarantine(None)
+
+        with _vst_meta_lock:
+            scan_cache = {} if force_refresh else _load_json_dict(_vst_scan_cache_file())
+            q_map = _load_json_dict(_vst_quarantine_file())
+
+        plugins: list[dict] = []
+        cache_dirty = bool(force_refresh)
+
+        for stem, rp, base in discovered:
+            rp_key = str(rp).lower()
+            mtime_ns = _path_mtime_ns(rp)
+            arch = _detect_vst3_arch(rp)
+
+            q_entry = None if force_refresh else _get_quarantine_entry(rp, mtime_ns, q_map)
+            if q_entry is not None:
+                plugins.append({
+                    "name": stem,
+                    "plugin_name": stem,
+                    "path": str(rp),
+                    "folder": str(base),
+                    "arch": arch,
+                    "kind": "unknown",
+                    "is_instrument": False,
+                    "is_effect": False,
+                    "status": "quarantined",
+                    "warning": str(q_entry.get("error") or "Plugin em quarentena após falha nativa."),
+                })
+                continue
+
+            if arch == "x86":
+                plugins.append({
+                    "name": stem,
+                    "plugin_name": stem,
+                    "path": str(rp),
+                    "folder": str(base),
+                    "arch": "x86",
+                    "kind": "unknown",
+                    "is_instrument": False,
+                    "is_effect": False,
+                    "status": "incompatible_x86",
+                    "warning": "Plugin 32-bit (x86) incompatível com o host 64-bit.",
+                })
+                continue
+
+            cached_rec = scan_cache.get(rp_key)
+            if (
+                not force_refresh
+                and isinstance(cached_rec, dict)
+                and int(cached_rec.get("mtime_ns") or 0) == mtime_ns
+                and isinstance(cached_rec.get("sub_plugins"), list)
+            ):
+                plugins.extend(_build_plugin_entries_from_probe(
+                    stem,
+                    rp,
+                    base,
+                    arch,
+                    cached_rec["sub_plugins"],
+                    default_status=str(cached_rec.get("status") or "ok"),
+                    default_warning=str(cached_rec.get("warning") or ""),
+                ))
+                continue
+
+            if not host_ok:
+                plugins.append({
+                    "name": stem,
+                    "plugin_name": stem,
+                    "path": str(rp),
+                    "folder": str(base),
+                    "arch": arch,
+                    "kind": "unknown",
+                    "is_instrument": False,
+                    "is_effect": False,
+                    "status": "ok",
+                    "warning": "",
+                })
+                continue
+
+            try:
+                probe_res = _run_vst_worker("probe", {"path": str(rp)}, timeout=20)
+                sub_plugins = probe_res.get("sub_plugins") or [{
+                    "name": str(probe_res.get("name") or stem),
+                    "plugin_name": str(probe_res.get("plugin_name") or stem),
+                    "is_instrument": bool(probe_res.get("is_instrument", False)),
+                    "is_effect": bool(probe_res.get("is_effect", True)),
+                    "kind": str(probe_res.get("kind") or "unknown"),
+                }]
+                scan_cache[rp_key] = {
+                    "path": str(rp),
+                    "mtime_ns": mtime_ns,
+                    "arch": arch,
+                    "status": "ok",
+                    "warning": "",
+                    "sub_plugins": sub_plugins,
+                }
+                cache_dirty = True
+                plugins.extend(_build_plugin_entries_from_probe(stem, rp, base, arch, sub_plugins))
+            except VstQuarantinedError as exc:
+                plugins.append({
+                    "name": stem,
+                    "plugin_name": stem,
+                    "path": str(rp),
+                    "folder": str(base),
+                    "arch": arch,
+                    "kind": "unknown",
+                    "is_instrument": False,
+                    "is_effect": False,
+                    "status": "quarantined",
+                    "warning": exc.detail,
+                })
+            except Exception as exc:
+                err_detail = str(getattr(exc, "detail", exc))
+                warn_sub = [{
+                    "name": stem,
+                    "plugin_name": stem,
+                    "is_instrument": False,
+                    "is_effect": False,
+                    "kind": "unknown",
+                    "status": "warning",
+                    "warning": err_detail,
+                }]
+                scan_cache[rp_key] = {
+                    "path": str(rp),
+                    "mtime_ns": mtime_ns,
+                    "arch": arch,
+                    "status": "warning",
+                    "warning": err_detail,
+                    "sub_plugins": warn_sub,
+                }
+                cache_dirty = True
+                plugins.extend(_build_plugin_entries_from_probe(
+                    stem, rp, base, arch, warn_sub, default_status="warning", default_warning=err_detail,
+                ))
+
+        if cache_dirty:
+            with _vst_meta_lock:
+                _save_json_dict(_vst_scan_cache_file(), scan_cache)
+
+        status_rank = {"ok": 0, "warning": 1, "quarantined": 2, "incompatible_x86": 3}
+        plugins.sort(key=lambda x: (
+            status_rank.get(str(x.get("status") or "ok"), 1),
+            0 if x.get("arch") == "x64" else 1 if x.get("arch") == "unknown" else 2,
+            x["name"].lower(),
+        ))
+        return plugins
+
+
+def _trigger_bg_vst_scan() -> None:
+    global _vst_bg_scan_running
+    if _vst_bg_scan_running:
+        return
+    _vst_bg_scan_running = True
+
+    def _run() -> None:
+        global _vst_bg_scan_running
+        try:
+            _scan_vst3_plugins(force_refresh=False)
+        except Exception:
+            pass
+        finally:
+            _vst_bg_scan_running = False
+
+    threading.Thread(target=_run, daemon=True, name="musique-vst-scan").start()
 
 
 def _invalidate_stem_peak_cache(track_path: Path) -> None:
@@ -4721,21 +5080,31 @@ def _invalidate_stem_peak_cache(track_path: Path) -> None:
 def api_daw_vst_status() -> dict:
     host_ok, host_ver = _pedalboard_status()
     dirs = _default_vst3_dirs()
-    plugins = _scan_vst3_plugins()
+    with _vst_meta_lock:
+        scan_cache = _load_json_dict(_vst_scan_cache_file())
+        q_map = _load_json_dict(_vst_quarantine_file())
+    if scan_cache:
+        plugins_count = sum(len(v.get("sub_plugins") or [1]) for v in scan_cache.values() if isinstance(v, dict))
+    else:
+        plugins_count = len(_walk_vst3_paths())
+        if host_ok and plugins_count > 0:
+            _trigger_bg_vst_scan()
     return {
         "ok": True,
         "host_installed": host_ok,
         "host_version": host_ver,
         "vst3_dirs": [str(d) for d in dirs],
-        "plugins_count": len(plugins),
+        "plugins_count": plugins_count,
+        "quarantined_count": len(q_map),
+        "cached": bool(scan_cache),
     }
 
 
 @app.get("/api/daw/vst/scan")
-def api_daw_vst_scan() -> dict:
+def api_daw_vst_scan(refresh: bool = False) -> dict:
     host_ok, host_ver = _pedalboard_status()
     dirs = _default_vst3_dirs()
-    plugins = _scan_vst3_plugins()
+    plugins = _scan_vst3_plugins(force_refresh=refresh)
     return {
         "ok": True,
         "host_installed": host_ok,
@@ -4743,6 +5112,62 @@ def api_daw_vst_scan() -> dict:
         "vst3_dirs": [str(d) for d in dirs],
         "plugins": plugins,
     }
+
+
+@app.post("/api/daw/vst/retry")
+def api_daw_vst_retry(payload: dict) -> dict:
+    host_ok, _ = _pedalboard_status()
+    if not host_ok:
+        raise HTTPException(status_code=400, detail="Host VST3 não instalado.")
+    p = Path(str(payload.get("path") or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
+    rp = Path(os.path.realpath(str(p)))
+    rp_key = str(rp).lower()
+    _clear_vst_quarantine(rp)
+    with _vst_meta_lock:
+        scan_cache = _load_json_dict(_vst_scan_cache_file())
+        scan_cache.pop(rp_key, None)
+        _save_json_dict(_vst_scan_cache_file(), scan_cache)
+
+    arch = _detect_vst3_arch(rp)
+    if arch == "x86":
+        return {
+            "ok": True,
+            "plugin": {
+                "name": rp.stem,
+                "plugin_name": rp.stem,
+                "path": str(rp),
+                "folder": str(rp.parent),
+                "arch": "x86",
+                "kind": "unknown",
+                "is_instrument": False,
+                "is_effect": False,
+                "status": "incompatible_x86",
+                "warning": "Plugin 32-bit (x86) incompatível com o host 64-bit.",
+            },
+        }
+
+    probe_res = _run_vst_worker("probe", {"path": str(rp)}, timeout=25)
+    sub_plugins = probe_res.get("sub_plugins") or [{
+        "name": str(probe_res.get("name") or rp.stem),
+        "plugin_name": str(probe_res.get("plugin_name") or rp.stem),
+        "is_instrument": bool(probe_res.get("is_instrument", False)),
+        "is_effect": bool(probe_res.get("is_effect", True)),
+        "kind": str(probe_res.get("kind") or "unknown"),
+    }]
+    mtime_ns = _path_mtime_ns(rp)
+    with _vst_meta_lock:
+        scan_cache = _load_json_dict(_vst_scan_cache_file())
+        scan_cache[rp_key] = {
+            "path": str(rp),
+            "mtime_ns": mtime_ns,
+            "arch": arch,
+            "sub_plugins": sub_plugins,
+        }
+        _save_json_dict(_vst_scan_cache_file(), scan_cache)
+    entries = _build_plugin_entries_from_probe(rp.stem, rp, rp.parent, arch, sub_plugins)
+    return {"ok": True, "plugin": entries[0], "plugins": entries}
 
 
 @app.post("/api/daw/vst/pick-folder")
@@ -4951,15 +5376,54 @@ def _extract_vst_params(plugin) -> list[dict]:
     return params
 
 
-def _vst_state_file(plugin_path: Path) -> Path:
+def _sanitize_track_key(track_key: str | None) -> str:
+    clean = re.sub(r"[^A-Za-z0-9_-]", "_", str(track_key or "").strip())
+    return clean[:48].strip("_")
+
+
+def _vst_state_file(plugin_path: Path, track_key: str = "") -> Path:
     digest = hashlib.sha1(str(plugin_path.resolve()).lower().encode("utf-8")).hexdigest()[:16]
     st_dir = TEMP_DIR / "vst_states"
     st_dir.mkdir(parents=True, exist_ok=True)
+    clean_tk = _sanitize_track_key(track_key)
+    if clean_tk:
+        scoped = st_dir / f"{digest}_{clean_tk}.vststate"
+        legacy = st_dir / f"{digest}.vststate"
+        if not scoped.is_file() and legacy.is_file():
+            try:
+                shutil.copy2(legacy, scoped)
+            except Exception:
+                return legacy
+        return scoped
     return st_dir / f"{digest}.vststate"
+
+
+def _invalidate_vst_caches(plugin_path: Path, state_file: Path | None = None) -> None:
+    rp_str = str(plugin_path.resolve())
+    for k in [k for k in _vst_inspect_cache if k[0] == rp_str]:
+        _vst_inspect_cache.pop(k, None)
+    for k in [k for k in _vst_preview_cache if k[0] == rp_str]:
+        _vst_preview_cache.pop(k, None)
+    if _vst_daemon_proc is not None and _vst_daemon_proc.poll() is None:
+        try:
+            _call_vst_daemon(
+                {
+                    "action": "invalidate",
+                    "path": rp_str,
+                    "state_file": str(state_file) if state_file else "",
+                },
+                timeout=3.0,
+            )
+        except Exception:
+            pass
 
 
 def _run_vst_worker(action: str, req: dict, timeout: int = 45) -> dict:
     """Execute a VST3 operation in an isolated child process (main thread GUI & crash sandbox)."""
+    req_path_str = str(req.get("path") or "").strip()
+    if req_path_str and action != "probe":
+        _raise_if_quarantined(Path(req_path_str))
+
     tmp_id = uuid.uuid4().hex[:10]
     req_file = TEMP_DIR / f"vst_req_{tmp_id}.json"
     resp_file = TEMP_DIR / f"vst_resp_{tmp_id}.json"
@@ -5006,51 +5470,128 @@ def _run_vst_worker(action: str, req: dict, timeout: int = 45) -> dict:
             pass
 
     if resp_data and resp_data.get("ok"):
+        if action == "open-editor" and req_path_str:
+            sf_val = Path(req["state_file"]) if req.get("state_file") else None
+            _invalidate_vst_caches(Path(req_path_str), sf_val)
         return resp_data
     if resp_data and not resp_data.get("ok"):
         sc = int(resp_data.get("status_code") or 500)
         err_msg = str(resp_data.get("error") or "Erro ao executar plugin VST3.")
         raise HTTPException(status_code=sc, detail=err_msg)
     rc = proc.returncode
-    raise HTTPException(
-        status_code=500,
-        detail=f"O plugin VST3 fechou inesperadamente (código {rc}). O Musique protegeu sua sessão e continuou aberto!",
-    )
+    detail = f"O plugin VST3 fechou inesperadamente (código {rc}). O Musique protegeu sua sessão e continuou aberto!"
+    if req_path_str:
+        p_obj = Path(req_path_str)
+        _record_vst_quarantine(p_obj, detail, exit_code=rc)
+        raise VstQuarantinedError(detail=detail, path=str(p_obj.resolve()) if p_obj.exists() else req_path_str)
+    raise HTTPException(status_code=500, detail=detail)
 
 
 _rt_proc: subprocess.Popen | None = None
 _rt_port: int | None = None
 _rt_lock = threading.Lock()
-_rt_port_file = TEMP_DIR / "musique_rt_engine.port"
+
+
+def _rt_port_file_path() -> Path:
+    return TEMP_DIR / "musique_rt_engine.port"
+
+
+def _reset_rt_engine_state() -> None:
+    global _rt_proc, _rt_port
+    _rt_proc = None
+    _rt_port = None
+    try:
+        _rt_port_file_path().unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _cleanup_vst_subprocesses() -> None:
+    global _rt_proc, _rt_port, _vst_daemon_proc
+    import urllib.request
+
+    proc = _rt_proc
+    port = _rt_port
+    if proc is not None and proc.poll() is None:
+        if port:
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/quit",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=1.5):
+                    pass
+                proc.wait(timeout=1.5)
+            except Exception:
+                pass
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+    _reset_rt_engine_state()
+
+    dproc = _vst_daemon_proc
+    _vst_daemon_proc = None
+    if dproc is not None and dproc.poll() is None:
+        try:
+            if dproc.stdin:
+                dproc.stdin.close()
+        except Exception:
+            pass
+        try:
+            dproc.terminate()
+            dproc.wait(timeout=1.0)
+        except Exception:
+            try:
+                dproc.kill()
+            except Exception:
+                pass
+
+
+atexit.register(_cleanup_vst_subprocesses)
 
 
 def _ensure_rt_engine() -> int:
     global _rt_proc, _rt_port
-    import urllib.request
 
     with _rt_lock:
         if _rt_proc is not None and _rt_proc.poll() is None and _rt_port:
             return _rt_port
+        port_file = _rt_port_file_path()
+        port_file.parent.mkdir(parents=True, exist_ok=True)
         try:
-            _rt_port_file.unlink(missing_ok=True)
+            port_file.unlink(missing_ok=True)
         except Exception:
             pass
         py_exe = get_python_executable()
+        popen_kwargs: dict = {
+            "cwd": str(BASE_DIR),
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if sys.platform == "win32":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         _rt_proc = subprocess.Popen(
-            [py_exe, "-m", "backend.realtime_engine", str(_rt_port_file)],
-            cwd=str(BASE_DIR),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            [py_exe, "-m", "backend.realtime_engine", str(port_file)],
+            **popen_kwargs,
         )
         for _ in range(60):
-            if _rt_port_file.is_file():
-                txt = _rt_port_file.read_text(encoding="utf-8").strip()
+            if port_file.is_file():
+                txt = port_file.read_text(encoding="utf-8").strip()
                 if txt.isdigit():
                     _rt_port = int(txt)
                     return _rt_port
             if _rt_proc.poll() is not None:
                 break
             time.sleep(0.08)
+        _reset_rt_engine_state()
         raise HTTPException(status_code=500, detail="Não foi possível iniciar o motor de áudio em tempo real.")
 
 
@@ -5061,8 +5602,13 @@ def _rt_http(method: str, path: str, payload: dict | None = None, timeout: float
     data = json.dumps(payload or {}).encode("utf-8") if method == "POST" else None
     headers = {"Content-Type": "application/json"} if method == "POST" else {}
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        if _rt_proc is not None and _rt_proc.poll() is not None:
+            raise
+        raise
 
 
 @app.get("/api/rt/status")
@@ -5072,6 +5618,8 @@ def api_rt_status() -> dict:
     try:
         return _rt_http("GET", "/status", timeout=5.0)
     except Exception:
+        if _rt_proc is not None and _rt_proc.poll() is not None:
+            _reset_rt_engine_state()
         return {"ok": True, "audio_running": False, "plugin_name": "", "plugin_path": "", "midi_devices": []}
 
 
@@ -5091,17 +5639,86 @@ def api_rt_load_vst(payload: dict) -> dict:
     p = Path(str(payload.get("path") or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
-    return _rt_http(
-        "POST",
-        "/load-vst",
-        {"path": str(p.resolve()), "state_file": str(_vst_state_file(p))},
-        timeout=45.0,
-    )
+    _raise_if_quarantined(p)
+    track_key = str(payload.get("track_key") or "").strip()
+    sf = _vst_state_file(p, track_key)
+    s = get_settings()
+    rt_payload = {
+        "path": str(p.resolve()),
+        "state_file": str(sf),
+        "track_key": track_key,
+        "sample_rate": int(payload.get("sample_rate") or s.get("sample_rate") or 44100),
+        "buffer_size": int(payload.get("buffer_size") or s.get("buffer_size") or 512),
+        "audio_output": str(payload.get("audio_output") if payload.get("audio_output") is not None else (s.get("audio_output") or "")),
+    }
+    try:
+        res = _rt_http("POST", "/load-vst", rt_payload, timeout=45.0)
+        if not res.get("ok"):
+            raise HTTPException(status_code=422, detail=str(res.get("error") or "Falha ao carregar VST3 no motor em tempo real."))
+        return res
+    except HTTPException:
+        raise
+    except Exception as exc:
+        proc = _rt_proc
+        rc = None
+        if proc is not None:
+            rc = proc.poll()
+            if rc is None:
+                time.sleep(0.15)
+                rc = proc.poll()
+        _reset_rt_engine_state()
+        if rc not in (None, 0):
+            detail = f"O plugin VST3 ({p.stem}) fechou inesperadamente no motor em tempo real (código {rc})."
+            _record_vst_quarantine(p, detail, exit_code=rc)
+            raise VstQuarantinedError(detail=detail, path=str(p.resolve())) from exc
+        detail = f"Falha ao carregar plugin VST3 no motor em tempo real ({p.stem}): {exc}"
+        _record_vst_quarantine(p, detail, exit_code=rc)
+        raise VstQuarantinedError(detail=detail, path=str(p.resolve())) from exc
 
 
 @app.post("/api/rt/open-editor")
 def api_rt_open_editor() -> dict:
     return _rt_http("POST", "/open-editor", {}, timeout=12.0)
+
+
+@app.post("/api/rt/close-editor")
+def api_rt_close_editor() -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": True, "editor_open": False}
+    res = _rt_http("POST", "/close-editor", {}, timeout=8.0)
+    pp = str(res.get("plugin_path") or "").strip()
+    if pp:
+        p = Path(pp)
+        tk = str(res.get("track_key") or "").strip()
+        _invalidate_vst_caches(p, _vst_state_file(p, tk))
+    return res
+
+
+@app.post("/api/rt/focus-editor")
+def api_rt_focus_editor() -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": False, "editor_open": False}
+    return _rt_http("POST", "/focus-editor", {}, timeout=5.0)
+
+
+@app.post("/api/rt/panic")
+def api_rt_panic() -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": True}
+    try:
+        return _rt_http("POST", "/panic", {}, timeout=3.0)
+    except Exception:
+        return {"ok": True}
+
+
+@app.post("/api/rt/set-params")
+def api_rt_set_params(payload: dict) -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        raise HTTPException(status_code=400, detail="Motor em tempo real não está ativo.")
+    res = _rt_http("POST", "/set-params", {"params": payload.get("params") or {}}, timeout=5.0)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=str(res.get("error") or "Erro ao atualizar parâmetros."))
+    return res
 
 
 @app.post("/api/rt/note-on")
@@ -5147,7 +5764,7 @@ def api_rt_midi_select(payload: dict) -> dict:
 def api_rt_stop() -> dict:
     if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
         return {"ok": True}
-    return _rt_http("POST", "/stop", {}, timeout=5.0)
+    return _rt_http("POST", "/stop", {}, timeout=8.0)
 
 
 _vst_preview_cache: dict[tuple, str] = {}
@@ -5157,42 +5774,84 @@ _vst_daemon_lock = threading.Lock()
 
 
 def _call_vst_daemon(payload: dict, timeout: float = 30.0) -> dict | None:
-    """Send a request to the persistent warm VST3 daemon (crash-isolated, ~15x faster)."""
+    """Send a request to the persistent warm VST3 daemon (crash-isolated, with watchdog timer)."""
     global _vst_daemon_proc
+    req_path_str = str(payload.get("path") or "").strip()
+    action = str(payload.get("action") or "")
+    if req_path_str and action not in ("ping", "invalidate"):
+        _raise_if_quarantined(Path(req_path_str))
+
     with _vst_daemon_lock:
+        timed_out = False
+        timer: threading.Timer | None = None
+
+        def _kill_proc_on_timeout(proc_ref: subprocess.Popen | None) -> None:
+            nonlocal timed_out
+            timed_out = True
+            if proc_ref is not None:
+                try:
+                    proc_ref.kill()
+                except Exception:
+                    pass
+
         try:
             if _vst_daemon_proc is None or _vst_daemon_proc.poll() is not None:
                 py_exe = get_python_executable()
+                popen_kwargs: dict = {
+                    "cwd": str(BASE_DIR),
+                    "stdin": subprocess.PIPE,
+                    "stdout": subprocess.PIPE,
+                    "stderr": subprocess.DEVNULL,
+                    "text": True,
+                }
+                if sys.platform == "win32":
+                    popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
                 _vst_daemon_proc = subprocess.Popen(
                     [py_exe, "-u", "-m", "backend.vst_daemon"],
-                    cwd=str(BASE_DIR),
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
+                    **popen_kwargs,
                 )
-            assert _vst_daemon_proc.stdin is not None and _vst_daemon_proc.stdout is not None
-            _vst_daemon_proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
-            _vst_daemon_proc.stdin.flush()
+            proc = _vst_daemon_proc
+            assert proc.stdin is not None and proc.stdout is not None
+            timer = threading.Timer(timeout, _kill_proc_on_timeout, args=(proc,))
+            timer.daemon = True
+            timer.start()
+            proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
             while True:
-                line = _vst_daemon_proc.stdout.readline()
+                line = proc.stdout.readline()
                 if not line:
+                    rc = proc.poll()
                     try:
-                        _vst_daemon_proc.kill()
+                        proc.kill()
                     except Exception:
                         pass
                     _vst_daemon_proc = None
+                    if timed_out:
+                        return {"ok": False, "timed_out": True, "error": "O plugin VST3 demorou demais no daemon."}
+                    if req_path_str and rc not in (None, 0):
+                        detail = f"O plugin VST3 fechou inesperadamente no daemon (código {rc})."
+                        _record_vst_quarantine(Path(req_path_str), detail, exit_code=rc)
+                        return {"ok": False, "crashed": True, "exit_code": rc, "error": detail}
                     return None
                 if line.startswith("__MUSIQUE_VST__:"):
                     return json.loads(line[len("__MUSIQUE_VST__:"):])
         except Exception:
+            proc = _vst_daemon_proc
+            rc = proc.poll() if proc is not None else None
             try:
-                if _vst_daemon_proc is not None:
-                    _vst_daemon_proc.kill()
+                if proc is not None:
+                    proc.kill()
             except Exception:
                 pass
             _vst_daemon_proc = None
+            if req_path_str and rc not in (None, 0):
+                detail = f"O plugin VST3 fechou inesperadamente no daemon (código {rc})."
+                _record_vst_quarantine(Path(req_path_str), detail, exit_code=rc)
+                return {"ok": False, "crashed": True, "exit_code": rc, "error": detail}
             return None
+        finally:
+            if timer is not None:
+                timer.cancel()
 
 
 @app.post("/api/daw/vst/warmup")
@@ -5203,8 +5862,12 @@ def api_daw_vst_warmup(payload: dict) -> dict:
     p = Path(str(payload.get("path") or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
-    sf = _vst_state_file(p)
+    _raise_if_quarantined(p)
+    track_key = str(payload.get("track_key") or "").strip()
+    sf = _vst_state_file(p, track_key)
     res = _call_vst_daemon({"action": "warmup", "path": str(p.resolve()), "state_file": str(sf)})
+    if res and res.get("crashed"):
+        raise VstQuarantinedError(detail=str(res.get("error") or "Falha nativa no plugin."), path=str(p.resolve()))
     if res and res.get("ok"):
         return res
     return {"ok": False, "detail": (res or {}).get("error", "Falha ao pré-carregar VST3.")}
@@ -5221,15 +5884,16 @@ def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
     p = Path((payload.path or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
-    sf = _vst_state_file(p)
+    _raise_if_quarantined(p)
+    sf = _vst_state_file(p, payload.track_key)
     st_mtime = round(sf.stat().st_mtime, 2) if sf.is_file() else 0.0
-    ck = (str(p.resolve()), st_mtime)
+    ck = (str(p.resolve()), str(sf), st_mtime)
     cached = _vst_inspect_cache.get(ck)
     if cached is not None:
         return cached
     res = _run_vst_worker(
         "inspect",
-        {"path": str(p.resolve()), "state_file": str(sf)},
+        {"path": str(p.resolve()), "state_file": str(sf), "track_key": payload.track_key},
         timeout=60,
     )
     if res.get("ok"):
@@ -5250,9 +5914,11 @@ def api_daw_vst_open_editor(payload: VstOpenEditorRequest) -> dict:
     p = Path((payload.path or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
+    _raise_if_quarantined(p)
+    sf = _vst_state_file(p, payload.track_key)
     return _run_vst_worker(
         "open-editor",
-        {"path": str(p.resolve()), "state_file": str(_vst_state_file(p))},
+        {"path": str(p.resolve()), "state_file": str(sf), "track_key": payload.track_key},
         timeout=600,
     )
 
@@ -5268,6 +5934,7 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
     p = Path((payload.plugin_path or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
+    _raise_if_quarantined(p)
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
     except ValueError as exc:
@@ -5304,10 +5971,13 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
             for n in payload.notes[:4000]:
                 if not isinstance(n, dict):
                     continue
-                midi_n = max(0, min(127, int(n.get("midi", 60))))
-                t_on = max(0.0, base_t + float(n.get("start", 0.0)) * beat_sec)
-                dur_s = max(0.05, float(n.get("duration", 0.25)) * beat_sec)
-                vel = max(1, min(127, int(round(float(n.get("velocity", 0.85)) * 127))))
+                try:
+                    midi_n = max(0, min(127, int(n.get("midi", 60))))
+                    t_on = max(0.0, base_t + float(n.get("start", 0.0)) * beat_sec)
+                    dur_s = max(0.05, float(n.get("duration", 0.25)) * beat_sec)
+                    vel = max(1, min(127, int(round(float(n.get("velocity", 0.85)) * 127))))
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(status_code=400, detail=f"Parâmetro numérico de nota MIDI inválido: {exc}") from exc
                 midi_msgs.append([0x90, midi_n, vel, t_on])
                 midi_msgs.append([0x80, midi_n, 0, t_on + dur_s])
         total_dur = min(360.0, one_loop_sec * eff_loops + 1.2)
@@ -5326,7 +5996,10 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
             for key, note_num in gm_map.items():
                 row = payload.drum_pattern.get(key) or []
                 for s_idx in range(min(steps_count, len(row))):
-                    val = int(row[s_idx] or 0)
+                    try:
+                        val = int(row[s_idx] or 0)
+                    except (TypeError, ValueError) as exc:
+                        raise HTTPException(status_code=400, detail=f"Valor inválido no padrão de bateria: {exc}") from exc
                     if val > 0:
                         t_on = base_t + s_idx * step_sec + (swing * step_sec if (s_idx % 2 == 1) else 0.0)
                         vel = 120 if val >= 2 else 92
@@ -5348,11 +6021,12 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
         out_path = folder_path / f"{fname_base}_{counter}.wav"
         counter += 1
 
-    _run_vst_worker(
+    sf = _vst_state_file(p, payload.track_key)
+    render_res = _run_vst_worker(
         "render-midi",
         {
             "path": str(p.resolve()),
-            "state_file": str(_vst_state_file(p)),
+            "state_file": str(sf),
             "params": payload.params or {},
             "midi_msgs": midi_msgs,
             "duration": total_dur,
@@ -5386,7 +6060,10 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
     meta["daw_state"] = daw_state
     meta["total_size_bytes"] = int(meta.get("total_size_bytes") or 0) + out_path.stat().st_size
     _write_stem_meta_and_state(folder_path, meta)
-    return {"ok": True, "track": new_stem, "stems": meta}
+    out_resp: dict = {"ok": True, "track": new_stem, "stems": meta}
+    if render_res.get("warning"):
+        out_resp["warning"] = render_res["warning"]
+    return out_resp
 
 
 @app.post("/api/daw/vst/preview-note")
@@ -5400,12 +6077,14 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
     p = Path(str(payload.get("plugin_path") or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
+    _raise_if_quarantined(p)
+    track_key = str(payload.get("track_key") or "").strip()
     midi_n = max(0, min(127, int(payload.get("midi", 60))))
     vel = max(1, min(127, int(payload.get("velocity", 108))))
     dur_s = max(0.2, min(2.0, float(payload.get("duration", 0.7))))
-    sf = _vst_state_file(p)
+    sf = _vst_state_file(p, track_key)
     st_mtime = round(sf.stat().st_mtime, 2) if sf.is_file() else 0.0
-    ck = (str(p.resolve()), st_mtime, midi_n, vel, round(dur_s, 2))
+    ck = (str(p.resolve()), str(sf), st_mtime, midi_n, vel, round(dur_s, 2))
     if ck in _vst_preview_cache:
         return {"ok": True, "mime": "audio/wav", "audio_b64": _vst_preview_cache[ck], "cached": True}
     # Fast path: persistent warm VST3 daemon (~200ms vs 4,500ms!)
@@ -5417,16 +6096,21 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
         "velocity": vel,
         "duration": dur_s,
     })
+    if dres and dres.get("crashed"):
+        raise VstQuarantinedError(detail=str(dres.get("error") or "Falha nativa no plugin."), path=str(p.resolve()))
     if dres and dres.get("ok") and dres.get("audio_b64"):
         b64 = str(dres["audio_b64"])
         _vst_preview_cache[ck] = b64
         if len(_vst_preview_cache) > 128:
             _vst_preview_cache.pop(next(iter(_vst_preview_cache)))
-        return {"ok": True, "mime": "audio/wav", "audio_b64": b64, "cached": False, "daemon": True}
+        resp: dict = {"ok": True, "mime": "audio/wav", "audio_b64": b64, "cached": False, "daemon": True}
+        if dres.get("warning"):
+            resp["warning"] = dres["warning"]
+        return resp
     total_dur = dur_s + 0.65
     tmp_wav = TEMP_DIR / f"vstprev_{uuid.uuid4().hex[:8]}.wav"
     try:
-        _run_vst_worker(
+        wres = _run_vst_worker(
             "render-midi",
             {
                 "path": str(p.resolve()),
@@ -5444,7 +6128,10 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
         _vst_preview_cache[ck] = b64
         if len(_vst_preview_cache) > 96:
             _vst_preview_cache.pop(next(iter(_vst_preview_cache)))
-        return {"ok": True, "mime": "audio/wav", "audio_b64": b64, "cached": False}
+        resp = {"ok": True, "mime": "audio/wav", "audio_b64": b64, "cached": False}
+        if wres.get("warning"):
+            resp["warning"] = wres["warning"]
+        return resp
     finally:
         _remove_file_quiet(tmp_wav)
 
@@ -5457,6 +6144,7 @@ def api_daw_vst_render_track(payload: VstRenderTrackRequest) -> dict:
     p = Path((payload.plugin_path or "").strip())
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
+    _raise_if_quarantined(p)
     try:
         folder_path = safe_resolve(STEMS_DIR, payload.folder)
         track_path = safe_resolve(folder_path, payload.filename)
@@ -5493,7 +6181,7 @@ def api_daw_vst_render_track(payload: VstRenderTrackRequest) -> dict:
             "render-track",
             {
                 "path": str(p.resolve()),
-                "state_file": str(_vst_state_file(p)),
+                "state_file": str(_vst_state_file(p, payload.track_key)),
                 "params": payload.params or {},
                 "in_wav_path": str(in_path_for_worker),
                 "out_wav_path": str(tmp_out_wav),

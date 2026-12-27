@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.17.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.17.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.17.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.17.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.17.1" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.17.1" />
+  <link rel="stylesheet" href="./styles.css?v=5.17.1" />
+  <script>window.__MUSIQUE_VERSION__ = "5.17.1";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.17.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.17.1" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -668,7 +668,7 @@
                   <button type="button" id="btn-tl-vzoom-out" class="daw-icon-btn daw-icon-btn-sm" data-tip="Diminuir altura das faixas" aria-label="Diminuir altura das faixas">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 15 12 20 17 15"/><line x1="5" y1="7" x2="19" y2="7"/></svg>
                   </button>
-                  <small id="tl-vzoom-label">84px</small>
+                  <small id="tl-vzoom-label">96px</small>
                   <button type="button" id="btn-tl-vzoom-in" class="daw-icon-btn daw-icon-btn-sm" data-tip="Esticar altura das faixas" aria-label="Aumentar altura das faixas">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 9 12 4 17 9"/><line x1="5" y1="17" x2="19" y2="17"/></svg>
                   </button>
@@ -762,6 +762,7 @@
 
             <!-- ZONA 2: Arranjo Horizontal Tela Cheia (TCP colorido à esquerda + Timeline/Grid) -->
             <div class="daw-arrangement">
+              <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
               <div class="daw-timeline-scroll" id="daw-timeline-scroll">
                 <div class="daw-timeline-canvas-inner" id="daw-timeline-inner">
                   <div class="daw-timeline-head">
@@ -769,14 +770,15 @@
                       <span>FAIXAS (M • S • E • FX)</span>
                       <div id="daw-tcp-resizer" class="daw-tcp-resizer" title="Arraste para redimensionar a largura das faixas"></div>
                     </div>
-                    <div id="daw-ruler" class="daw-ruler" title="Clique ou arraste na régua para posicionar a agulha com precisão"></div>
+                    <div id="daw-ruler" class="daw-ruler" title="Clique ou arraste na régua para posicionar a agulha com precisão">
+                      <div id="daw-playhead" class="daw-playhead">
+                        <div id="daw-playhead-handle" class="daw-playhead-handle" title="Arraste a agulha para navegar com precisão"></div>
+                      </div>
+                    </div>
                   </div>
-                  <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
                   <div class="daw-tracks-wrap">
                     <div id="mixer-tracks" class="mixer-tracks"></div>
-                    <div id="daw-global-playhead" class="daw-global-playhead" aria-hidden="true">
-                      <div id="daw-playhead-handle" class="daw-playhead-handle" title="Arraste a agulha para navegar com precisão"></div>
-                    </div>
+                    <div id="daw-global-playhead" class="daw-global-playhead" aria-hidden="true"></div>
                   </div>
                 </div>
               </div>
@@ -879,7 +881,7 @@
                   <div id="daw-console-strips" class="console-strips reaper-mixer-row"></div>
                 </div>
 
-                <div id="dock-pane-rack" class="dock-pane hidden">
+                <div id="dock-pane-rack" class="dock-pane hidden" tabindex="-1">
                   <div class="daw-detach-hdr" data-drag-pane="dock-pane-rack">
                     <strong>Channel Rack</strong>
                     <div class="daw-detach-hdr-actions">
@@ -902,7 +904,7 @@
                   <div id="channel-rack-rows" class="channel-rack-rows"></div>
                 </div>
 
-                <div id="dock-pane-pianoroll" class="dock-pane hidden">
+                <div id="dock-pane-pianoroll" class="dock-pane hidden" tabindex="-1">
                   <div class="daw-detach-hdr" data-drag-pane="dock-pane-pianoroll">
                     <strong>Piano Roll (MIDI)</strong>
                     <div class="daw-detach-hdr-actions">
@@ -914,49 +916,89 @@
                       </button>
                     </div>
                   </div>
-                  <div class="dock-toolbar pr-toolbar pr-toolbar-minimal">
+                  <div class="dock-toolbar pr-toolbar">
                     <button type="button" id="btn-pr-preview-play" class="btn btn-secondary btn-xs daw-loop-audition-btn" data-tip="Tocar / Pausar Piano Roll">▶</button>
                     <button type="button" id="btn-pr-rec" class="btn btn-secondary btn-xs pro-tbtn-rec" data-tip="Gravar notas ao vivo tocando no teclado MIDI / PC / Piano Virtual">● REC</button>
+                    <span class="daw-tb-sep" aria-hidden="true"></span>
+                    <button type="button" id="btn-pr-tool-draw" class="btn btn-secondary btn-xs pr-tool-btn is-active" data-pr-tool="draw" data-tip="Desenhar notas (1)" aria-pressed="true">✏️</button>
+                    <button type="button" id="btn-pr-tool-select" class="btn btn-secondary btn-xs pr-tool-btn" data-pr-tool="select" data-tip="Selecionar / Marquee (2)" aria-pressed="false">⬚</button>
+                    <button type="button" id="btn-pr-tool-erase" class="btn btn-secondary btn-xs pr-tool-btn" data-pr-tool="erase" data-tip="Apagar notas (3)" aria-pressed="false">⌫</button>
+                    <button type="button" id="btn-pr-tool-slice" class="btn btn-secondary btn-xs pr-tool-btn" data-pr-tool="slice" data-tip="Cortar / Dividir nota (4)" aria-pressed="false">✂</button>
+                    <span class="daw-tb-sep" aria-hidden="true"></span>
+                    <button type="button" id="btn-pr-undo" class="btn btn-ghost btn-xs" data-tip="Desfazer • Ctrl+Z" aria-label="Desfazer">↶</button>
+                    <button type="button" id="btn-pr-redo" class="btn btn-ghost btn-xs" data-tip="Refazer • Ctrl+Y" aria-label="Refazer">↷</button>
+                    <button type="button" id="btn-pr-cut" class="btn btn-ghost btn-xs" data-tip="Recortar notas • Ctrl+X" aria-label="Recortar">✂X</button>
+                    <button type="button" id="btn-pr-copy" class="btn btn-ghost btn-xs" data-tip="Copiar notas • Ctrl+C" aria-label="Copiar">⧉</button>
+                    <button type="button" id="btn-pr-paste" class="btn btn-ghost btn-xs" data-tip="Colar notas na agulha • Ctrl+V" aria-label="Colar">📋</button>
+                    <button type="button" id="btn-pr-dup" class="btn btn-ghost btn-xs" data-tip="Duplicar seleção • Ctrl+D" aria-label="Duplicar">⊕</button>
+                    <button type="button" id="btn-pr-select-all" class="btn btn-ghost btn-xs" data-tip="Selecionar todas • Ctrl+A" aria-label="Selecionar tudo">Tudo</button>
+                    <span class="daw-tb-sep" aria-hidden="true"></span>
                     <button type="button" id="btn-pr-snap" class="btn btn-secondary btn-xs is-active" data-tip="Ligar/Desligar grade (Snap) — segure Alt para mover livremente" aria-pressed="true">Grid</button>
-                    <button type="button" id="btn-pr-midi-enable" class="btn btn-secondary btn-xs" data-tip="Conectar teclado MIDI USB">MIDI</button>
-                    <select id="pr-midi-in-select" class="compact-select" data-tip="Escolher teclado MIDI de entrada" style="max-width:150px;"><option value="">MIDI: Todos</option></select>
-                    <span id="pr-midi-status" class="pr-midi-badge">MIDI: Off</span>
+                    <select id="pr-quantize-grid" class="compact-select" data-tip="Grade / Quantize">
+                      <option value="1">Q 1/4</option>
+                      <option value="0.5">Q 1/8</option>
+                      <option value="0.25" selected>Q 1/16</option>
+                      <option value="0.125">Q 1/32</option>
+                      <option value="0.3333">Q 1/8T</option>
+                      <option value="0">Livre</option>
+                    </select>
+                    <select id="pr-quantize-strength" class="compact-select" data-tip="Força da quantização">
+                      <option value="1" selected>100%</option>
+                      <option value="0.75">75%</option>
+                      <option value="0.5">50%</option>
+                      <option value="0.25">25%</option>
+                    </select>
+                    <button type="button" id="btn-pr-quantize" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Quantizar • Q" aria-label="Quantizar"><span class="daw-key-glyph">Q</span></button>
+                    <button type="button" id="btn-pr-scale-lock" class="btn btn-secondary btn-xs is-active" data-tip="Destacar notas da escala do projeto" aria-pressed="true">Escala</button>
+                    <button type="button" id="btn-midi-auto-chords" class="btn btn-ghost btn-xs" data-tip="Gerar progressão de acordes no tom">Acordes</button>
+                    <span class="daw-tb-sep" aria-hidden="true"></span>
+                    <button type="button" id="btn-pr-zoom-out" class="btn btn-ghost btn-xs" data-tip="Diminuir zoom horizontal (ver mais compassos)" aria-label="Diminuir zoom">−</button>
+                    <span id="pr-zoom-label" class="pr-zoom-badge">64px/b</span>
+                    <button type="button" id="btn-pr-zoom-in" class="btn btn-ghost btn-xs" data-tip="Aumentar zoom horizontal" aria-label="Aumentar zoom">+</button>
+                    <button type="button" id="btn-pr-fit-all" class="btn btn-secondary btn-xs" data-tip="Enquadrar toda a música (128 compassos)">Ver Tudo</button>
+                    <button type="button" id="btn-pr-fit-sel" class="btn btn-secondary btn-xs" data-tip="Enquadrar notas selecionadas">Zoom Sel.</button>
+                    <button type="button" id="btn-pr-fit-song" class="btn btn-ghost btn-xs" data-tip="Ajustar compassos à duração da música">Comp. Música</button>
+                    <span class="daw-tb-sep" aria-hidden="true"></span>
+                    <button type="button" id="btn-pr-semi-down" class="btn btn-ghost btn-xs" data-tip="Transpor 1 semitom abaixo">−1</button>
+                    <button type="button" id="btn-pr-semi-up" class="btn btn-ghost btn-xs" data-tip="Transpor 1 semitom acima">+1</button>
                     <button type="button" id="btn-pr-oct-down" class="btn btn-ghost btn-xs" data-tip="Transpor notas 1 oitava abaixo">−8</button>
                     <button type="button" id="btn-pr-oct-up" class="btn btn-ghost btn-xs" data-tip="Transpor notas 1 oitava acima">+8</button>
-                    <button type="button" id="btn-pr-quantize" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Quantizar • Q" aria-label="Quantizar"><span class="daw-key-glyph">Q</span></button>
+                    <button type="button" id="btn-pr-half-len" class="btn btn-ghost btn-xs" data-tip="Metade da duração (×½)">×½</button>
+                    <button type="button" id="btn-pr-double-len" class="btn btn-ghost btn-xs" data-tip="Dobrar duração (×2)">×2</button>
+                    <button type="button" id="btn-pr-legato" class="btn btn-ghost btn-xs" data-tip="Ligar notas sem lacunas (Legato)">Legato</button>
+                    <button type="button" id="btn-pr-humanize" class="btn btn-ghost btn-xs" data-tip="Humanizar timing e velocity">Human.</button>
+                    <button type="button" id="btn-pr-vel-toggle" class="btn btn-secondary btn-xs" data-tip="Mostrar / Ocultar faixa de Velocity" aria-pressed="false">Vel</button>
+                    <span class="daw-tb-sep" aria-hidden="true"></span>
+                    <button type="button" id="btn-pr-midi-enable" class="btn btn-secondary btn-xs" data-tip="Conectar teclado MIDI USB">MIDI</button>
+                    <select id="pr-midi-in-select" class="compact-select" data-tip="Escolher teclado MIDI de entrada" style="max-width:130px;"><option value="">MIDI: Todos</option></select>
+                    <span id="pr-midi-status" class="pr-midi-badge">MIDI: Off</span>
+                    <select id="pr-vsti-select" class="compact-select" data-tip="Plugin VSTi desta faixa" style="max-width:140px;"><option value="">Synth Interno</option></select>
+                    <button type="button" id="btn-pr-vsti-gui" class="btn btn-secondary btn-xs" data-tip="Abrir interface do VSTi">GUI</button>
                     <button type="button" id="btn-pr-del" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Excluir notas • Del" aria-label="Excluir seleção">
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     </button>
                     <button type="button" id="btn-midi-clear" class="daw-icon-btn daw-icon-btn-sm daw-icon-danger tip-top" data-tip="Limpar notas" aria-label="Limpar notas">
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
-                    <button type="button" id="btn-midi-render" class="btn btn-primary btn-xs" data-tip="Renderizar MIDI (com o VST3 escolhido no Channel Rack) para faixa de áudio">Jogar WAV</button>
+                    <button type="button" id="btn-midi-render" class="btn btn-primary btn-xs" data-tip="Renderizar MIDI (com o VST3 escolhido) para faixa de áudio">Jogar WAV</button>
                     <button type="button" id="btn-pr-popout" class="daw-icon-btn daw-icon-btn-sm tip-top" data-tip="Destacar Piano Roll" aria-label="Destacar Piano Roll">
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="15 3 21 3 21 9"/><line x1="14" y1="10" x2="21" y2="3"/></svg>
                     </button>
+                    <span id="pr-status-hint" class="pr-status-hint"></span>
                     <div class="hidden" aria-hidden="true">
                       <button type="button" id="btn-pr-loop-all" aria-pressed="false"></button>
                       <select id="midi-instrument"><option value="piano">Grand Piano</option><option value="rhodes">Electric Rhodes</option><option value="lead">Synth Lead</option><option value="bass">Sub Bass</option><option value="pad">Warm Pad</option></select>
-                      <select id="pr-vsti-select"><option value="">Synth Interno</option></select>
-                      <button type="button" id="btn-pr-vsti-gui"></button>
                       <select id="midi-bars"><option value="128" selected>128 comp.</option></select>
-                      <button type="button" id="btn-pr-fit-song"></button>
-                      <select id="pr-quantize-grid"><option value="0.25" selected>Q 1/16</option></select>
-                      <select id="pr-quantize-strength"><option value="1" selected>100%</option></select>
                       <button type="button" id="btn-pr-auto-quantize" aria-pressed="true"></button>
-                      <button type="button" id="btn-pr-scale-lock" aria-pressed="true"></button>
                       <input type="checkbox" id="midi-scale-lock" checked />
                       <button type="button" id="btn-pr-pc-keys" aria-pressed="false"></button>
-                      <button type="button" id="btn-midi-auto-chords"></button>
-                      <button type="button" id="btn-pr-dup"></button>
                       <select id="midi-bounce-loops"><option value="1" selected>1x</option></select>
-                      <span id="pr-status-hint"></span>
                       <button type="button" id="btn-midi-play"></button>
                     </div>
                   </div>
                   <div id="piano-roll-viewport" class="pr-viewport">
                     <div class="pr-ruler-row">
-                      <div class="pr-ruler-corner">C2–C6</div>
+                      <div class="pr-ruler-corner">C1–C7</div>
                       <div id="pr-ruler" class="pr-ruler"></div>
                     </div>
                     <div id="pr-scroll" class="pr-scroll">
@@ -966,13 +1008,20 @@
                           <div id="pr-grid-bg" class="pr-grid-bg"></div>
                           <div id="pr-notes-layer" class="pr-notes-layer"></div>
                           <div id="pr-playhead" class="pr-playhead" aria-hidden="true"></div>
+                          <div id="pr-marquee-box" class="pr-marquee-box hidden" aria-hidden="true"></div>
                         </div>
+                      </div>
+                    </div>
+                    <div id="pr-vel-wrap" class="pr-vel-wrap hidden">
+                      <div class="pr-vel-corner">VEL</div>
+                      <div class="pr-vel-canvas-host">
+                        <canvas id="pr-vel-canvas" class="pr-vel-canvas" height="44"></canvas>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div id="dock-pane-drums" class="dock-pane hidden">
+                <div id="dock-pane-drums" class="dock-pane hidden" tabindex="-1">
                   <div class="daw-detach-hdr" data-drag-pane="dock-pane-drums">
                     <strong>Bateria (Step Sequencer)</strong>
                     <div class="daw-detach-hdr-actions">
@@ -1017,7 +1066,7 @@
                   </div>
                 </div>
 
-                <div id="dock-pane-tools" class="dock-pane hidden">
+                <div id="dock-pane-tools" class="dock-pane hidden" tabindex="-1">
                   <div class="daw-detach-hdr" data-drag-pane="dock-pane-tools">
                     <strong>Ferramentas (Afinador &amp; Acordes)</strong>
                     <button type="button" id="btn-tools-dock-back" class="daw-icon-btn daw-icon-btn-sm" data-tip="Acoplar de volta ao painel inferior" aria-label="Acoplar Ferramentas">
@@ -1312,7 +1361,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.17.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.17.1</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1398,7 +1447,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.17.0</h3>
+                  <h3>Novidades da v5.17.1</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1645,8 +1694,19 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.17.0</span>
+            <span class="mode-badge">v5.17.1</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>VST3 completo e estável:</strong> melhorias profundas em scan, carregamento, isolamento de crash, daemon e motor em tempo real (<code>realtime_engine.py</code>, <code>vst_daemon.py</code>, <code>vst_worker.py</code>).</li>
+            <li><strong>Timeline dos sons &amp; Mixer reformulados:</strong> layout mais limpo, legível e sincronizado com o projeto.</li>
+            <li><strong>Piano Roll evoluído:</strong> zoom out amplo na timeline para facilitar cópia/edição e novas ferramentas funcionais.</li>
+            <li><strong>Prioridade de janela &amp; foco de teclado:</strong> o Virtual MIDI Keyboard (<code>Alt+B</code>) agora captura os cliques e teclas diretamente sem vazar para o que está atrás.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.17.0</span>
           </div>
           <ul>
             <li><strong>Barra de Menus estilo REAPER (<code>File | Edit | View | Insert | Track</code>):</strong> mesmo caminho exato do vídeo — clique em <strong>Insert → Virtual instrument on new track...</strong> para inserir seu VST3 ou <strong>View → Virtual MIDI Keyboard (Alt+B)</strong> mantendo a identidade visual do Musique.</li>
@@ -2450,7 +2510,7 @@
   </div>
 
   <!-- Janela Flutuante Arrastável de FX & Plugins (Estilo REAPER) -->
-  <div id="daw-fx-window" class="daw-float-window hidden" role="dialog" aria-label="Janela de Efeitos da Faixa">
+  <div id="daw-fx-window" class="daw-float-window hidden" role="dialog" aria-label="Janela de Efeitos da Faixa" tabindex="-1">
     <div id="daw-fx-window-header" class="daw-fw-header">
       <div class="daw-fw-title-wrap">
         <span id="fx-win-color" class="daw-fw-dot"></span>
@@ -2513,7 +2573,7 @@
                 <button type="button" id="btn-vpiano-oct-up" class="btn btn-ghost btn-xs" title="Oitava acima">+8va</button>
               </div>
             </div>
-            <div id="fx-win-virtual-piano" class="vpiano-keys" aria-label="Piano virtual MIDI para testar plugins"></div>
+            <div id="fx-win-virtual-piano" class="vpiano-keys" tabindex="-1" aria-label="Piano virtual MIDI para testar plugins"></div>
           </div>
           <div class="vst-controls-row" style="margin-top:8px;">
             <button type="button" id="btn-fx-win-vst-apply" class="btn btn-primary btn-xs">Aplicar na Faixa</button>
@@ -2526,10 +2586,11 @@
   </div>
 
   <!-- Janela Flutuante: Virtual MIDI Keyboard estilo REAPER (Alt+B) -->
-  <div id="daw-virtual-midi-kb" class="daw-vmidi-win hidden" role="dialog" aria-label="Teclado MIDI Virtual">
+  <div id="daw-virtual-midi-kb" class="daw-vmidi-win hidden" role="dialog" aria-label="Teclado MIDI Virtual" tabindex="-1">
     <div id="daw-vmidi-hdr" class="daw-vmidi-hdr">
       <strong>Virtual MIDI Keyboard</strong>
       <div class="daw-vmidi-controls">
+        <span id="vmidi-capture-badge" class="vmidi-capture-badge" title="Atalhos capturados pelo Piano Virtual (Esc libera)">⌨ Captura</span>
         <button type="button" id="btn-vmidi-oct-down" class="btn btn-ghost btn-xs" title="Oitava abaixo">&minus;</button>
         <span id="vmidi-center-label" class="badge">C4</span>
         <button type="button" id="btn-vmidi-oct-up" class="btn btn-ghost btn-xs" title="Oitava acima">+</button>
@@ -2539,7 +2600,7 @@
     <div id="daw-vmidi-keys" class="daw-vmidi-keys"></div>
     <div class="daw-vmidi-foot">
       <span id="vmidi-target-label">Faixa ativa: nenhuma</span>
-      <span>Teclas A–K / clique • Alt+B fecha</span>
+      <span>Teclas A–K / clique • Z/X oitava • Esc libera • Alt+B fecha</span>
     </div>
   </div>
 
@@ -2552,6 +2613,11 @@
           <h2 id="add-vsti-title">Inserir VST3 em nova faixa</h2>
         </div>
         <button type="button" id="btn-add-vsti-close" class="btn btn-ghost btn-sm" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="vsti-kind-tabs" role="tablist" aria-label="Filtrar tipo de plugin">
+        <button type="button" id="vsti-tab-all" class="btn btn-secondary btn-xs is-active" data-vsti-kind="all">Todos</button>
+        <button type="button" id="vsti-tab-instrument" class="btn btn-ghost btn-xs" data-vsti-kind="instrument">Instrumentos (VSTi)</button>
+        <button type="button" id="vsti-tab-effect" class="btn btn-ghost btn-xs" data-vsti-kind="effect">Efeitos (VST3)</button>
       </div>
       <div class="vsti-picker-filter-row">
         <input type="text" id="add-vsti-filter" class="compact-input" placeholder="Filtrar plugins VST3 (ex.: Vital, Tyrell, Surge, ABP)..." autocomplete="off" />
@@ -2646,8 +2712,8 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.17.0"></script>
-  <script src="./app.js?v=5.17.0"></script>
-  <script src="./studio_pro.js?v=5.17.0"></script>
+  <script src="./web_shim.js?v=5.17.1"></script>
+  <script src="./app.js?v=5.17.1"></script>
+  <script src="./studio_pro.js?v=5.17.1"></script>
 </body>
 </html>
