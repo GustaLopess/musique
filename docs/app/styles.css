@@ -11296,3 +11296,84 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   height: auto !important;
   grid-template-rows: var(--track-h, 96px) auto;
 }
+
+/* ---------- Etapa 5: Multi-Slot VST3 Chain, Presets & Diagnostics ---------- */
+.vst-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.vst-chain-box {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vst-chain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.vst-chain-slot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 0.72rem;
+}
+
+.vst-chain-slot.is-bypassed {
+  opacity: 0.48;
+  filter: grayscale(0.7);
+}
+
+.vst-chain-slot-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.vst-chain-slot input[type="range"] {
+  width: 58px;
+  height: 10px;
+  accent-color: var(--accent, #e89c4f);
+}
+
+.vst-pdc-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(34, 211, 238, 0.14);
+  border: 1px solid rgba(34, 211, 238, 0.4);
+  color: #67e8f9;
+}
+
+.vst-diag-box {
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.vst-diag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  margin-bottom: 4px;
+}

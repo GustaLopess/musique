@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.19.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.19.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.19.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.19.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.20.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.20.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.20.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.20.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.19.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.20.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1380,7 +1380,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.19.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.20.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1466,7 +1466,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.19.0</h3>
+                  <h3>Novidades da v5.20.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1722,8 +1722,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.19.0</span>
+            <span class="mode-badge">v5.20.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Fim da Quarentena Falsa &amp; Anti-Deadlock VST3 (Etapa 5):</strong> timeouts não colocam mais plugins saudáveis (como <code>Vital</code> e <code>Surge XT</code>) em quarentena; apenas crashes nativos reais (ex.: código <code>3221225477</code>) são isolados. Editores travados são reciclados automaticamente.</li>
+            <li><strong>Cadeia Multi-Slot Não-Destrutiva com PDC:</strong> adicione vários plugins VST3 por faixa com <strong>Bypass (B)</strong>, <strong>Reordenar (↑/↓)</strong>, <strong>Dry/Wet</strong>, <strong>Remover</strong> e janela nativa individual. A renderização parte de <code>originals/</code> aplicando compensação de latência (PDC) por slot.</li>
+            <li><strong>Estado por Projeto &amp; Presets VST3:</strong> estados <code>.vststate</code> salvos dentro da própria pasta do projeto (<code>.vst_states/</code>), além de salvar/carregar Presets do usuário reutilizáveis entre projetos.</li>
+            <li><strong>Cache de Áudio Corrigido:</strong> aplicar ou reverter VST3 agora invalida e recarrega automaticamente o buffer WebAudio (acabando com o bug de continuar ouvindo o áudio antigo).</li>
+            <li><strong>Diagnóstico Completo &amp; Preferência WASAPI:</strong> novo painel de diagnóstico no Gerenciador VST3 (arquitetura, licença, driver ativo e falhas com botão <strong>Limpar Quarentena</strong>) e priorização automática de saída Windows WASAPI.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.19.0</span>
           </div>
           <ul>
             <li><strong>Salvar Como, Autosave &amp; Recuperação de Crash:</strong> novo menu <code>File → Salvar Como...</code> (<code>Ctrl+Shift+S</code>), backup automático <code>meta.backup.json</code>, migração não-destrutiva para schema v2, autosave periódico (30 s) e recuperação após fechamento inesperado.</li>
@@ -2548,6 +2560,13 @@
       <p class="muted-sm" style="margin:6px 0 10px;">
         Dica: os <strong>FX em Tempo Real</strong> (Drive, Comp, Delay, Reverb e EQ) já funcionam no PC e no navegador. Os plugins <code>.vst3</code> nativos rodam via <code>pedalboard</code> no app para PC e permitem renderizar a faixa preservando o backup original.
       </p>
+      <div id="vst-diag-box" class="vst-diag-box hidden">
+        <div class="vst-diag-head">
+          <strong id="vst-diag-summary">Diagnóstico VST3</strong>
+          <button type="button" id="btn-vst-clear-quarantine" class="btn btn-ghost btn-xs">Limpar Quarentena</button>
+        </div>
+        <div id="vst-diag-details" class="muted-sm"></div>
+      </div>
       <div id="vst-plugins-list" class="vst-plugins-list">
         <p class="empty-state">Clique em Escanear para listar seus plugins .vst3 instalados.</p>
       </div>
@@ -2613,7 +2632,23 @@
           <div class="vst-controls-row">
             <select id="fx-win-vst-select" class="compact-select" style="flex:1;"></select>
             <button type="button" id="btn-fx-win-vst-load" class="btn btn-secondary btn-xs">Carregar</button>
+            <button type="button" id="btn-fx-win-vst-add-slot" class="btn btn-secondary btn-xs" title="Adicionar este plugin na cadeia da faixa">+ Cadeia</button>
             <button type="button" id="btn-fx-win-vst-editor" class="btn btn-secondary btn-xs" title="Abre a janela original do plugin VST3">Abrir Interface</button>
+          </div>
+          <div class="vst-preset-row">
+            <select id="fx-win-vst-preset-select" class="compact-select" style="flex:1;"><option value="">— Presets do usuário —</option></select>
+            <button type="button" id="btn-fx-win-vst-preset-load" class="btn btn-ghost btn-xs">Carregar Preset</button>
+            <button type="button" id="btn-fx-win-vst-preset-save" class="btn btn-ghost btn-xs">Salvar Preset</button>
+          </div>
+          <div id="fx-win-vst-chain-box" class="vst-chain-box">
+            <div class="daw-fw-sec-title" style="display:flex;align-items:center;justify-content:space-between;">
+              <span>Cadeia VST3 da Faixa (não-destrutiva • c/ PDC)</span>
+              <span id="fx-win-vst-pdc-total" class="vst-pdc-badge hidden">PDC 0 smp</span>
+            </div>
+            <div id="fx-win-vst-chain-list" class="vst-chain-list"><small class="muted-sm">Nenhum plugin inserido na cadeia desta faixa.</small></div>
+            <div class="vst-controls-row" style="margin-top:6px;">
+              <button type="button" id="btn-fx-win-vst-apply-chain" class="btn btn-primary btn-xs">Aplicar Cadeia (c/ PDC)</button>
+            </div>
           </div>
           <div id="fx-win-vst-params" class="vst-params-grid hidden"></div>
           <div class="daw-fw-section" style="margin-top:8px;">
@@ -2770,11 +2805,11 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.19.0"></script>
-  <script src="./daw_engine.js?v=5.19.0"></script>
-  <script src="./daw_timeline.js?v=5.19.0"></script>
-  <script src="./daw_automation.js?v=5.19.0"></script>
-  <script src="./app.js?v=5.19.0"></script>
-  <script src="./studio_pro.js?v=5.19.0"></script>
+  <script src="./web_shim.js?v=5.20.0"></script>
+  <script src="./daw_engine.js?v=5.20.0"></script>
+  <script src="./daw_timeline.js?v=5.20.0"></script>
+  <script src="./daw_automation.js?v=5.20.0"></script>
+  <script src="./app.js?v=5.20.0"></script>
+  <script src="./studio_pro.js?v=5.20.0"></script>
 </body>
 </html>

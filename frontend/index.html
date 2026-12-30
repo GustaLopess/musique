@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.19.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.19.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.19.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.19.0";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.20.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.20.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.20.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.20.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.19.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.20.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1380,7 +1380,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.19.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.20.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1466,7 +1466,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.19.0</h3>
+                  <h3>Novidades da v5.20.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1722,8 +1722,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.19.0</span>
+            <span class="mode-badge">v5.20.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Fim da Quarentena Falsa &amp; Anti-Deadlock VST3 (Etapa 5):</strong> timeouts não colocam mais plugins saudáveis (como <code>Vital</code> e <code>Surge XT</code>) em quarentena; apenas crashes nativos reais (ex.: código <code>3221225477</code>) são isolados. Editores travados são reciclados automaticamente.</li>
+            <li><strong>Cadeia Multi-Slot Não-Destrutiva com PDC:</strong> adicione vários plugins VST3 por faixa com <strong>Bypass (B)</strong>, <strong>Reordenar (↑/↓)</strong>, <strong>Dry/Wet</strong>, <strong>Remover</strong> e janela nativa individual. A renderização parte de <code>originals/</code> aplicando compensação de latência (PDC) por slot.</li>
+            <li><strong>Estado por Projeto &amp; Presets VST3:</strong> estados <code>.vststate</code> salvos dentro da própria pasta do projeto (<code>.vst_states/</code>), além de salvar/carregar Presets do usuário reutilizáveis entre projetos.</li>
+            <li><strong>Cache de Áudio Corrigido:</strong> aplicar ou reverter VST3 agora invalida e recarrega automaticamente o buffer WebAudio (acabando com o bug de continuar ouvindo o áudio antigo).</li>
+            <li><strong>Diagnóstico Completo &amp; Preferência WASAPI:</strong> novo painel de diagnóstico no Gerenciador VST3 (arquitetura, licença, driver ativo e falhas com botão <strong>Limpar Quarentena</strong>) e priorização automática de saída Windows WASAPI.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.19.0</span>
           </div>
           <ul>
             <li><strong>Salvar Como, Autosave &amp; Recuperação de Crash:</strong> novo menu <code>File → Salvar Como...</code> (<code>Ctrl+Shift+S</code>), backup automático <code>meta.backup.json</code>, migração não-destrutiva para schema v2, autosave periódico (30 s) e recuperação após fechamento inesperado.</li>
@@ -2790,10 +2802,10 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/daw_engine.js?v=5.19.0"></script>
-  <script src="/static/daw_timeline.js?v=5.19.0"></script>
-  <script src="/static/daw_automation.js?v=5.19.0"></script>
-  <script src="/static/app.js?v=5.19.0"></script>
-  <script src="/static/studio_pro.js?v=5.19.0"></script>
+  <script src="/static/daw_engine.js?v=5.20.0"></script>
+  <script src="/static/daw_timeline.js?v=5.20.0"></script>
+  <script src="/static/daw_automation.js?v=5.20.0"></script>
+  <script src="/static/app.js?v=5.20.0"></script>
+  <script src="/static/studio_pro.js?v=5.20.0"></script>
 </body>
 </html>

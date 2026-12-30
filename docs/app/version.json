@@ -1,7 +1,7 @@
 {
-  "version": "5.19.0",
-  "tag": "v5.19.0",
-  "notes": "Reforma da DAW — Etapa 4: Funções Essenciais (v5.19.0): Salvar Como (Ctrl+Shift+S), backup automático meta.backup.json, migração v2 não-destrutiva, autosave (30s) e recuperação de crash; exportação de Stems Processados em ZIP e fórmula de compasso real no MIDI de tempo; contagem (Count-in) e compensação de latência na gravação; barramentos auxiliares (AUX A Reverb / AUX B Delay) e Sends por faixa no Mixer; e motor de Automação não-destrutiva (daw_automation.js) para Volume, Pan e FX com Undo/Redo.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.19.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.19.0/Musique-Setup.exe"
+  "version": "5.20.0",
+  "tag": "v5.20.0",
+  "notes": "Reforma da DAW — Etapa 5: VST3 (v5.20.0): fim da quarentena falsa em timeouts (Vital e Surge XT destravados automaticamente), proteção anti-deadlock para editores nativos, priorização Windows WASAPI, cadeia VST3 multi-slot não-destrutiva (Bypass, Reordenar, Dry/Wet, Remover) com compensação de latência (PDC), presets do usuário, estado salvo por projeto (.vst_states/), invalidação automática do cache WebAudio ao aplicar/reverter FX e painel de diagnóstico completo no Gerenciador VST3.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.20.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.20.0/Musique-Setup.exe"
 }

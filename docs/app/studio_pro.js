@@ -705,7 +705,7 @@
       const data = await app().apiJson("/api/daw/vst/preview-note", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plugin_path: pluginPath, track_key: tk, midi, velocity, duration: 0.7 }),
+        body: JSON.stringify({ plugin_path: pluginPath, track_key: tk, folder: app().state?.mixer?.folder || "", midi, velocity, duration: 0.7 }),
       });
       if (data?.warning === "silence_detected" && _rtLoadErrorShown !== `${pluginPath}:silence`) {
         _rtLoadErrorShown = `${pluginPath}:silence`;
@@ -743,7 +743,7 @@
       await app().apiJson("/api/daw/vst/warmup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: pluginPath, track_key: tk }),
+        body: JSON.stringify({ path: pluginPath, track_key: tk, folder: app().state?.mixer?.folder || "" }),
       });
     } catch {}
     for (const m of midis) {
@@ -753,7 +753,7 @@
         const data = await app().apiJson("/api/daw/vst/preview-note", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plugin_path: pluginPath, track_key: tk, midi: m, velocity: 108, duration: 0.65 }),
+          body: JSON.stringify({ plugin_path: pluginPath, track_key: tk, folder: app().state?.mixer?.folder || "", midi: m, velocity: 108, duration: 0.65 }),
         });
         if (data?.audio_b64) _vstiDataUrlCache.set(ck, `data:audio/wav;base64,${data.audio_b64}`);
       } catch {
@@ -774,7 +774,7 @@
       const r = await app().apiJson("/api/rt/load-vst", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: pluginPath, track_key: tk }),
+        body: JSON.stringify({ path: pluginPath, track_key: tk, folder: app().state?.mixer?.folder || "" }),
       });
       if (r?.ok && r.audio_running) {
         _rtLoadedVstPath = pluginPath;
