@@ -318,8 +318,135 @@ const _dawEngine = window.MusiqueDawEngine || null;
 const _dawTimebase = _dawEngine?.Timebase || null;
 const _dawTimeline = window.MusiqueDawTimeline || null;
 const _dawSelection = _dawTimeline ? new _dawTimeline.SelectionManager() : null;
+const _dawHistory = _dawTimeline ? new _dawTimeline.DawHistory(80) : null;
 const _dawTransport = _dawEngine ? new _dawEngine.DawTransport(() => state.mixer.audioCtx) : null;
 const _dawPlayback = _dawEngine ? new _dawEngine.DawBufferPlayback() : null;
+
+function captureTimelineSnapshot() {
+  return {
+    loopA: state.mixer.loopA,
+    loopB: state.mixer.loopB,
+    gridOffset: Math.max(0, Number(state.mixer.gridOffset || 0)),
+    markers: (state.mixer.markers || []).map((m) => Object.assign({}, m)),
+    tracks: (state.mixer.tracks || []).map((t) => ({
+      key: t.key,
+      kind: t.kind || (t.empty ? "empty" : "audio"),
+      label: t.label || t.key,
+      filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
+      empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
+      offset: Number(t.offset || 0),
+      trimStart: Number(t.trimStart || 0),
+      trimEnd: t.trimEnd == null ? null : Number(t.trimEnd),
+      clips: Array.isArray(t.clips) ? t.clips.map((c) => ({
+        id: c.id,
+        offset: Number(c.offset || 0),
+        trimStart: Number(c.trimStart || 0),
+        trimEnd: c.trimEnd == null ? null : Number(c.trimEnd),
+        gain: Number(c.gain ?? 1),
+        fadeIn: Number(c.fadeIn || 0),
+        fadeOut: Number(c.fadeOut || 0),
+        muted: Boolean(c.muted),
+      })) : [],
+      volume: Number(t.volume ?? 0.5),
+      pan: Number(t.pan ?? 0),
+      muted: Boolean(t.muted),
+      solo: Boolean(t.solo),
+      bars: Number(t.bars || 1),
+      loopReps: Number(t.loopReps || 1),
+      eqGains: Array.isArray(t.eqGains) ? t.eqGains.slice() : [0, 0, 0],
+      fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
+    })),
+  };
+}
+
+function syncUndoRedoButtons() {
+  const uBtn = $("btn-daw-undo");
+  const rBtn = $("btn-daw-redo");
+  if (uBtn) {
+    const can = Boolean(_dawHistory && _dawHistory.canUndo());
+    uBtn.disabled = !can;
+    const lbl = can ? _dawHistory.peekUndoLabel() : "";
+    uBtn.setAttribute("data-tip", lbl ? `Desfazer: ${lbl} • Ctrl+Z` : "Desfazer • Ctrl+Z");
+  }
+  if (rBtn) {
+    const can = Boolean(_dawHistory && _dawHistory.canRedo());
+    rBtn.disabled = !can;
+    const lbl = can ? _dawHistory.peekRedoLabel() : "";
+    rBtn.setAttribute("data-tip", lbl ? `Refazer: ${lbl} • Ctrl+Y` : "Refazer • Ctrl+Y");
+  }
+}
+
+function pushTimelineUndo(label) {
+  if (!_dawHistory || !state.mixer.folder) return;
+  _dawHistory.push(label, captureTimelineSnapshot());
+  syncUndoRedoButtons();
+}
+
+function restoreTimelineSnapshot(snap) {
+  if (!snap || typeof snap !== "object") return;
+  state.mixer.loopA = typeof snap.loopA === "number" ? snap.loopA : null;
+  state.mixer.loopB = typeof snap.loopB === "number" ? snap.loopB : null;
+  state.mixer.gridOffset = Math.max(0, Number(snap.gridOffset || 0));
+  state.mixer.markers = Array.isArray(snap.markers) ? snap.markers.map((m) => Object.assign({}, m)) : [];
+
+  const byKey = new Map((snap.tracks || []).map((s) => [s.key, s]));
+  for (const t of state.mixer.tracks) {
+    const st = byKey.get(t.key);
+    if (!st) continue;
+    t.label = st.label || t.label;
+    t.volume = Number(st.volume ?? t.volume);
+    t.pan = Number(st.pan ?? t.pan);
+    t.muted = Boolean(st.muted);
+    t.solo = Boolean(st.solo);
+    t.bars = Number(st.bars || t.bars || 1);
+    t.loopReps = Number(st.loopReps || t.loopReps || 1);
+    if (Array.isArray(st.eqGains)) t.eqGains = st.eqGains.slice();
+    if (st.fx) t.fx = Object.assign({}, st.fx);
+
+    const isVirtual = t.kind === "midi" || t.kind === "drums";
+    if (isVirtual) {
+      t.offset = Number(st.offset || 0);
+      if (t.offsetValEl) t.offsetValEl.textContent = `${t.offset > 0 ? "+" : ""}${t.offset.toFixed(2)}s`;
+      positionVirtualClip(t, getMasterDuration());
+    } else if (st.empty || !st.filename) {
+      if (!t.empty) clearTrackMedia(t, true);
+    } else if (t.empty || t.filename !== st.filename) {
+      hydrateEmptyTrackWithAudio(t, st.filename, st.clips, t.peaks);
+    } else {
+      t.clips = normalizeTrackClips(st.clips, st.offset, st.trimStart, st.trimEnd);
+      syncLegacyClipProps(t);
+      if (t.offsetValEl) t.offsetValEl.textContent = `${t.offset > 0 ? "+" : ""}${t.offset.toFixed(2)}s`;
+      renderTrackClips(t);
+    }
+    t.syncTcpControls?.();
+  }
+  updateLoopButtons();
+  applyMixerVolumes();
+  const dur = getMasterDuration();
+  if (dur > 0) buildDawRuler(dur);
+  renderDawMarkers();
+  if (state.mixer.playing) syncTracksToGlobalTime(getCurrentMixerTime(), true);
+  saveDawStateToServer(true);
+  syncUndoRedoButtons();
+}
+
+function undoTimeline() {
+  if (!_dawHistory || !_dawHistory.canUndo()) return false;
+  const res = _dawHistory.undo(captureTimelineSnapshot());
+  if (!res) return false;
+  restoreTimelineSnapshot(res.state);
+  showToast(`Desfeito: ${res.label}`, "info");
+  return true;
+}
+
+function redoTimeline() {
+  if (!_dawHistory || !_dawHistory.canRedo()) return false;
+  const res = _dawHistory.redo(captureTimelineSnapshot());
+  if (!res) return false;
+  restoreTimelineSnapshot(res.state);
+  showToast(`Refeito: ${res.label}`, "info");
+  return true;
+}
 
 function getDawTimeSig() {
   return String(
@@ -4522,6 +4649,7 @@ async function addDawMarkerAtPlayhead() {
   );
   if (name === null) return;
   const cleanName = (name.trim() || `Marcador ${nextNum}`).slice(0, 60);
+  pushTimelineUndo("Adicionar marcador");
   state.mixer.markers = state.mixer.markers || [];
   state.mixer.markers.push({
     id: `mk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -4539,12 +4667,14 @@ async function editDawMarker(id) {
   if (!mk) return;
   const name = await appPrompt("Novo nome do marcador:", mk.name || "Marcador", { title: "Renomear Marcador", okText: "Salvar" });
   if (name === null || !name.trim()) return;
+  pushTimelineUndo("Renomear marcador");
   mk.name = name.trim().slice(0, 60);
   renderDawMarkers();
   await saveDawStateToServer(true);
 }
 
 async function deleteDawMarker(id) {
+  pushTimelineUndo("Remover marcador");
   state.mixer.markers = (state.mixer.markers || []).filter((m) => m.id !== id);
   renderDawMarkers();
   await saveDawStateToServer(true);
@@ -5513,6 +5643,9 @@ function closeMixer() {
   if (_dawPlayback) {
     _dawPlayback.disposeAll(state.mixer.audioCtx);
   }
+  if (_dawHistory) _dawHistory.clear();
+  if (_dawSelection) _dawSelection.clear();
+  syncUndoRedoButtons();
   closePitchPreview();
   clearLoop();
   closeTrackFxWindow();
@@ -7141,7 +7274,7 @@ function openMixer(stemMeta) {
       lane.addEventListener("pointermove", (e) => {
         if (!vDrag || e.pointerId !== vDrag.id) return;
         const dx = e.clientX - vDrag.startX;
-        if (!vDrag.moved && Math.abs(dx) > 4) { vDrag.moved = true; lane.classList.add("is-dragging"); }
+        if (!vDrag.moved && Math.abs(dx) > 4) { vDrag.moved = true; pushTimelineUndo("Mover clipe virtual"); lane.classList.add("is-dragging"); }
         if (vDrag.moved) {
           const rawOff = Math.max(0, Math.min(600, vDrag.startOffset + (dx / vDrag.w) * vDrag.dur));
           const nextOff = snapTimeToGrid(rawOff, e.altKey);
@@ -7177,6 +7310,7 @@ function openMixer(stemMeta) {
           dur, oneLoopSec,
         };
         stretch.classList.add("is-stretching");
+        pushTimelineUndo("Redimensionar compassos");
         stretch.setPointerCapture?.(e.pointerId);
       });
       stretch.addEventListener("pointermove", (e) => {
@@ -7457,7 +7591,11 @@ function handleKeydown(e) {
   // Ctrl shortcuts inside Studio DAW
   if (e.ctrlKey || e.metaKey) {
     const kl = e.key.toLowerCase();
+    const inPianoRoll = !$("dock-pane-pianoroll")?.classList.contains("hidden");
     if (kl === "s") { e.preventDefault(); saveDawStateToServer(false); return; }
+    if (!inPianoRoll && kl === "z" && !e.shiftKey) { e.preventDefault(); undoTimeline(); return; }
+    if (!inPianoRoll && (kl === "y" || (e.shiftKey && kl === "z"))) { e.preventDefault(); redoTimeline(); return; }
+    if (!inPianoRoll && kl === "a" && !e.shiftKey) { e.preventDefault(); selectAllTimelineClips(); return; }
     if (kl === "x" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); cutSelectedClip(); return; }
     if (kl === "c" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); copySelectedClip(); return; }
     if (kl === "v" && !e.shiftKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) { e.preventDefault(); pasteCopiedClip(); return; }
@@ -9990,6 +10128,7 @@ async function splitSelectedTrackAtPlayhead(explicitTrack = null) {
   const ci = tr.clips.indexOf(targetClip);
   if (ci < 0) return;
 
+  pushTimelineUndo("Cortar clipe");
   targetClip.trimEnd = localCut;
   const origFadeOut = Number(targetClip.fadeOut || 0);
   targetClip.fadeOut = 0;
@@ -10079,6 +10218,7 @@ function deleteSelectedClip() {
     const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
     if (selTrack) {
       if (!selTrack.empty && selTrack.clips?.length) {
+        pushTimelineUndo("Remover mídia da faixa");
         clearTrackMedia(selTrack);
       } else {
         deleteDawTrack(selTrack);
@@ -10088,6 +10228,7 @@ function deleteSelectedClip() {
     showToast("Selecione um clipe ou faixa primeiro para excluir.", "info");
     return;
   }
+  pushTimelineUndo(list.length > 1 ? "Excluir clipes" : "Excluir clipe");
   const byTrack = new Map();
   for (const ref of list) {
     if (!byTrack.has(ref.trackKey)) byTrack.set(ref.trackKey, new Set());
@@ -10345,6 +10486,7 @@ async function pasteCopiedClip() {
 
   // Case 1: Paste into SAME audio file track (instant, no reload!)
   if (target && !target.empty && target.filename && target.filename === cc.filename && Array.isArray(target.clips)) {
+    pushTimelineUndo("Colar clipe(s)");
     const pastedIds = [];
     for (const cd of clipDefs) {
       const pasted = {
@@ -10374,6 +10516,7 @@ async function pasteCopiedClip() {
 
   // Case 2: Paste into a DIFFERENT EMPTY track (reload-free in-place hydration!)
   if (target && target.empty && cc.filename && state.mixer.folder) {
+    pushTimelineUndo("Colar clipe(s)");
     const initialClips = clipDefs.map((cd) => ({
       id: makeClipId(),
       offset: Math.round((pasteAt + Number(cd.relOffset || 0)) * 1000) / 1000,
@@ -10451,6 +10594,7 @@ function duplicateSelectedClip() {
     showToast("Clique em um clipe de áudio primeiro para duplicar.", "info");
     return;
   }
+  pushTimelineUndo(list.length > 1 ? "Duplicar clipes" : "Duplicar clipe");
   const newSel = [];
   const touched = new Set();
   for (const ref of list) {
@@ -10745,6 +10889,8 @@ function initFloatingFxWindow() {
     }
   });
 
+  $("btn-daw-undo")?.addEventListener("click", () => undoTimeline());
+  $("btn-daw-redo")?.addEventListener("click", () => redoTimeline());
   $("btn-daw-snap-toggle")?.addEventListener("click", toggleSnap);
   $("daw-grid-div")?.addEventListener("change", (e) => {
     setGridDiv(e.target.value);
@@ -11718,6 +11864,9 @@ window.__MUSIQUE_APP__ = {
   getCurrentMixerTime,
   buildDawRuler,
   openShortcutsModal,
+  undoTimeline,
+  redoTimeline,
+  selectAllTimelineClips,
   openTrackComments,
   createRotaryKnob,
   drawOrganicWaveform,
