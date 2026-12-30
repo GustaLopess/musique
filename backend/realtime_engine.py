@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+import gc
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -56,6 +57,10 @@ class _EngineState:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.plugin = None
+        # Immutable snapshot swapped atomically off the audio thread:
+        # (plugin, sample_rate, scratch_2ch, np_mod)
+        self.active_slot = None
+        self._msg_buf: list[tuple[bytes, float]] = []
         self.plugin_path = ""
         self.plugin_name = ""
         self.track_key = ""
@@ -192,10 +197,18 @@ def _send_all_notes_off() -> None:
                 break
 
 
-def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
+def _make_active_slot(plugin, sample_rate: int, block_size: int):
+    """Build an immutable slot tuple with pre-allocated scratch memory off the audio thread."""
     import numpy as np  # type: ignore
 
-    msgs: list[tuple[bytes, float]] = []
+    scratch_2ch = np.zeros((max(2048, int(block_size or DEFAULT_BLOCK_SIZE)), 2), dtype=np.float32)
+    return (plugin, int(sample_rate or DEFAULT_SAMPLE_RATE), scratch_2ch, np)
+
+
+def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
+    """Lock-free, allocation-minimal PortAudio output callback."""
+    msgs = STATE._msg_buf
+    msgs.clear()
     while True:
         try:
             raw = STATE.midi_queue.get_nowait()
@@ -203,39 +216,47 @@ def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
         except queue.Empty:
             break
 
-    with STATE.lock:
-        plugin = STATE.plugin
-        if plugin is None:
-            outdata.fill(0)
-            return
-        sr = STATE.sample_rate
-        try:
-            dur = float(frames) / float(sr)
-            rendered = plugin(
-                msgs,
-                duration=dur,
-                sample_rate=sr,
-                num_channels=2,
-                reset=False,
-            )
-            arr = np.asarray(rendered, dtype=np.float32)
-            arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
-            if arr.ndim == 1:
-                block = np.column_stack((arr, arr))
-            elif arr.ndim == 2 and arr.shape[0] == 1:
-                block = np.column_stack((arr[0], arr[0]))
-            elif arr.ndim == 2 and arr.shape[0] >= 2:
-                block = arr[:2].T
-            else:
-                block = np.zeros((frames, 2), dtype=np.float32)
+    # Atomic reference read — NO STATE.lock acquisition on the audio thread
+    slot = STATE.active_slot
+    if slot is None:
+        outdata.fill(0.0)
+        return
 
-            if len(block) < frames:
-                pad = np.zeros((frames - len(block), 2), dtype=np.float32)
-                block = np.vstack((block, pad))
-            outdata[:] = np.clip(block[:frames], -1.0, 1.0)
-        except Exception as exc:
-            STATE.last_error = str(exc)
-            outdata.fill(0)
+    plugin, sr, _scratch_2ch, np_mod = slot
+    try:
+        rendered = plugin(
+            msgs,
+            duration=float(frames) / float(sr),
+            sample_rate=sr,
+            num_channels=2,
+            reset=False,
+        )
+        arr = rendered if (getattr(rendered, "dtype", None) == np_mod.float32) else np_mod.asarray(rendered, dtype=np_mod.float32)
+        np_mod.nan_to_num(arr, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
+        ndim = arr.ndim
+        n = 0
+        if ndim == 1:
+            n = min(frames, int(arr.shape[0]))
+            if n > 0:
+                outdata[:n, 0] = arr[:n]
+                outdata[:n, 1] = arr[:n]
+        elif ndim == 2 and arr.shape[0] == 1:
+            n = min(frames, int(arr.shape[1]))
+            if n > 0:
+                outdata[:n, 0] = arr[0, :n]
+                outdata[:n, 1] = arr[0, :n]
+        elif ndim == 2 and arr.shape[0] >= 2:
+            n = min(frames, int(arr.shape[1]))
+            if n > 0:
+                outdata[:n, 0] = arr[0, :n]
+                outdata[:n, 1] = arr[1, :n]
+
+        if n < frames:
+            outdata[n:, :] = 0.0
+        np_mod.clip(outdata, -1.0, 1.0, out=outdata)
+    except Exception as exc:
+        STATE.last_error = str(exc)
+        outdata.fill(0.0)
 
 
 def _resolve_output_device_index(sd_mod, output_name: str) -> int | None:
@@ -298,6 +319,10 @@ def _ensure_audio_stream(
             st.start()
             STATE.stream = st
             STATE.stream_running = True
+            if STATE.plugin is not None:
+                STATE.active_slot = _make_active_slot(STATE.plugin, STATE.sample_rate, STATE.block_size)
+            if gc.isenabled():
+                gc.disable()
             return
         except Exception as exc:
             last_exc = exc
@@ -315,6 +340,9 @@ def _stop_audio_stream() -> None:
             st.close()
         except Exception:
             pass
+    if not gc.isenabled():
+        gc.enable()
+        gc.collect()
 
 
 def _find_process_editor_hwnd() -> int:
@@ -396,6 +424,7 @@ def _load_vst(
         STATE.track_key = track_key
         STATE.state_file = state_file
         STATE.last_error = ""
+    STATE.active_slot = _make_active_slot(plugin, STATE.sample_rate, STATE.block_size)
     _ensure_audio_stream(sample_rate=sample_rate, block_size=buffer_size, audio_output=audio_output)
     if not STATE.midi_handles:
         _open_winmm_midi(-1)
@@ -655,6 +684,7 @@ def main() -> int:
                     _open_editor_on_main(resp_box, ev)
                 elif action == "stop":
                     _send_all_notes_off()
+                    STATE.active_slot = None
                     _stop_audio_stream()
                     _close_winmm_midi()
                     with STATE.lock:
@@ -668,6 +698,7 @@ def main() -> int:
                     resp_box.update({"ok": True})
                     ev.set()
                 elif action == "quit":
+                    STATE.active_slot = None
                     with STATE.lock:
                         if STATE.plugin is not None and STATE.state_file:
                             _save_state(STATE.plugin, STATE.state_file)
@@ -678,6 +709,7 @@ def main() -> int:
                 resp_box.update({"ok": False, "error": str(exc)})
                 ev.set()
     finally:
+        STATE.active_slot = None
         _stop_audio_stream()
         _close_winmm_midi()
         try:
