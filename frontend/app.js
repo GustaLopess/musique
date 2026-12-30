@@ -165,8 +165,11 @@ const state = {
     gridOffset: 0.0,
     snapEnabled: true,
     gridDiv: 0.25,
+    autoScroll: true,
+    _manualScrollUntil: 0,
     selectedTrackKey: "",
     selectedClip: null,
+    selectedClips: [],
     metronomeEnabled: false,
     metronomeTimer: null,
     metronomeBeat: 0,
@@ -305,6 +308,7 @@ function findActiveClipAt(track, globalTime) {
 
 const _dawEngine = window.MusiqueDawEngine || null;
 const _dawTimebase = _dawEngine?.Timebase || null;
+const _dawTimeline = window.MusiqueDawTimeline || null;
 const _dawTransport = _dawEngine ? new _dawEngine.DawTransport(() => state.mixer.audioCtx) : null;
 const _dawPlayback = _dawEngine ? new _dawEngine.DawBufferPlayback() : null;
 
@@ -2794,19 +2798,115 @@ function closePitchPreview() {
   if (wrap) wrap.classList.add("hidden");
 }
 
+function renderDawLoopRegion() {
+  const ruler = $("daw-ruler");
+  if (ruler) ruler.querySelectorAll(".daw-loop-region").forEach((el) => el.remove());
+  const tracksWrap = document.querySelector(".daw-tracks-wrap");
+  if (tracksWrap) tracksWrap.querySelectorAll(".daw-loop-lane-tint").forEach((el) => el.remove());
+  const a = state.mixer.loopA;
+  const b = state.mixer.loopB;
+  if (a === null || b === null || b <= a + 0.05) return;
+  const dur = Math.max(0.1, getTimelineViewDuration());
+  const leftPct = Math.max(0, Math.min(100, (a / dur) * 100));
+  const widthPct = Math.max(0.4, Math.min(100 - leftPct, ((b - a) / dur) * 100));
+
+  if (ruler) {
+    const reg = document.createElement("div");
+    reg.className = "daw-loop-region";
+    reg.style.left = `${leftPct.toFixed(3)}%`;
+    reg.style.width = `${widthPct.toFixed(3)}%`;
+    reg.title = `Loop ${formatTimeDaw(a)} → ${formatTimeDaw(b)} (Arraste para mover • Bordas ajustam • Duplo clique limpa)`;
+
+    const hL = document.createElement("div");
+    hL.className = "daw-loop-handle daw-loop-handle-l";
+    const hR = document.createElement("div");
+    hR.className = "daw-loop-handle daw-loop-handle-r";
+    reg.append(hL, hR);
+
+    const startLoopDrag = (e, mode) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const origA = state.mixer.loopA;
+      const origB = state.mixer.loopB;
+      const lane = getTimelineLaneRect();
+      const viewDur = Math.max(0.1, getTimelineViewDuration());
+      const startX = e.clientX;
+      const capEl = mode === "left" ? hL : (mode === "right" ? hR : reg);
+      let pushed = false;
+      capEl.setPointerCapture?.(e.pointerId);
+      const onMove = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const dSec = ((ev.clientX - startX) / Math.max(1, lane.width)) * viewDur;
+        if (!pushed && Math.abs(ev.clientX - startX) > 3) {
+          pushed = true;
+          if (typeof pushTimelineUndo === "function") pushTimelineUndo("Ajustar loop");
+        }
+        const span = origB - origA;
+        if (mode === "move") {
+          const nextA = Math.max(0, Math.min(viewDur - span, snapTimeToGrid(origA + dSec, ev.altKey)));
+          state.mixer.loopA = Math.round(nextA * 1000) / 1000;
+          state.mixer.loopB = Math.round((nextA + span) * 1000) / 1000;
+        } else if (mode === "left") {
+          const nextA = Math.max(0, Math.min(origB - 0.2, snapTimeToGrid(origA + dSec, ev.altKey)));
+          state.mixer.loopA = Math.round(nextA * 1000) / 1000;
+        } else {
+          const nextB = Math.max(origA + 0.2, Math.min(viewDur, snapTimeToGrid(origB + dSec, ev.altKey)));
+          state.mixer.loopB = Math.round(nextB * 1000) / 1000;
+        }
+        updateLoopButtons();
+      };
+      const onEnd = (ev) => {
+        if (ev && ev.pointerId !== e.pointerId) return;
+        capEl.removeEventListener("pointermove", onMove);
+        capEl.removeEventListener("pointerup", onEnd);
+        capEl.removeEventListener("pointercancel", onEnd);
+        if (pushed) saveDawStateToServer(true);
+      };
+      capEl.addEventListener("pointermove", onMove);
+      capEl.addEventListener("pointerup", onEnd);
+      capEl.addEventListener("pointercancel", onEnd);
+    };
+
+    reg.addEventListener("pointerdown", (e) => {
+      if (e.target === hL || e.target === hR) return;
+      startLoopDrag(e, "move");
+    });
+    hL.addEventListener("pointerdown", (e) => startLoopDrag(e, "left"));
+    hR.addEventListener("pointerdown", (e) => startLoopDrag(e, "right"));
+    reg.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      if (typeof pushTimelineUndo === "function") pushTimelineUndo("Limpar loop");
+      clearLoop();
+    });
+    ruler.appendChild(reg);
+  }
+
+  if (tracksWrap && window.innerWidth > 640) {
+    const lane = getTimelineLaneRect();
+    const tint = document.createElement("div");
+    tint.className = "daw-loop-lane-tint";
+    tint.style.left = `${(lane.left + lane.width * (leftPct / 100)).toFixed(2)}px`;
+    tint.style.width = `${(lane.width * (widthPct / 100)).toFixed(2)}px`;
+    tracksWrap.appendChild(tint);
+  }
+}
+
 function updateLoopButtons() {
   const btnA = $("btn-loop-a");
   const btnB = $("btn-loop-b");
   const btnClear = $("btn-loop-clear");
-  if (!btnA || !btnB || !btnClear) return;
-  const hasA = state.mixer.loopA !== null;
-  const hasB = state.mixer.loopB !== null;
-  btnA.textContent = hasA ? `A ${formatTime(state.mixer.loopA)}` : "A";
-  btnB.textContent = hasB ? `B ${formatTime(state.mixer.loopB)}` : "B";
-  btnA.classList.toggle("loop-active", hasA);
-  btnB.classList.toggle("loop-active", hasB);
-  btnClear.classList.toggle("hidden", !hasA && !hasB);
+  if (btnA && btnB && btnClear) {
+    const hasA = state.mixer.loopA !== null;
+    const hasB = state.mixer.loopB !== null;
+    btnA.textContent = hasA ? `A ${formatTime(state.mixer.loopA)}` : "A";
+    btnB.textContent = hasB ? `B ${formatTime(state.mixer.loopB)}` : "B";
+    btnA.classList.toggle("loop-active", hasA);
+    btnB.classList.toggle("loop-active", hasB);
+    btnClear.classList.toggle("hidden", !hasA && !hasB);
+  }
   syncTransportLoop();
+  renderDawLoopRegion();
 }
 
 function clearLoop() {
@@ -3760,6 +3860,16 @@ function normalizeMidiNotes(raw) {
 
 function snapTimeToGrid(sec, bypassAlt = false) {
   const clamped = Math.max(0, Math.min(600, Number(sec) || 0));
+  if (_dawTimebase) {
+    const snapped = _dawTimebase.snapSeconds(clamped, {
+      enabled: Boolean(state.mixer.snapEnabled) && !bypassAlt,
+      bpm: Math.max(40, Math.min(240, Number(state.mixer.targetBpm || 120))),
+      timeSig: getDawTimeSig(),
+      gridDiv: Number(state.mixer.gridDiv),
+      gridOffset: Math.max(0, Number(state.mixer.gridOffset || 0)),
+    });
+    return Math.max(0, Math.min(600, Math.round(snapped * 1000) / 1000));
+  }
   if (!state.mixer.snapEnabled || bypassAlt || !Number(state.mixer.gridDiv)) {
     return Math.round(clamped * 1000) / 1000;
   }
@@ -3767,7 +3877,6 @@ function snapTimeToGrid(sec, bypassAlt = false) {
   const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
   const stepSec = (60 / bpm) * Number(state.mixer.gridDiv);
   if (stepSec <= 0.005) return Math.round(clamped * 1000) / 1000;
-  if (clamped < stepSec * 0.5) return 0;
   const rel = clamped - gridOff;
   const snapped = gridOff + Math.round(rel / stepSec) * stepSec;
   return Math.max(0, Math.min(600, Math.round(snapped * 1000) / 1000));
@@ -3913,11 +4022,53 @@ function renderDawMarkers() {
         pin.className = "daw-ruler-marker";
         pin.style.left = `${pct.toFixed(2)}%`;
         pin.dataset.label = mk.name || "Marcador";
-        pin.title = `${formatTimeDaw(mk.time)} — ${mk.name}`;
-        pin.addEventListener("click", (e) => {
+        pin.title = `${formatTimeDaw(mk.time)} — ${mk.name} (Clique: ir • Arraste: mover)`;
+        let mDrag = null;
+        pin.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
           e.stopPropagation();
-          seekMixerTo(Number(mk.time || 0));
+          const lane = getTimelineLaneRect();
+          const viewDur = Math.max(0.1, getTimelineViewDuration());
+          mDrag = {
+            id: e.pointerId,
+            startX: e.clientX,
+            origTime: Number(mk.time || 0),
+            laneW: Math.max(1, lane.width),
+            viewDur,
+            moved: false,
+          };
+          pin.setPointerCapture?.(e.pointerId);
         });
+        pin.addEventListener("pointermove", (e) => {
+          if (!mDrag || e.pointerId !== mDrag.id) return;
+          const dx = e.clientX - mDrag.startX;
+          if (!mDrag.moved && Math.abs(dx) > 4) {
+            mDrag.moved = true;
+            pin.classList.add("is-dragging");
+            if (typeof pushTimelineUndo === "function") pushTimelineUndo("Mover marcador");
+          }
+          if (mDrag.moved) {
+            const rawT = Math.max(0, Math.min(mDrag.viewDur, mDrag.origTime + (dx / mDrag.laneW) * mDrag.viewDur));
+            mk.time = Math.round(snapTimeToGrid(rawT, e.altKey) * 1000) / 1000;
+            pin.style.left = `${Math.max(0, Math.min(100, (mk.time / mDrag.viewDur) * 100)).toFixed(2)}%`;
+            pin.title = `${formatTimeDaw(mk.time)} — ${mk.name}`;
+          }
+        });
+        const endMarkerDrag = (e) => {
+          if (!mDrag || (e && e.pointerId !== mDrag.id)) return;
+          const wasMoved = mDrag.moved;
+          mDrag = null;
+          pin.classList.remove("is-dragging");
+          if (wasMoved) {
+            renderDawMarkers();
+            saveDawStateToServer(true);
+          } else {
+            seekMixerTo(Number(mk.time || 0));
+          }
+        };
+        pin.addEventListener("pointerup", endMarkerDrag);
+        pin.addEventListener("pointercancel", endMarkerDrag);
         ruler.appendChild(pin);
       }
     }
@@ -4866,6 +5017,7 @@ function buildDawRuler(duration) {
   ruler.appendChild(playhead);
   tlDomCache = null;
   renderDawMarkers();
+  renderDawLoopRegion();
   const ratio = dur > 0 ? Math.max(0, Math.min(1, getCurrentMixerTime() / dur)) : 0;
   positionGlobalPlayhead(ratio);
 }
@@ -5104,8 +5256,22 @@ function positionGlobalPlayhead(ratio) {
   if (dom.playhead) dom.playhead.style.left = `${(r * 100).toFixed(3)}%`;
   if (dom.gPlayhead && window.innerWidth > 640) {
     const lane = getTimelineLaneRect();
+    const phLeft = lane.left + lane.width * r;
     dom.gPlayhead.style.display = "block";
-    dom.gPlayhead.style.left = `${(lane.left + lane.width * r).toFixed(2)}px`;
+    dom.gPlayhead.style.left = `${phLeft.toFixed(2)}px`;
+    // Smooth playhead auto-scroll while playing (yields to manual user scrolling)
+    if (state.mixer.playing && state.mixer.autoScroll && performance.now() > (state.mixer._manualScrollUntil || 0)) {
+      const tlScroll = $("daw-timeline-scroll");
+      if (tlScroll && tlScroll.scrollWidth > tlScroll.clientWidth + 4) {
+        const headW = state.mixer.tcpWidth || 296;
+        const visLaneW = Math.max(120, tlScroll.clientWidth - headW);
+        const phInLane = lane.width * r;
+        const sLeft = tlScroll.scrollLeft;
+        if (phInLane > sLeft + visLaneW * 0.88 || phInLane < sLeft + 20) {
+          tlScroll.scrollLeft = Math.max(0, phInLane - visLaneW * 0.2);
+        }
+      }
+    }
   }
 }
 
@@ -7571,25 +7737,51 @@ function bindEvents() {
   if ($("daw-ruler")) {
     const ruler = $("daw-ruler");
     let rScrub = null;
-    const seekFromRulerX = (clientX) => {
+    let rLoopDrag = null;
+    const rulerTimeAtX = (clientX) => {
       const viewDur = getTimelineViewDuration();
-      if (viewDur <= 0) return;
+      if (viewDur <= 0) return 0;
       const lane = getTimelineLaneRect();
       const ratio = Math.max(0, Math.min(1, (clientX - lane.absLeft) / Math.max(1, lane.width)));
-      seekMixerTo(ratio * viewDur);
+      return ratio * viewDur;
     };
     ruler.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
+      if (e.target.closest(".daw-ruler-marker, .daw-loop-region, .daw-playhead-handle")) return;
       e.preventDefault();
+      if (e.shiftKey) {
+        const anchorT = snapTimeToGrid(rulerTimeAtX(e.clientX), e.altKey);
+        if (typeof pushTimelineUndo === "function") pushTimelineUndo("Definir loop");
+        rLoopDrag = { id: e.pointerId, anchorT };
+        ruler.setPointerCapture?.(e.pointerId);
+        return;
+      }
       rScrub = e.pointerId;
       ruler.setPointerCapture?.(e.pointerId);
-      seekFromRulerX(e.clientX);
+      seekMixerTo(rulerTimeAtX(e.clientX));
     });
     ruler.addEventListener("pointermove", (e) => {
+      if (rLoopDrag && rLoopDrag.id === e.pointerId) {
+        const curT = snapTimeToGrid(rulerTimeAtX(e.clientX), e.altKey);
+        const lo = Math.min(rLoopDrag.anchorT, curT);
+        const hi = Math.max(rLoopDrag.anchorT, curT);
+        if (hi - lo >= 0.15) {
+          state.mixer.loopA = Math.round(lo * 1000) / 1000;
+          state.mixer.loopB = Math.round(hi * 1000) / 1000;
+          updateLoopButtons();
+        }
+        return;
+      }
       if (rScrub !== e.pointerId) return;
-      seekFromRulerX(e.clientX);
+      seekMixerTo(rulerTimeAtX(e.clientX));
     });
-    const endR = (e) => { if (rScrub === e.pointerId) rScrub = null; };
+    const endR = (e) => {
+      if (rLoopDrag && rLoopDrag.id === e.pointerId) {
+        rLoopDrag = null;
+        saveDawStateToServer(true);
+      }
+      if (rScrub === e.pointerId) rScrub = null;
+    };
     ruler.addEventListener("pointerup", endR);
     ruler.addEventListener("pointercancel", endR);
   }
@@ -10133,25 +10325,36 @@ function initFloatingFxWindow() {
     dockRes.addEventListener("pointercancel", endD);
   }
 
+  $("btn-daw-autoscroll")?.addEventListener("click", () => {
+    state.mixer.autoScroll = !state.mixer.autoScroll;
+    const btn = $("btn-daw-autoscroll");
+    if (btn) {
+      btn.classList.toggle("is-active", state.mixer.autoScroll);
+      btn.setAttribute("aria-pressed", String(state.mixer.autoScroll));
+    }
+    showToast(state.mixer.autoScroll ? "Auto-Scroll ativado" : "Auto-Scroll desativado", "info");
+  });
+
   $("btn-daw-split-track")?.addEventListener("click", () => splitSelectedTrackAtPlayhead());
   const tlScroll = $("daw-timeline-scroll");
   tlScroll?.addEventListener("wheel", (e) => {
     if (e.ctrlKey && !e.shiftKey) {
       e.preventDefault();
-      const rect = tlScroll.getBoundingClientRect();
-      const headW = state.mixer.tcpWidth || 296;
-      const laneVisibleW = Math.max(1, rect.width - headW);
-      const cursorXInLane = Math.max(0, Math.min(laneVisibleW, (e.clientX - rect.left) - headW));
-      const totalScrollableBefore = Math.max(laneVisibleW, tlScroll.scrollWidth - headW);
-      const anchorRatio = (tlScroll.scrollLeft + cursorXInLane) / totalScrollableBefore;
-      adjustTimelineZoom(e.deltaY < 0 ? 0.4 : -0.4);
-      const totalScrollableAfter = Math.max(laneVisibleW, tlScroll.scrollWidth - headW);
-      tlScroll.scrollLeft = Math.max(0, anchorRatio * totalScrollableAfter - cursorXInLane);
+      adjustTimelineZoom(e.deltaY < 0 ? 0.35 : -0.35, e.clientX);
     } else if (e.altKey || (e.ctrlKey && e.shiftKey)) {
       e.preventDefault();
-      adjustVerticalZoom(e.deltaY < 0 ? 14 : -14);
+      adjustVerticalZoom(e.deltaY < 0 ? 14 : -14, e.clientY);
+    } else if (e.shiftKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      state.mixer._manualScrollUntil = performance.now() + 2500;
+      tlScroll.scrollLeft = Math.max(0, tlScroll.scrollLeft + e.deltaY);
+    } else {
+      state.mixer._manualScrollUntil = performance.now() + 2500;
     }
   }, { passive: false });
+  tlScroll?.addEventListener("pointerdown", () => {
+    state.mixer._manualScrollUntil = performance.now() + 2500;
+  }, { passive: true });
 
   document.querySelectorAll("[data-vsti-kind]").forEach((tabBtn) => {
     tabBtn.addEventListener("click", () => {
@@ -10894,7 +11097,22 @@ function refreshAllTrackWaveforms() {
   }
 }
 
-function adjustTimelineZoom(delta) {
+function adjustTimelineZoom(delta, anchorClientX = null) {
+  const tlScroll = $("daw-timeline-scroll");
+  const headW = state.mixer.tcpWidth || 296;
+  const oldViewDur = Math.max(1, getTimelineViewDuration());
+  let cursorXInLane = 0;
+  let anchorTimeSec = null;
+  if (tlScroll) {
+    const rect = tlScroll.getBoundingClientRect();
+    const laneVisW = Math.max(1, rect.width - headW);
+    cursorXInLane = anchorClientX !== null
+      ? Math.max(0, Math.min(laneVisW, (anchorClientX - rect.left) - headW))
+      : laneVisW * 0.5;
+    const oldLaneW = Math.max(laneVisW, tlScroll.scrollWidth - headW);
+    anchorTimeSec = ((tlScroll.scrollLeft + cursorXInLane) / oldLaneW) * oldViewDur;
+  }
+
   state.mixer.timelineZoom = Math.max(0.25, Math.min(8.0, Math.round(((state.mixer.timelineZoom || 1.0) + delta) * 100) / 100));
   const inner = $("daw-timeline-inner");
   if (inner) inner.style.setProperty("--tl-width", `${Math.max(100, Math.round(state.mixer.timelineZoom * 100))}%`);
@@ -10902,9 +11120,25 @@ function adjustTimelineZoom(delta) {
   const dur = getMasterDuration();
   buildDawRuler(dur);
   refreshAllTrackWaveforms();
+
+  if (tlScroll && anchorTimeSec !== null) {
+    const newViewDur = Math.max(1, getTimelineViewDuration());
+    const rect = tlScroll.getBoundingClientRect();
+    const laneVisW = Math.max(1, rect.width - headW);
+    const newLaneW = Math.max(laneVisW, tlScroll.scrollWidth - headW);
+    const targetX = (anchorTimeSec / newViewDur) * newLaneW;
+    tlScroll.scrollLeft = Math.max(0, targetX - cursorXInLane);
+  }
 }
 
-function adjustVerticalZoom(deltaPx) {
+function adjustVerticalZoom(deltaPx, anchorClientY = null) {
+  const tlScroll = $("daw-timeline-scroll");
+  const oldScrollH = tlScroll ? Math.max(1, tlScroll.scrollHeight) : 1;
+  const oldScrollTop = tlScroll ? tlScroll.scrollTop : 0;
+  const cursorY = (tlScroll && anchorClientY !== null)
+    ? Math.max(0, Math.min(tlScroll.clientHeight, anchorClientY - tlScroll.getBoundingClientRect().top))
+    : (tlScroll ? tlScroll.clientHeight * 0.5 : 0);
+
   state.mixer.trackHeight = Math.max(72, Math.min(200, Math.round((state.mixer.trackHeight || 96) + deltaPx)));
   const panel = $("mixer-panel");
   if (panel) panel.style.setProperty("--track-h", `${state.mixer.trackHeight}px`);
@@ -10914,6 +11148,9 @@ function adjustVerticalZoom(deltaPx) {
       t.stripEl.style.height = `${state.mixer.trackHeight}px`;
       t.stripEl.style.minHeight = `${state.mixer.trackHeight}px`;
     }
+  }
+  if (tlScroll && _dawTimeline) {
+    tlScroll.scrollTop = _dawTimeline.computeCursorAnchoredScroll(oldScrollTop, cursorY, oldScrollH, tlScroll.scrollHeight);
   }
   requestAnimationFrame(refreshAllTrackWaveforms);
 }
