@@ -2548,6 +2548,13 @@
       <p class="muted-sm" style="margin:6px 0 10px;">
         Dica: os <strong>FX em Tempo Real</strong> (Drive, Comp, Delay, Reverb e EQ) já funcionam no PC e no navegador. Os plugins <code>.vst3</code> nativos rodam via <code>pedalboard</code> no app para PC e permitem renderizar a faixa preservando o backup original.
       </p>
+      <div id="vst-diag-box" class="vst-diag-box hidden">
+        <div class="vst-diag-head">
+          <strong id="vst-diag-summary">Diagnóstico VST3</strong>
+          <button type="button" id="btn-vst-clear-quarantine" class="btn btn-ghost btn-xs">Limpar Quarentena</button>
+        </div>
+        <div id="vst-diag-details" class="muted-sm"></div>
+      </div>
       <div id="vst-plugins-list" class="vst-plugins-list">
         <p class="empty-state">Clique em Escanear para listar seus plugins .vst3 instalados.</p>
       </div>
@@ -2613,7 +2620,23 @@
           <div class="vst-controls-row">
             <select id="fx-win-vst-select" class="compact-select" style="flex:1;"></select>
             <button type="button" id="btn-fx-win-vst-load" class="btn btn-secondary btn-xs">Carregar</button>
+            <button type="button" id="btn-fx-win-vst-add-slot" class="btn btn-secondary btn-xs" title="Adicionar este plugin na cadeia da faixa">+ Cadeia</button>
             <button type="button" id="btn-fx-win-vst-editor" class="btn btn-secondary btn-xs" title="Abre a janela original do plugin VST3">Abrir Interface</button>
+          </div>
+          <div class="vst-preset-row">
+            <select id="fx-win-vst-preset-select" class="compact-select" style="flex:1;"><option value="">— Presets do usuário —</option></select>
+            <button type="button" id="btn-fx-win-vst-preset-load" class="btn btn-ghost btn-xs">Carregar Preset</button>
+            <button type="button" id="btn-fx-win-vst-preset-save" class="btn btn-ghost btn-xs">Salvar Preset</button>
+          </div>
+          <div id="fx-win-vst-chain-box" class="vst-chain-box">
+            <div class="daw-fw-sec-title" style="display:flex;align-items:center;justify-content:space-between;">
+              <span>Cadeia VST3 da Faixa (não-destrutiva • c/ PDC)</span>
+              <span id="fx-win-vst-pdc-total" class="vst-pdc-badge hidden">PDC 0 smp</span>
+            </div>
+            <div id="fx-win-vst-chain-list" class="vst-chain-list"><small class="muted-sm">Nenhum plugin inserido na cadeia desta faixa.</small></div>
+            <div class="vst-controls-row" style="margin-top:6px;">
+              <button type="button" id="btn-fx-win-vst-apply-chain" class="btn btn-primary btn-xs">Aplicar Cadeia (c/ PDC)</button>
+            </div>
           </div>
           <div id="fx-win-vst-params" class="vst-params-grid hidden"></div>
           <div class="daw-fw-section" style="margin-top:8px;">
