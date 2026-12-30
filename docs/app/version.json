@@ -1,7 +1,7 @@
 {
-  "version": "5.18.0",
-  "tag": "v5.18.0",
-  "notes": "Reforma da DAW — Etapas 2 e 3 (v5.18.0): novo motor de tempo único ancorado em AudioContext.currentTime (daw_engine.js) com playback WebAudio sample-accurate e callback VST3 lock-free; nova arquitetura de Timeline (daw_timeline.js) com Desfazer/Refazer completo (Ctrl+Z/Y), seleção múltipla e caixa Marquee, arraste entre faixas sem recarregar, barra de loop A–B arrastável na régua (Shift+Arraste), marcadores móveis, zoom horizontal/vertical centrado no cursor, auto-scroll, fades/crossfades não-destrutivos (reprodução e exportação) e culling de viewport.",
-  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.18.0/musique-update.zip",
-  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.18.0/Musique-Setup.exe"
+  "version": "5.19.0",
+  "tag": "v5.19.0",
+  "notes": "Reforma da DAW — Etapa 4: Funções Essenciais (v5.19.0): Salvar Como (Ctrl+Shift+S), backup automático meta.backup.json, migração v2 não-destrutiva, autosave (30s) e recuperação de crash; exportação de Stems Processados em ZIP e fórmula de compasso real no MIDI de tempo; contagem (Count-in) e compensação de latência na gravação; barramentos auxiliares (AUX A Reverb / AUX B Delay) e Sends por faixa no Mixer; e motor de Automação não-destrutiva (daw_automation.js) para Volume, Pan e FX com Undo/Redo.",
+  "download_url": "https://github.com/GustaLopess/musique/releases/download/v5.19.0/musique-update.zip",
+  "setup_url": "https://github.com/GustaLopess/musique/releases/download/v5.19.0/Musique-Setup.exe"
 }

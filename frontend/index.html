@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.18.0" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.18.0" />
-  <link rel="stylesheet" href="/static/styles.css?v=5.18.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.18.0";</script>
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=5.19.0" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=5.19.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.19.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.19.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="/static/icon-512.png?v=5.18.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="/static/icon-512.png?v=5.19.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -1380,7 +1380,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.18.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.19.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1466,7 +1466,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.18.0</h3>
+                  <h3>Novidades da v5.19.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1722,8 +1722,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.18.0</span>
+            <span class="mode-badge">v5.19.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Salvar Como, Autosave &amp; Recuperação de Crash:</strong> novo menu <code>File → Salvar Como...</code> (<code>Ctrl+Shift+S</code>), backup automático <code>meta.backup.json</code>, migração não-destrutiva para schema v2, autosave periódico (30 s) e recuperação após fechamento inesperado.</li>
+            <li><strong>Exportação de Stems Processados (ZIP):</strong> renderize cada faixa ativa separadamente com clipes, trims, fades, volume e EQ no formato e taxa de amostragem escolhidos, além de exportar fórmula de compasso real no MIDI de tempo.</li>
+            <li><strong>Contagem (Count-in) &amp; Compensação de Latência REC:</strong> configure 1 ou 2 compassos de contagem antes da gravação (com overlay visual e clique de metrônomo) e compensação manual ou automática de latência.</li>
+            <li><strong>Aux Buses &amp; Sends no Mixer:</strong> dois barramentos auxiliares (<code>AUX A • Reverb</code> e <code>AUX B • Delay</code>) com medidor VU e controles individuais de Send <code>A</code>/<code>B</code> em cada faixa.</li>
+            <li><strong>Automação Não-Destrutiva (<code>A</code>):</strong> novo módulo <code>daw_automation.js</code> com faixas expansíveis para <code>Volume</code>, <code>Pan</code>, <code>FX Filtro</code>, <code>Drive</code>, <code>Delay</code>, <code>Reverb</code> e <code>Comp</code>, totalmente integrada ao Undo/Redo.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.18.0</span>
           </div>
           <ul>
             <li><strong>Base de Áudio &amp; Tempo Único (Etapa 2):</strong> novo módulo <code>daw_engine.js</code> com relógio único ancorado em <code>AudioContext.currentTime</code>, playback WebAudio sample-accurate, suporte real a fórmulas de compasso (<code>3/4</code>, <code>6/8</code>, <code>5/4</code>) e callback de áudio em tempo real <strong>lock-free</strong> em <code>realtime_engine.py</code>.</li>
@@ -2755,10 +2767,10 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/static/daw_engine.js?v=5.18.0"></script>
-  <script src="/static/daw_timeline.js?v=5.18.0"></script>
-  <script src="/static/daw_automation.js?v=5.18.0"></script>
-  <script src="/static/app.js?v=5.18.0"></script>
-  <script src="/static/studio_pro.js?v=5.18.0"></script>
+  <script src="/static/daw_engine.js?v=5.19.0"></script>
+  <script src="/static/daw_timeline.js?v=5.19.0"></script>
+  <script src="/static/daw_automation.js?v=5.19.0"></script>
+  <script src="/static/app.js?v=5.19.0"></script>
+  <script src="/static/studio_pro.js?v=5.19.0"></script>
 </body>
 </html>

@@ -98,6 +98,7 @@
       key_root: 0,
       scale: "major",
       count_in_bars: 0,
+      rec_latency_ms: 0,
     },
     selectedTrackKey: "",
     scaleLock: true,
@@ -3133,6 +3134,44 @@
     mast.append(mTop, mMid, mFoot);
     box.appendChild(mast);
 
+    // Aux Buses (Reverb & Delay)
+    const buses = app().getAuxBuses?.() || {};
+    [["bus_a", "AUX A", "#818cf8"], ["bus_b", "AUX B", "#38bdf8"]].forEach(([bid, lbl, bCol]) => {
+      const bc = buses[bid];
+      if (!bc) return;
+      const bs = document.createElement("div"); bs.className = "reaper-strip aux-bus";
+      bs.style.setProperty("--track-color", bCol);
+      const bTop = document.createElement("div"); bTop.className = "reaper-strip-top";
+      const bBadge = document.createElement("span"); bBadge.className = "badge"; bBadge.style.padding = "1px 6px"; bBadge.style.fontSize = "0.56rem"; bBadge.textContent = bc.kind === "reverb" ? "REV" : "DLY";
+      const bMute = document.createElement("button"); bMute.type = "button"; bMute.className = `ms-btn${bc.muted ? " active-mute" : ""}`; bMute.textContent = "M";
+      bMute.title = `Silenciar ${bc.label}`;
+      bMute.addEventListener("click", () => {
+        bc.muted = !bc.muted;
+        bMute.classList.toggle("active-mute", Boolean(bc.muted));
+        app().setAuxBusParam?.(bid, { muted: bc.muted });
+      });
+      const bVal = document.createElement("span"); bVal.className = "reaper-strip-db"; bVal.textContent = fmtMixerDb(bc.volume ?? 0.6);
+      bTop.append(bBadge, bMute, bVal);
+      const bMid = document.createElement("div"); bMid.className = "reaper-strip-mid";
+      const bVuWrap = document.createElement("div"); bVuWrap.className = "reaper-strip-vu stereo";
+      const bVuCol = document.createElement("div"); bVuCol.className = "reaper-vu-col";
+      const bVuFill = document.createElement("div"); bVuFill.className = "reaper-strip-vu-fill"; bVuFill.id = `aux-vu-${bid}`;
+      bVuCol.appendChild(bVuFill); bVuWrap.appendChild(bVuCol);
+      const bFader = createStudioFader({
+        value: bc.volume ?? 0.6,
+        defaultValue: 0.6,
+        color: bCol,
+        onChange: (nv) => {
+          bVal.textContent = fmtMixerDb(nv);
+          app().setAuxBusParam?.(bid, { volume: nv });
+        },
+      });
+      bMid.append(makeDbScaleEl(), bFader.el, bVuWrap);
+      const bFoot = document.createElement("div"); bFoot.className = "reaper-strip-foot"; bFoot.textContent = lbl;
+      bs.append(bTop, bMid, bFoot);
+      box.appendChild(bs);
+    });
+
     tracks.forEach((t, idx) => {
       const chColor = t.color || "#e89c4f";
       const ch = document.createElement("div");
@@ -3247,7 +3286,25 @@
       fn.append(fdot, ftxt);
       const fnum = document.createElement("span"); fnum.className = "reaper-strip-num"; fnum.textContent = String(idx + 1).padStart(2, "0");
       foot.append(fn, fnum);
-      ch.append(top, mid, foot);
+      const sendsRow = document.createElement("div");
+      sendsRow.className = "reaper-strip-sends";
+      sendsRow.title = "Sends auxiliares (A = Reverb • B = Delay)";
+      [["bus_a", "A"], ["bus_b", "B"]].forEach(([bid, shortLbl]) => {
+        const lblS = document.createElement("label");
+        lblS.className = "send-mini";
+        const sp = document.createElement("span"); sp.textContent = shortLbl;
+        const inp = document.createElement("input");
+        inp.type = "range"; inp.min = "0"; inp.max = "1"; inp.step = "0.02";
+        inp.value = String((t.sends && t.sends[bid]) || 0);
+        inp.addEventListener("pointerdown", (e) => e.stopPropagation());
+        inp.addEventListener("input", (e) => {
+          e.stopPropagation();
+          app().setTrackSend?.(t.key, bid, Number(inp.value));
+        });
+        lblS.append(sp, inp);
+        sendsRow.appendChild(lblS);
+      });
+      ch.append(top, sendsRow, mid, foot);
       ch._syncRefs = { mBtn, sBtn, armBtn, fxBtn, val, panKnob: pk, panTxt, fader, fmtPan };
       t.consoleStripEl = ch;
       box.appendChild(ch);
@@ -3696,6 +3753,7 @@
         const act = item.dataset.raction;
         closeAll();
         if (act === "save") app().saveDawStateToServer?.(false);
+        else if (act === "save-as") app().saveDawProjectAs?.();
         else if (act === "export") $("btn-daw-export-open")?.click();
         else if (act === "close") $("btn-mixer-close")?.click();
         else if (act === "undo") app().undoTimeline?.();
@@ -3955,6 +4013,15 @@
       loadAudioDevices(false);
       loadMidiConfigUI();
       $("daw-project-config-panel")?.classList.toggle("hidden");
+      if ($("proj-cfg-countin")) $("proj-cfg-countin").value = String(pro.projectConfig.count_in_bars || 0);
+      if ($("proj-cfg-rec-latency")) {
+        $("proj-cfg-rec-latency").value = String(pro.projectConfig.rec_latency_ms || 0);
+        const ctx = app().state?.mixer?.audioCtx;
+        if (ctx) {
+          const estMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
+          $("proj-cfg-rec-latency").title = `0 = automático (~${estMs} ms detectado no driver atual)`;
+        }
+      }
     });
     $("btn-proj-cfg-save")?.addEventListener("click", async () => {
       pro.projectConfig.sample_rate = Number($("proj-cfg-sr")?.value || 48000);
@@ -3962,6 +4029,8 @@
       pro.projectConfig.time_sig = $("proj-cfg-sig")?.value || "4/4";
       pro.projectConfig.key_root = Number($("proj-cfg-root")?.value || 0);
       pro.projectConfig.scale = $("proj-cfg-scale")?.value || "major";
+      pro.projectConfig.count_in_bars = Math.max(0, Math.min(2, Number($("proj-cfg-countin")?.value || 0)));
+      pro.projectConfig.rec_latency_ms = Math.max(-200, Math.min(400, Number($("proj-cfg-rec-latency")?.value || 0)));
       saveMidiConfigUI();
       await saveAudioSettings("proj-cfg");
       updateLcd(); renderPianoRoll(); renderChordHelper();

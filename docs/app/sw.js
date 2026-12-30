@@ -1,10 +1,11 @@
-const CACHE_NAME = "musique-shell-v5.18.0";
+const CACHE_NAME = "musique-shell-v5.19.0";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
   "/static/styles.css",
   "/static/daw_engine.js",
   "/static/daw_timeline.js",
+  "/static/daw_automation.js",
   "/static/app.js",
   "/static/studio_pro.js",
   "/static/favicon.png",

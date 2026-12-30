@@ -170,6 +170,11 @@ const state = {
     selectedTrackKey: "",
     selectedClip: null,
     selectedClips: [],
+    buses: {
+      bus_a: { label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" },
+      bus_b: { label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" },
+    },
+    auxBusNodes: null,
     metronomeEnabled: false,
     metronomeTimer: null,
     metronomeBeat: 0,
@@ -317,10 +322,138 @@ function findActiveClipAt(track, globalTime) {
 const _dawEngine = window.MusiqueDawEngine || null;
 const _dawTimebase = _dawEngine?.Timebase || null;
 const _dawTimeline = window.MusiqueDawTimeline || null;
+const _dawAuto = window.MusiqueDawAutomation || null;
 const _dawSelection = _dawTimeline ? new _dawTimeline.SelectionManager() : null;
 const _dawHistory = _dawTimeline ? new _dawTimeline.DawHistory(80) : null;
 const _dawTransport = _dawEngine ? new _dawEngine.DawTransport(() => state.mixer.audioCtx) : null;
 const _dawPlayback = _dawEngine ? new _dawEngine.DawBufferPlayback() : null;
+
+function applyTrackAutomationAt(t, curSec, anySolo, master) {
+  if (!_dawAuto || !t?.automation || t.automation.enabled === false) return;
+  const lanes = t.automation.lanes || {};
+  const keys = Object.keys(lanes);
+  if (!keys.length) return;
+  const audible = anySolo ? (t.solo && !t.muted) : !t.muted;
+  for (const param of keys) {
+    const pts = lanes[param];
+    if (!Array.isArray(pts) || !pts.length) continue;
+    const val = _dawAuto.evaluateAutomation(pts, curSec);
+    if (val === null || !Number.isFinite(val)) continue;
+    if (param === "volume" && t.gainNode) {
+      const clipGain = (!t._usingBuffer && t._activeClip) ? Math.max(0, Math.min(2, Number(t._activeClip.gain ?? 1))) : 1;
+      smoothParam(t.gainNode.gain, audible ? Math.max(0, Math.min(2, val * master * clipGain)) : 0, 0.02);
+    } else if (param === "pan" && t.panNode) {
+      smoothParam(t.panNode.pan, Math.max(-1, Math.min(1, val)), 0.02);
+    } else if (t.fxNodes) {
+      if (param === "fx.filter" && t.fxNodes.lpFilter) {
+        const fNorm = Math.max(0.05, Math.min(1, val));
+        smoothParam(t.fxNodes.lpFilter.frequency, 300 * Math.pow(20000 / 300, fNorm), 0.025);
+      } else if (param === "fx.drive" && t.fxNodes.driveNode) {
+        if (Math.abs(val - (t._lastAutoDrive ?? -1)) > 0.02) {
+          t._lastAutoDrive = val;
+          t.fxNodes.driveNode.curve = makeDriveCurve(val);
+        }
+      } else if (param === "fx.delay" && t.fxNodes.delayWet) {
+        smoothParam(t.fxNodes.delayWet.gain, Math.max(0, Math.min(0.65, val)), 0.025);
+        if (t.fxNodes.delayFeedback) smoothParam(t.fxNodes.delayFeedback.gain, val > 0.01 ? 0.34 : 0, 0.03);
+      } else if (param === "fx.reverb") {
+        if (val > 0.01 && !t.fxNodes.reverbWet) ensureTrackReverb(t.fxNodes, val);
+        if (t.fxNodes.reverbWet) smoothParam(t.fxNodes.reverbWet.gain, Math.max(0, Math.min(0.85, val)), 0.025);
+      } else if (param === "fx.comp" && t.fxNodes.compNode) {
+        const amt = Math.max(0, Math.min(1, val));
+        smoothParam(t.fxNodes.compNode.threshold, -amt * 30, 0.025);
+        smoothParam(t.fxNodes.compNode.ratio, 1 + amt * 11, 0.025);
+      }
+    }
+  }
+}
+
+function drawAutomationCanvas(track) {
+  if (!_dawAuto || !track?.autoCanvasEl) return;
+  const canvas = track.autoCanvasEl;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(80, Math.floor(rect.width || canvas.clientWidth || 400));
+  const h = Math.max(36, Math.floor(rect.height || canvas.clientHeight || 50));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+
+  const auto = track.automation || _dawAuto.normalizeAutomation(null);
+  const param = auto.activeParam || "volume";
+  const spec = _dawAuto.getParamSpec(param);
+  const pts = Array.isArray(auto.lanes[param]) ? auto.lanes[param] : [];
+  const dur = Math.max(1, getTimelineViewDuration());
+  const padY = 6;
+  const usableH = Math.max(10, h - padY * 2);
+  const valToY = (v) => padY + (1 - (Math.max(spec.min, Math.min(spec.max, v)) - spec.min) / Math.max(1e-6, spec.max - spec.min)) * usableH;
+
+  // Center guide line
+  const defY = valToY(spec.defaultVal);
+  ctx.strokeStyle = "rgba(255,255,255,0.1)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(0, defY);
+  ctx.lineTo(w, defY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (!pts.length) {
+    ctx.fillStyle = "rgba(255,255,255,0.38)";
+    ctx.font = "11px monospace";
+    ctx.fillText(`Clique para criar pontos de automação (${spec.label})`, 10, h / 2 + 4);
+    return;
+  }
+
+  ctx.strokeStyle = auto.enabled !== false ? "#22d3ee" : "rgba(148,163,184,0.5)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const y0 = valToY(pts[0].value);
+  ctx.moveTo(0, y0);
+  for (const p of pts) {
+    ctx.lineTo((p.time / dur) * w, valToY(p.value));
+  }
+  ctx.lineTo(w, valToY(pts[pts.length - 1].value));
+  ctx.stroke();
+
+  // Fill subtly beneath curve
+  ctx.lineTo(w, h);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+  ctx.fillStyle = auto.enabled !== false ? "rgba(34,211,238,0.11)" : "rgba(148,163,184,0.06)";
+  ctx.fill();
+
+  for (const p of pts) {
+    const px = (p.time / dur) * w;
+    const py = valToY(p.value);
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0891b2";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function toggleTrackAutomationLane(track) {
+  if (!_dawAuto || !track) return;
+  if (!track.automation) track.automation = _dawAuto.normalizeAutomation(null);
+  track.automation.expanded = !track.automation.expanded;
+  if (track.autoLaneEl) {
+    track.autoLaneEl.classList.toggle("hidden", !track.automation.expanded);
+  }
+  track.stripEl?.classList.toggle("has-auto-expanded", track.automation.expanded);
+  if (track.autoBtn) {
+    track.autoBtn.classList.toggle("is-active", track.automation.expanded);
+  }
+  if (track.automation.expanded) {
+    requestAnimationFrame(() => drawAutomationCanvas(track));
+  }
+}
 
 function captureTimelineSnapshot() {
   return {
@@ -355,6 +488,7 @@ function captureTimelineSnapshot() {
       loopReps: Number(t.loopReps || 1),
       eqGains: Array.isArray(t.eqGains) ? t.eqGains.slice() : [0, 0, 0],
       fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
+      automation: t.automation ? JSON.parse(JSON.stringify(t.automation)) : null,
     })),
   };
 }
@@ -380,6 +514,7 @@ function pushTimelineUndo(label) {
   if (!_dawHistory || !state.mixer.folder) return;
   _dawHistory.push(label, captureTimelineSnapshot());
   syncUndoRedoButtons();
+  markDawDirty();
 }
 
 function restoreTimelineSnapshot(snap) {
@@ -402,6 +537,13 @@ function restoreTimelineSnapshot(snap) {
     t.loopReps = Number(st.loopReps || t.loopReps || 1);
     if (Array.isArray(st.eqGains)) t.eqGains = st.eqGains.slice();
     if (st.fx) t.fx = Object.assign({}, st.fx);
+    if (st.automation && _dawAuto) {
+      t.automation = _dawAuto.normalizeAutomation(st.automation);
+      if (t.autoLaneEl) t.autoLaneEl.classList.toggle("hidden", !t.automation.expanded);
+      t.stripEl?.classList.toggle("has-auto-expanded", Boolean(t.automation.expanded));
+      if (t.autoBtn) t.autoBtn.classList.toggle("is-active", Boolean(t.automation.expanded));
+      drawAutomationCanvas(t);
+    }
 
     const isVirtual = t.kind === "midi" || t.kind === "drums";
     if (isVirtual) {
@@ -2678,6 +2820,111 @@ function selectAllTimelineClips() {
   showToast(`${all.length} clipe(s) selecionado(s).`, "info");
 }
 
+function ensureAuxBuses() {
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
+  if (state.mixer.auxBusNodes) return state.mixer.auxBusNodes;
+  const master = ensureMasterBus() || ctx.destination;
+  const buses = state.mixer.buses || {
+    bus_a: { label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" },
+    bus_b: { label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" },
+  };
+  state.mixer.buses = buses;
+
+  // Bus A: Stereo Reverb Hall (synthesized 1.8s impulse)
+  const revIn = ctx.createGain();
+  const revConv = ctx.createConvolver();
+  try {
+    const sr = ctx.sampleRate || 44100;
+    const len = Math.floor(sr * 1.8);
+    const imp = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = imp.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+    }
+    revConv.buffer = imp;
+  } catch {}
+  const revRet = ctx.createGain();
+  revRet.gain.value = buses.bus_a?.muted ? 0 : Number(buses.bus_a?.volume ?? 0.65);
+  const revAn = ctx.createAnalyser();
+  revAn.fftSize = 256;
+  revIn.connect(revConv);
+  revConv.connect(revRet);
+  revRet.connect(revAn);
+  revAn.connect(master);
+
+  // Bus B: Stereo Feedback Delay
+  const dlyIn = ctx.createGain();
+  const dlyNode = ctx.createDelay(1.5);
+  dlyNode.delayTime.value = 0.32;
+  const dlyFb = ctx.createGain();
+  dlyFb.gain.value = 0.34;
+  const dlyRet = ctx.createGain();
+  dlyRet.gain.value = buses.bus_b?.muted ? 0 : Number(buses.bus_b?.volume ?? 0.55);
+  const dlyAn = ctx.createAnalyser();
+  dlyAn.fftSize = 256;
+  dlyIn.connect(dlyNode);
+  dlyNode.connect(dlyFb);
+  dlyFb.connect(dlyNode);
+  dlyNode.connect(dlyRet);
+  dlyRet.connect(dlyAn);
+  dlyAn.connect(master);
+
+  state.mixer.auxBusNodes = {
+    bus_a: { input: revIn, effect: revConv, returnGain: revRet, analyser: revAn, vuBuf: null },
+    bus_b: { input: dlyIn, effect: dlyNode, feedback: dlyFb, returnGain: dlyRet, analyser: dlyAn, vuBuf: null },
+  };
+  return state.mixer.auxBusNodes;
+}
+
+function connectTrackAuxSends(track) {
+  if (!track || !track.analyser) return;
+  const ctx = ensureAudioContext();
+  const aux = ensureAuxBuses();
+  if (!ctx || !aux) return;
+  if (track.sendNodes) {
+    Object.values(track.sendNodes).forEach((nd) => { try { nd?.disconnect?.(); } catch {} });
+  }
+  const sends = Object.assign({ bus_a: 0, bus_b: 0 }, track.sends || {});
+  track.sends = sends;
+  const sendA = ctx.createGain();
+  sendA.gain.value = Math.max(0, Math.min(1, Number(sends.bus_a || 0)));
+  const sendB = ctx.createGain();
+  sendB.gain.value = Math.max(0, Math.min(1, Number(sends.bus_b || 0)));
+  track.analyser.connect(sendA);
+  sendA.connect(aux.bus_a.input);
+  track.analyser.connect(sendB);
+  sendB.connect(aux.bus_b.input);
+  track.sendNodes = { bus_a: sendA, bus_b: sendB };
+}
+
+function getAuxBuses() {
+  return state.mixer.buses || {
+    bus_a: { label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" },
+    bus_b: { label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" },
+  };
+}
+
+function setTrackSend(trackKey, busId, value) {
+  const tr = state.mixer.tracks.find((t) => t.key === trackKey);
+  if (!tr) return;
+  if (!tr.sends) tr.sends = { bus_a: 0, bus_b: 0 };
+  tr.sends[busId] = Math.max(0, Math.min(1, Number(value) || 0));
+  applyMixerVolumes();
+  markDawDirty();
+}
+
+function setAuxBusParam(busId, patch = {}) {
+  const buses = getAuxBuses();
+  if (!buses[busId]) return;
+  Object.assign(buses[busId], patch);
+  state.mixer.buses = buses;
+  applyMixerVolumes();
+  markDawDirty();
+}
+
 function hydrateEmptyTrackWithAudio(targetTrack, filename, initialClips, peaksCopy) {
   if (!targetTrack || !filename || !state.mixer.folder) return false;
   const folderRef = state.mixer.folder;
@@ -2775,6 +3022,9 @@ function hydrateEmptyTrackWithAudio(targetTrack, filename, initialClips, peaksCo
   syncLegacyClipProps(targetTrack);
   targetTrack.peaks = Array.isArray(peaksCopy) && peaksCopy.length ? peaksCopy.slice() : [];
   targetTrack.stripEl?.classList.remove("is-empty-track");
+  if (targetTrack.analyser) {
+    try { connectTrackAuxSends(targetTrack); } catch {}
+  }
 
   if (targetTrack.waveColEl) {
     const clipsLayer = document.createElement("div");
@@ -4458,6 +4708,7 @@ function collectCurrentDawState() {
     grid_offset: Math.max(0, Math.round(Number(state.mixer.gridOffset || 0) * 1000) / 1000),
     project_config: window.MusiqueStudioPro ? window.MusiqueStudioPro.getProjectConfig() : null,
     markers: [...(state.mixer.markers || [])],
+    buses: Object.assign({}, getAuxBuses()),
     tracks: state.mixer.tracks.map((t) => ({
       key: t.key,
       kind: t.kind || (t.empty ? "empty" : "audio"),
@@ -4472,8 +4723,10 @@ function collectCurrentDawState() {
       pan: t.pan || 0,
       muted: Boolean(t.muted),
       solo: Boolean(t.solo),
+      sends: Object.assign({ bus_a: 0, bus_b: 0 }, t.sends || {}),
       eq: [...(t.eqGains || [0, 0, 0])],
       fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
+      automation: t.automation ? JSON.parse(JSON.stringify(t.automation)) : undefined,
       instrument: t.instrument,
       octave: t.octave,
       bars: t.bars,
@@ -4488,6 +4741,152 @@ function collectCurrentDawState() {
 }
 
 let pendingTrackUploadReplaceKey = "";
+
+const DAW_RECOVERY_PREFIX = "musique_daw_recovery_";
+let _dawDirtyTimer = null;
+let _dawAutosaveInterval = null;
+
+function markDawDirty() {
+  if (!state.mixer.folder) return;
+  state.mixer._dirty = true;
+  clearTimeout(_dawDirtyTimer);
+  const folderRef = state.mixer.folder;
+  _dawDirtyTimer = setTimeout(() => {
+    if (!state.mixer.folder || state.mixer.folder !== folderRef || !state.mixer._dirty) return;
+    try {
+      localStorage.setItem(`${DAW_RECOVERY_PREFIX}${folderRef}`, JSON.stringify({
+        savedAt: Date.now(),
+        folder: folderRef,
+        daw_state: collectCurrentDawState(),
+      }));
+    } catch {}
+  }, 1200);
+}
+
+function startDawAutosaveTimer() {
+  stopDawAutosaveTimer();
+  _dawAutosaveInterval = setInterval(() => {
+    if (state.mixer.folder && state.mixer._dirty && !state.mixer.recording) {
+      saveDawStateToServer(true);
+    }
+  }, 30000);
+}
+
+function stopDawAutosaveTimer() {
+  clearTimeout(_dawDirtyTimer);
+  _dawDirtyTimer = null;
+  if (_dawAutosaveInterval) {
+    clearInterval(_dawAutosaveInterval);
+    _dawAutosaveInterval = null;
+  }
+}
+
+async function saveDawProjectAs() {
+  if (!state.mixer.folder) {
+    showToast("Abra um projeto antes de usar Salvar Como.", "info");
+    return false;
+  }
+  const curTitle = $("mixer-title")?.textContent?.trim() || state.mixer.folder;
+  const newName = await appPrompt("Nome da nova cópia do projeto:", `${curTitle} (Cópia)`, {
+    title: "Salvar Projeto Como",
+    placeholder: "Ex.: Minha Musica v2",
+    okText: "Salvar Cópia",
+  });
+  if (newName === null || !newName.trim()) return false;
+  const stemsPayload = state.mixer.tracks.map((t) => ({
+    key: t.key,
+    kind: t.kind || (t.empty ? "empty" : "audio"),
+    label: t.label || t.key,
+    filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
+    empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
+    offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
+    trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
+    trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
+    clips: (!t.empty && t.kind !== "midi" && t.kind !== "drums") ? serializeTrackClips(t) : undefined,
+    instrument: t.instrument,
+    octave: t.octave,
+    bars: t.bars,
+    loop_reps: t.loopReps,
+    vsti_path: t.vstiPath || "",
+    vst_state_key: t.vstStateKey || t.key || "",
+    notes: t.kind === "midi" ? normalizeMidiNotes(t.notes) : undefined,
+    pattern: t.kind === "drums" ? t.pattern : undefined,
+    swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
+  }));
+  try {
+    const res = await apiJson("/api/daw/project/save-as", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        new_name: newName.trim().slice(0, 80),
+        daw_state: collectCurrentDawState(),
+        stems: stemsPayload,
+        markers: state.mixer.markers || [],
+      }),
+    });
+    if (res?.stems) {
+      await loadLibrary();
+      openMixer(res.stems);
+      showToast(`Projeto salvo como "${newName.trim()}"!`, "success");
+      return true;
+    }
+  } catch (err) {
+    showToast(err.message || "Erro ao duplicar projeto.", "error");
+  }
+  return false;
+}
+
+async function exportProcessedStems(triggerBtn = null) {
+  if (!state.mixer.folder || !state.mixer.tracks.length) return;
+  const fmt = $("exp-lossless-fmt")?.value || "wav24";
+  const sr = Number($("exp-lossless-sr")?.value || 48000);
+  const btn = triggerBtn || $("btn-exp-stems");
+  const prev = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Renderizando stems..."; }
+  const anySolo = state.mixer.tracks.some((t) => t.solo);
+  const tracks = state.mixer.tracks.filter((t) => !t.empty && t.filename).map((t) => ({
+    filename: t.filename,
+    volume: t.volume,
+    offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
+    trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
+    trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
+    clips: serializeTrackClips(t),
+    pan: t.pan ?? 0,
+    solo: Boolean(t.solo),
+    muted: anySolo ? !(t.solo && !t.muted) : t.muted,
+    eq: [...(t.eqGains || [0, 0, 0])],
+  }));
+  try {
+    const res = await fetch("/api/mixer/export-stems", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        tracks,
+        output_format: fmt,
+        sample_rate: sr,
+      }),
+    });
+    if (!res.ok) {
+      let msg = "Erro ao exportar stems.";
+      try { msg = (await res.json()).detail || msg; } catch {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(state.mixer.folder || "musique").replace(/[^\w.-]+/g, "_")}_stems_${fmt}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    showToast("Stems processados exportados (ZIP)!", "success");
+  } catch (err) {
+    showToast(err.message || "Falha ao exportar stems.", "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prev || "Exportar Stems (ZIP)"; }
+  }
+}
 
 async function saveDawStateToServer(silent = false) {
   if (!state.mixer.folder) return false;
@@ -4526,6 +4925,8 @@ async function saveDawStateToServer(silent = false) {
       const idx = state.library.stems.findIndex((s) => s.folder === res.stems.folder);
       if (idx >= 0) state.library.stems[idx] = res.stems;
     }
+    state.mixer._dirty = false;
+    try { localStorage.removeItem(`${DAW_RECOVERY_PREFIX}${state.mixer.folder}`); } catch {}
     if (!silent) showToast("Sessão salva!");
     return true;
   } catch (err) {
@@ -5636,6 +6037,8 @@ async function loadMixerBpm(folder) {
 
 function closeMixer() {
   stopMixerAudio();
+  stopDawAutosaveTimer();
+  state.mixer._dirty = false;
   if (_dawTransport) {
     _dawTransport.pause();
     _dawTransport.seek(0);
@@ -5667,6 +6070,10 @@ function closeMixer() {
           try { nd.disconnect(); } catch {}
         }
       });
+    }
+    if (t.sendNodes) {
+      Object.values(t.sendNodes).forEach((nd) => { try { nd?.disconnect?.(); } catch {} });
+      t.sendNodes = null;
     }
     for (const node of [t.srcNode, t.gainNode, t.panNode, t.analyser, ...(t.eqNodes || [])]) {
       if (node && typeof node.disconnect === "function") {
@@ -5715,6 +6122,10 @@ function applyMixerVolumes() {
     if (t.panNode) {
       smoothParam(t.panNode.pan, Math.max(-1, Math.min(1, t.pan || 0)), 0.015);
     }
+    if (t.sendNodes && t.sends) {
+      smoothParam(t.sendNodes.bus_a?.gain, audible ? Math.max(0, Math.min(1, Number(t.sends.bus_a || 0))) : 0, 0.02);
+      smoothParam(t.sendNodes.bus_b?.gain, audible ? Math.max(0, Math.min(1, Number(t.sends.bus_b || 0))) : 0, 0.02);
+    }
     if (t.dbEl) {
       t.dbEl.textContent = t.empty ? "Vazia" : (audible ? volumeToDb(displayVol) : "-∞ dB");
     }
@@ -5725,6 +6136,15 @@ function applyMixerVolumes() {
     t.muteBtn.classList.toggle("active-mute", t.muted);
     t.soloBtn.classList.toggle("active-solo", t.solo);
     window.MusiqueStudioPro?.syncMixerStripState?.(t.key);
+  }
+  if (state.mixer.auxBusNodes && state.mixer.buses) {
+    for (const bid of ["bus_a", "bus_b"]) {
+      const bn = state.mixer.auxBusNodes[bid];
+      const bc = state.mixer.buses[bid];
+      if (bn && bc) {
+        smoothParam(bn.returnGain.gain, bc.muted ? 0 : Math.max(0, Math.min(1.5, Number(bc.volume ?? 0.6))), 0.02);
+      }
+    }
   }
 }
 
@@ -5983,6 +6403,25 @@ function updateMixerTimeline() {
     if (mVuR) mVuR.style.height = `${mPctR}%`;
     if (dom.reaperVu) dom.reaperVu.style.height = `${Math.max(mPctL, mPctR)}%`;
   }
+  if (state.mixer.auxBusNodes) {
+    for (const bid of ["bus_a", "bus_b"]) {
+      const bn = state.mixer.auxBusNodes[bid];
+      const vuEl = $(`aux-vu-${bid}`);
+      if (!bn || !vuEl) continue;
+      if (state.mixer.playing && bn.analyser) {
+        if (!bn.vuBuf) bn.vuBuf = new Uint8Array(bn.analyser.fftSize);
+        bn.analyser.getByteTimeDomainData(bn.vuBuf);
+        let pk = 0;
+        for (let j = 0; j < bn.vuBuf.length; j += 2) {
+          const a = Math.abs(bn.vuBuf[j] - 128) / 128;
+          if (a > pk) pk = a;
+        }
+        vuEl.style.height = `${Math.min(100, Math.round(pk * 180))}%`;
+      } else {
+        vuEl.style.height = "0%";
+      }
+    }
+  }
   for (const t of state.mixer.tracks) {
     // Do NOT redraw <canvas> waveforms at 60fps during playback -> eliminates main-thread stutter!
     // Live VU meter update via Web Audio AnalyserNode
@@ -6024,8 +6463,11 @@ function updateMixerTimeline() {
   if (state.mixer.playing) {
     const baseSpeed = state.mixer.speed || 1.0;
     const nowPerf = performance.now();
+    const anySolo = state.mixer.tracks.some((x) => x.solo);
+    const masterVol = Math.max(0, Math.min(1, state.mixer.master ?? 1.0));
     let gainChanged = false;
     for (const t of state.mixer.tracks) {
+      applyTrackAutomationAt(t, cur, anySolo, masterVol);
       if (!t.audio || t.empty || t._usingBuffer) continue;
       const ac = findActiveClipAt(t, cur);
       if (ac !== t._activeClip) {
@@ -6450,6 +6892,12 @@ function openMixer(stemMeta) {
     state.mixer.markers = Array.isArray(savedState.markers)
       ? [...savedState.markers]
       : (Array.isArray(stemMeta.markers) ? [...stemMeta.markers] : []);
+    if (savedState.buses && typeof savedState.buses === "object") {
+      state.mixer.buses = {
+        bus_a: Object.assign({ label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" }, savedState.buses.bus_a || {}),
+        bus_b: Object.assign({ label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" }, savedState.buses.bus_b || {}),
+      };
+    }
   } else {
     state.mixer.master = 1.0;
     state.mixer.speed = 1.0;
@@ -6735,6 +7183,13 @@ function openMixer(stemMeta) {
     if (Object.values(initFx).some((v) => Number(v || 0) > 0.01)) fxBtn.classList.add("active-eq");
     msBtns.appendChild(fxBtn);
 
+    const autoBtn = document.createElement("button");
+    autoBtn.type = "button";
+    autoBtn.className = "ms-btn ms-btn-auto";
+    autoBtn.textContent = "A";
+    autoBtn.title = "Automação de volume, pan e FX desta faixa (A)";
+    msBtns.appendChild(autoBtn);
+
     const dlLink = document.createElement("a");
     dlLink.className = "btn btn-secondary btn-sm";
     dlLink.href = `/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`;
@@ -6777,6 +7232,12 @@ function openMixer(stemMeta) {
       fx: initFx,
       fxBypass: false,
       fxNodes,
+      automation: _dawAuto ? _dawAuto.normalizeAutomation(savedTr?.automation || stem.automation) : null,
+      autoBtn,
+      autoLaneEl: null,
+      autoCanvasEl: null,
+      sends: Object.assign({ bus_a: 0, bus_b: 0 }, (savedTr && savedTr.sends && typeof savedTr.sends === "object") ? savedTr.sends : {}),
+      sendNodes: null,
       fxBtn,
       armBtn,
       monBtn,
@@ -7440,9 +7901,138 @@ function openMixer(stemMeta) {
     resizeHandle.addEventListener("pointerup", endResize);
     resizeHandle.addEventListener("pointercancel", endResize);
 
-    strip.append(headCol, waveCol, resizeHandle);
+    // Expandable non-destructive Automation lane (Volume / Pan / FX)
+    const autoLane = document.createElement("div");
+    autoLane.className = `track-auto-lane${track.automation?.expanded ? "" : " hidden"}`;
+    const autoBar = document.createElement("div");
+    autoBar.className = "track-auto-bar";
+    const autoSel = document.createElement("select");
+    autoSel.className = "compact-select";
+    if (_dawAuto) {
+      Object.entries(_dawAuto.AUTOMATION_PARAMS).forEach(([k, spec]) => {
+        const opt = document.createElement("option");
+        opt.value = k; opt.textContent = spec.label;
+        autoSel.appendChild(opt);
+      });
+      autoSel.value = track.automation?.activeParam || "volume";
+    }
+    const autoEn = document.createElement("input");
+    autoEn.type = "checkbox";
+    autoEn.checked = track.automation?.enabled !== false;
+    autoEn.title = "Ativar / ignorar automação desta faixa";
+    const autoClr = document.createElement("button");
+    autoClr.type = "button";
+    autoClr.className = "daw-clip-mini-btn danger";
+    autoClr.textContent = "×";
+    autoClr.title = "Limpar pontos deste parâmetro";
+    autoBar.append(autoSel, autoEn, autoClr);
+
+    const autoCanvasWrap = document.createElement("div");
+    autoCanvasWrap.className = "track-auto-canvas-wrap";
+    const autoCanvas = document.createElement("canvas");
+    autoCanvas.className = "track-auto-canvas";
+    autoCanvasWrap.appendChild(autoCanvas);
+    autoLane.append(autoBar, autoCanvasWrap);
+
+    track.autoLaneEl = autoLane;
+    track.autoCanvasEl = autoCanvas;
+    if (track.automation?.expanded) {
+      autoBtn.classList.add("is-active");
+      strip.classList.add("has-auto-expanded");
+    }
+
+    autoBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    autoBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleTrackAutomationLane(track);
+    });
+    autoSel.addEventListener("change", () => {
+      if (!track.automation) return;
+      track.automation.activeParam = autoSel.value;
+      drawAutomationCanvas(track);
+    });
+    autoEn.addEventListener("change", () => {
+      if (!track.automation) return;
+      track.automation.enabled = autoEn.checked;
+      drawAutomationCanvas(track);
+      markDawDirty();
+    });
+    autoClr.addEventListener("click", () => {
+      if (!track.automation || !_dawAuto) return;
+      pushTimelineUndo("Limpar automação");
+      delete track.automation.lanes[autoSel.value];
+      drawAutomationCanvas(track);
+      saveDawStateToServer(true);
+    });
+
+    let aDragId = null;
+    const ptAtEvent = (ev) => {
+      const r = autoCanvas.getBoundingClientRect();
+      const param = track.automation?.activeParam || "volume";
+      const spec = _dawAuto.getParamSpec(param);
+      const dur = Math.max(1, getTimelineViewDuration());
+      const xRatio = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+      const yRatio = Math.max(0, Math.min(1, (ev.clientY - r.top - 6) / Math.max(1, r.height - 12)));
+      const time = snapTimeToGrid(xRatio * dur, ev.altKey);
+      const value = spec.min + (1 - yRatio) * (spec.max - spec.min);
+      return { param, time, value, xPx: ev.clientX - r.left, yPx: ev.clientY - r.top, w: Math.max(1, r.width), h: Math.max(1, r.height), dur, spec };
+    };
+    const findNearPt = (info) => {
+      const pts = track.automation?.lanes?.[info.param] || [];
+      for (const p of pts) {
+        const px = (p.time / info.dur) * info.w;
+        const py = 6 + (1 - (p.value - info.spec.min) / Math.max(1e-6, info.spec.max - info.spec.min)) * Math.max(10, info.h - 12);
+        if (Math.hypot(px - info.xPx, py - info.yPx) <= 10) return p;
+      }
+      return null;
+    };
+    autoCanvas.addEventListener("pointerdown", (e) => {
+      if (!_dawAuto || !track.automation || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const info = ptAtEvent(e);
+      const hit = findNearPt(info);
+      pushTimelineUndo("Editar automação");
+      if (hit) {
+        aDragId = hit.id;
+      } else {
+        const res = _dawAuto.upsertPoint(track.automation.lanes[info.param], info.time, info.value, info.param);
+        track.automation.lanes[info.param] = res.points;
+        aDragId = res.point.id;
+      }
+      autoCanvas.setPointerCapture?.(e.pointerId);
+      drawAutomationCanvas(track);
+    });
+    autoCanvas.addEventListener("pointermove", (e) => {
+      if (!aDragId || !_dawAuto || !track.automation) return;
+      const info = ptAtEvent(e);
+      track.automation.lanes[info.param] = _dawAuto.movePoint(track.automation.lanes[info.param], aDragId, info.time, info.value, info.param);
+      drawAutomationCanvas(track);
+    });
+    const endADrag = () => {
+      if (!aDragId) return;
+      aDragId = null;
+      saveDawStateToServer(true);
+    };
+    autoCanvas.addEventListener("pointerup", endADrag);
+    autoCanvas.addEventListener("pointercancel", endADrag);
+    autoCanvas.addEventListener("dblclick", (e) => {
+      if (!_dawAuto || !track.automation) return;
+      const info = ptAtEvent(e);
+      const hit = findNearPt(info);
+      if (hit) {
+        pushTimelineUndo("Remover ponto de automação");
+        track.automation.lanes[info.param] = _dawAuto.removePoint(track.automation.lanes[info.param], hit.id);
+        drawAutomationCanvas(track);
+        saveDawStateToServer(true);
+      }
+    });
+
+    strip.append(headCol, waveCol, resizeHandle, autoLane);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
+    if (track.analyser) {
+      try { connectTrackAuxSends(track); } catch {}
+    }
     if (!isEmptyTrack && !isVirtualTrack) loadTrackPeaks(stemMeta.folder, track);
     if (!isEmptyTrack && !isVirtualTrack && _dawPlayback && audio) {
       const folderRef = stemMeta.folder;
@@ -7500,6 +8090,34 @@ function openMixer(stemMeta) {
   switchTab("daw");
   syncDawFullscreenMode();
   syncDawFloatingBar();
+  startDawAutosaveTimer();
+  // Crash recovery check: offer to restore newer localStorage snapshot
+  try {
+    const recKey = `${DAW_RECOVERY_PREFIX}${stemMeta.folder}`;
+    const rawRec = localStorage.getItem(recKey);
+    if (rawRec) {
+      const rec = JSON.parse(rawRec);
+      const serverSavedMs = Number(stemMeta.saved_at || 0) * 1000;
+      if (rec && rec.daw_state && Number(rec.savedAt || 0) > serverSavedMs + 2500) {
+        setTimeout(async () => {
+          if (state.mixer.folder !== stemMeta.folder) return;
+          const ok = await appConfirm("Encontramos um autosave mais recente após fechamento inesperado. Deseja recuperar?", {
+            title: "Recuperar Sessão",
+            okText: "Recuperar",
+            cancelText: "Descartar",
+          });
+          if (ok && state.mixer.folder === stemMeta.folder) {
+            restoreTimelineSnapshot(rec.daw_state);
+            showToast("Sessão recuperada do autosave!", "success");
+          } else {
+            try { localStorage.removeItem(recKey); } catch {}
+          }
+        }, 350);
+      } else {
+        localStorage.removeItem(recKey);
+      }
+    }
+  } catch {}
   if (state.mixer.pitch !== 0) {
     applyProcessedPitch(state.mixer.pitch);
   }
@@ -7592,6 +8210,7 @@ function handleKeydown(e) {
   if (e.ctrlKey || e.metaKey) {
     const kl = e.key.toLowerCase();
     const inPianoRoll = !$("dock-pane-pianoroll")?.classList.contains("hidden");
+    if (kl === "s" && e.shiftKey) { e.preventDefault(); saveDawProjectAs(); return; }
     if (kl === "s") { e.preventDefault(); saveDawStateToServer(false); return; }
     if (!inPianoRoll && kl === "z" && !e.shiftKey) { e.preventDefault(); undoTimeline(); return; }
     if (!inPianoRoll && (kl === "y" || (e.shiftKey && kl === "z"))) { e.preventDefault(); redoTimeline(); return; }
@@ -7667,6 +8286,10 @@ function handleKeydown(e) {
       const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
       if (selTrack) deleteDawTrack(selTrack);
     }
+  } else if (e.code === "KeyA" && !e.shiftKey && !e.altKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) {
+    e.preventDefault();
+    const sel = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey) || state.mixer.tracks[0];
+    if (sel) toggleTrackAutomationLane(sel);
   } else if (e.code === "KeyM" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     addDawMarkerAtPlayhead();
@@ -8452,6 +9075,7 @@ function bindEvents() {
     syncDawExportUI();
   }
   if ($("btn-exp-reaper")) $("btn-exp-reaper").addEventListener("click", () => exportDawProject());
+  if ($("btn-exp-stems")) $("btn-exp-stems").addEventListener("click", (e) => exportProcessedStems(e.currentTarget));
   if ($("btn-exp-mp3")) $("btn-exp-mp3").addEventListener("click", (e) => exportMixerMix("mp3", e.currentTarget));
   if ($("btn-exp-wav")) {
     $("btn-exp-wav").addEventListener("click", (e) => {
@@ -11411,7 +12035,60 @@ async function toggleTrackInputMonitor(track) {
   }
 }
 
+async function runRecordingCountIn(bars) {
+  const numBars = Math.max(1, Math.min(4, Math.round(Number(bars) || 0)));
+  const sigStr = getDawTimeSig();
+  const beatsPerBar = _dawTimebase ? _dawTimebase.parseTimeSig(sigStr).num : 4;
+  const beatSec = _dawTimebase ? _dawTimebase.beatDurationSec(state.mixer.targetBpm || 120, sigStr) : (60 / Math.max(40, Number(state.mixer.targetBpm || 120)));
+  const overlay = $("daw-countin-overlay");
+  const numEl = $("daw-countin-num");
+  const subEl = $("daw-countin-sub");
+  const ctx = ensureAudioContext();
+  state.mixer._inCountIn = true;
+  state.mixer._countInCancel = false;
+  if (overlay) overlay.classList.remove("hidden");
+
+  const playClick = (accent) => {
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = accent ? 1180 : 820;
+      const now = ctx.currentTime;
+      g.gain.setValueAtTime(accent ? 0.35 : 0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.075);
+    } catch {}
+  };
+
+  try {
+    const totalBeats = numBars * beatsPerBar;
+    for (let i = 0; i < totalBeats; i++) {
+      if (state.mixer._countInCancel) return false;
+      const bar = Math.floor(i / beatsPerBar) + 1;
+      const beat = (i % beatsPerBar) + 1;
+      if (numEl) numEl.textContent = String(beat);
+      if (subEl) subEl.textContent = numBars > 1 ? `CONTAGEM • COMP. ${bar}/${numBars}` : "CONTAGEM...";
+      playClick(beat === 1);
+      await new Promise((r) => setTimeout(r, Math.round(beatSec * 1000)));
+    }
+    return !state.mixer._countInCancel;
+  } finally {
+    state.mixer._inCountIn = false;
+    state.mixer._countInCancel = false;
+    if (overlay) overlay.classList.add("hidden");
+  }
+}
+
 async function toggleDawRecording() {
+  if (state.mixer._inCountIn) {
+    state.mixer._countInCancel = true;
+    return;
+  }
   if (state.mixer.recording) {
     state.mixer.recording = false;
     _setRecUiState(false);
@@ -11456,11 +12133,28 @@ async function toggleDawRecording() {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
     }
+    const pCfg = window.MusiqueStudioPro?.getProjectConfig?.() || {};
+    const countInBars = Math.max(0, Math.min(2, Number(pCfg.count_in_bars || 0)));
+    if (countInBars > 0) {
+      const okCount = await runRecordingCountIn(countInBars);
+      if (!okCount) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        showToast("Gravação cancelada durante a contagem.", "info");
+        return;
+      }
+    }
+    const ctxRec = ensureAudioContext();
+    const cfgLatMs = Number(pCfg.rec_latency_ms || 0);
+    const latSec = cfgLatMs !== 0
+      ? Math.max(-0.2, Math.min(0.4, cfgLatMs / 1000))
+      : (ctxRec ? Math.max(0, Math.min(0.25, (ctxRec.baseLatency || 0) + (ctxRec.outputLatency || 0))) : 0);
+
     const rec = new MediaRecorder(stream);
     state.mixer.recStream = stream;
     state.mixer.mediaRecorder = rec;
     state.mixer.recChunks = [];
     state.mixer.recStartTime = recStartTime;
+    state.mixer.recLatencySec = latSec;
     state.mixer.recTargetKey = targetTrack ? targetTrack.key : "";
     state.mixer.recTargetLabel = targetTrack ? targetTrack.label : "";
     rec.ondataavailable = (ev) => {
@@ -11475,10 +12169,15 @@ async function toggleDawRecording() {
       if (blob.size < 100) return;
       const now = new Date();
       const stamp = `${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+      const rawStart = Number(state.mixer.recStartTime || 0);
+      const compSec = Number(state.mixer.recLatencySec || 0);
+      const effOffset = Math.max(0, Math.round((rawStart - compSec) * 1000) / 1000);
+      const effTrimStart = (compSec > 0 && rawStart < compSec) ? Math.round((compSec - rawStart) * 1000) / 1000 : 0;
       const fd = new FormData();
       fd.append("folder", state.mixer.folder);
       fd.append("file", blob, `Gravacao_${stamp}.${ext}`);
-      fd.append("offset", String(state.mixer.recStartTime || 0));
+      fd.append("offset", String(effOffset));
+      if (effTrimStart > 0.005) fd.append("trim_start", String(effTrimStart));
       if (state.mixer.recTargetKey) {
         fd.append("replace_key", state.mixer.recTargetKey);
         if (state.mixer.recTargetLabel) fd.append("label", state.mixer.recTargetLabel);
@@ -11853,6 +12552,11 @@ window.__MUSIQUE_APP__ = {
   toggleDawRecording,
   toggleTrackRecordArm,
   saveDawStateToServer,
+  saveDawProjectAs,
+  getAuxBuses,
+  setTrackSend,
+  setAuxBusParam,
+  toggleTrackAutomationLane,
   setGridOffset,
   positionVirtualClip,
   openTrackFxWindow,

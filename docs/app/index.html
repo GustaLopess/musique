@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=5.18.0" />
-  <link rel="icon" type="image/png" href="./favicon.png?v=5.18.0" />
-  <link rel="stylesheet" href="./styles.css?v=5.18.0" />
-  <script>window.__MUSIQUE_VERSION__ = "5.18.0";</script>
+  <link rel="apple-touch-icon" href="./icon-192.png?v=5.19.0" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=5.19.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.19.0" />
+  <script>window.__MUSIQUE_VERSION__ = "5.19.0";</script>
 </head>
 <body>
   <!-- Introdução minimalista: apenas a logo do Musique ficando transparente até revelar o app -->
   <div id="app-splash" class="app-splash" aria-hidden="true">
-    <img src="./icon-512.png?v=5.18.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
+    <img src="./icon-512.png?v=5.19.0" alt="Musique" class="splash-logo-only" width="136" height="136" />
   </div>
 
   <!-- Neve sutil opcional (Tema Natalino) -->
@@ -518,6 +518,7 @@
                 <button type="button" class="rmenu-btn" data-rmenu="file">File</button>
                 <div class="rmenu-drop hidden" data-rmenu-drop="file">
                   <button type="button" data-raction="save">Salvar sessão <span>Ctrl+S</span></button>
+                  <button type="button" data-raction="save-as">Salvar Como... <span>Ctrl+Shift+S</span></button>
                   <button type="button" data-raction="export">Exportar projeto / master... <span>Ctrl+E</span></button>
                   <div class="rmenu-sep"></div>
                   <button type="button" data-raction="close">Fechar sessão</button>
@@ -712,7 +713,8 @@
                 <label class="proj-cfg-field"><span>Compasso</span><select id="proj-cfg-sig" class="compact-select"><option value="4/4" selected>4/4</option><option value="3/4">3/4</option><option value="6/8">6/8</option><option value="5/4">5/4</option></select></label>
                 <label class="proj-cfg-field"><span>Tom / Escala</span><div class="proj-cfg-midi-row"><select id="proj-cfg-root" class="compact-select"><option value="0">C</option><option value="1">C#</option><option value="2">D</option><option value="3">D#</option><option value="4">E</option><option value="5">F</option><option value="6">F#</option><option value="7">G</option><option value="8">G#</option><option value="9">A</option><option value="10">A#</option><option value="11">B</option></select><select id="proj-cfg-scale" class="compact-select"><option value="major">Maior</option><option value="minor">Menor</option><option value="harmonic_minor">Menor H.</option><option value="pentatonic_minor">Pent. m</option><option value="pentatonic_major">Pent. M</option><option value="dorian">Dórico</option><option value="blues">Blues</option></select></div></label>
                 <label class="proj-cfg-field"><span>Entrada MIDI (USB)</span><div class="proj-cfg-midi-row"><select id="proj-cfg-midi-in" class="compact-select"><option value="">Nenhum MIDI</option></select><button type="button" id="btn-proj-midi-refresh" class="btn btn-secondary btn-xs" title="Detectar MIDI e Áudio">↻</button></div></label>
-                <select id="proj-cfg-countin" hidden><option value="0" selected>0</option></select>
+                <label class="proj-cfg-field"><span>Contagem (Count-in)</span><select id="proj-cfg-countin" class="compact-select"><option value="0" selected>Sem contagem</option><option value="1">1 compasso</option><option value="2">2 compassos</option></select></label>
+                <label class="proj-cfg-field"><span>Compensação REC (ms)</span><input type="number" id="proj-cfg-rec-latency" class="compact-select" min="-200" max="400" step="5" value="0" title="0 = compensação automática pela latência do driver de áudio" /></label>
               </div>
               <div class="proj-cfg-midi-section">
                 <div class="proj-cfg-midi-head">
@@ -775,6 +777,10 @@
 
             <!-- ZONA 2: Arranjo Horizontal Tela Cheia (TCP colorido à esquerda + Timeline/Grid) -->
             <div class="daw-arrangement">
+              <div id="daw-countin-overlay" class="daw-countin-overlay hidden" aria-live="assertive">
+                <span id="daw-countin-num">1</span>
+                <small id="daw-countin-sub">CONTAGEM...</small>
+              </div>
               <div id="daw-markers-bar" class="daw-markers-bar hidden" aria-label="Marcadores da timeline"></div>
               <div class="daw-timeline-scroll" id="daw-timeline-scroll">
                 <div class="daw-timeline-canvas-inner" id="daw-timeline-inner">
@@ -1374,7 +1380,7 @@
             <div class="version-hero">
               <div>
                 <span class="eyebrow">SOBRE O APLICATIVO</span>
-                <h2>Musique <span id="ver-app" class="mode-badge">v5.18.0</span></h2>
+                <h2>Musique <span id="ver-app" class="mode-badge">v5.19.0</span></h2>
                 <p class="muted">YouTube, Instagram, separação IA, DAW e nuvem compartilhada.</p>
               </div>
               <button type="button" id="btn-ver-update-ytdlp" class="btn btn-secondary">
@@ -1460,7 +1466,7 @@
                 </div>
                 <div>
                   <span class="eyebrow">HISTÓRICO</span>
-                  <h3>Novidades da v5.18.0</h3>
+                  <h3>Novidades da v5.19.0</h3>
                   <p class="muted-sm">Clique para abrir a lista completa de atualizações</p>
                 </div>
               </div>
@@ -1684,6 +1690,15 @@
 
         <div class="export-option-card">
           <div class="export-option-info">
+            <span class="mode-badge">STEMS ZIP</span>
+            <h3>Stems Processados (Por Faixa)</h3>
+            <p class="muted-sm">Renderiza cada faixa ativa separadamente com seus clipes, trims, fades, volume e EQ (usa o formato e taxa acima).</p>
+          </div>
+          <button type="button" id="btn-exp-stems" class="btn btn-primary">Exportar Stems (ZIP)</button>
+        </div>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
             <span class="mode-badge">ZIP</span>
             <h3>Todas as Faixas Separadas</h3>
             <p class="muted-sm">Baixa um pacote ZIP contendo todas as faixas individuais originais da pasta.</p>
@@ -1707,8 +1722,20 @@
       <div class="changelog-scroll">
         <div class="changelog-item">
           <div class="changelog-head">
-            <span class="mode-badge">v5.18.0</span>
+            <span class="mode-badge">v5.19.0</span>
             <span class="muted">Atual</span>
+          </div>
+          <ul>
+            <li><strong>Salvar Como, Autosave &amp; Recuperação de Crash:</strong> novo menu <code>File → Salvar Como...</code> (<code>Ctrl+Shift+S</code>), backup automático <code>meta.backup.json</code>, migração não-destrutiva para schema v2, autosave periódico (30 s) e recuperação após fechamento inesperado.</li>
+            <li><strong>Exportação de Stems Processados (ZIP):</strong> renderize cada faixa ativa separadamente com clipes, trims, fades, volume e EQ no formato e taxa de amostragem escolhidos, além de exportar fórmula de compasso real no MIDI de tempo.</li>
+            <li><strong>Contagem (Count-in) &amp; Compensação de Latência REC:</strong> configure 1 ou 2 compassos de contagem antes da gravação (com overlay visual e clique de metrônomo) e compensação manual ou automática de latência.</li>
+            <li><strong>Aux Buses &amp; Sends no Mixer:</strong> dois barramentos auxiliares (<code>AUX A • Reverb</code> e <code>AUX B • Delay</code>) com medidor VU e controles individuais de Send <code>A</code>/<code>B</code> em cada faixa.</li>
+            <li><strong>Automação Não-Destrutiva (<code>A</code>):</strong> novo módulo <code>daw_automation.js</code> com faixas expansíveis para <code>Volume</code>, <code>Pan</code>, <code>FX Filtro</code>, <code>Drive</code>, <code>Delay</code>, <code>Reverb</code> e <code>Comp</code>, totalmente integrada ao Undo/Redo.</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div class="changelog-head">
+            <span class="mode-badge">v5.18.0</span>
           </div>
           <ul>
             <li><strong>Base de Áudio &amp; Tempo Único (Etapa 2):</strong> novo módulo <code>daw_engine.js</code> com relógio único ancorado em <code>AudioContext.currentTime</code>, playback WebAudio sample-accurate, suporte real a fórmulas de compasso (<code>3/4</code>, <code>6/8</code>, <code>5/4</code>) e callback de áudio em tempo real <strong>lock-free</strong> em <code>realtime_engine.py</code>.</li>
@@ -2713,6 +2740,8 @@
           <div class="sc-row"><kbd>1</kbd>–<kbd>9</kbd><span>Mute na faixa (Shift = Solo)</span></div>
           <div class="sc-row"><kbd>X</kbd> / <kbd>P</kbd> / <kbd>B</kbd><span>Mixer / Piano Roll / Bateria</span></div>
           <div class="sc-row"><kbd>Ctrl+S</kbd> / <kbd>Ctrl+E</kbd><span>Salvar / Exportar projeto</span></div>
+          <div class="sc-row"><kbd>Ctrl+Shift+S</kbd><span>Salvar projeto como...</span></div>
+          <div class="sc-row"><kbd>A</kbd><span>Abrir / fechar Automação da faixa</span></div>
           <div class="sc-row"><kbd>Ctrl+T</kbd><span>Nova faixa vazia</span></div>
           <div class="sc-row"><kbd>Ctrl+Shift+A/M/D</kbd><span>Nova faixa Áudio / MIDI / Bateria</span></div>
         </div>
@@ -2741,10 +2770,11 @@
   <script>window.__MUSIQUE_WEB_MODE__ = true;</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="./web_shim.js?v=5.18.0"></script>
-  <script src="./daw_engine.js?v=5.18.0"></script>
-  <script src="./daw_timeline.js?v=5.18.0"></script>
-  <script src="./app.js?v=5.18.0"></script>
-  <script src="./studio_pro.js?v=5.18.0"></script>
+  <script src="./web_shim.js?v=5.19.0"></script>
+  <script src="./daw_engine.js?v=5.19.0"></script>
+  <script src="./daw_timeline.js?v=5.19.0"></script>
+  <script src="./daw_automation.js?v=5.19.0"></script>
+  <script src="./app.js?v=5.19.0"></script>
+  <script src="./studio_pro.js?v=5.19.0"></script>
 </body>
 </html>
