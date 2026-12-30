@@ -322,10 +322,138 @@ function findActiveClipAt(track, globalTime) {
 const _dawEngine = window.MusiqueDawEngine || null;
 const _dawTimebase = _dawEngine?.Timebase || null;
 const _dawTimeline = window.MusiqueDawTimeline || null;
+const _dawAuto = window.MusiqueDawAutomation || null;
 const _dawSelection = _dawTimeline ? new _dawTimeline.SelectionManager() : null;
 const _dawHistory = _dawTimeline ? new _dawTimeline.DawHistory(80) : null;
 const _dawTransport = _dawEngine ? new _dawEngine.DawTransport(() => state.mixer.audioCtx) : null;
 const _dawPlayback = _dawEngine ? new _dawEngine.DawBufferPlayback() : null;
+
+function applyTrackAutomationAt(t, curSec, anySolo, master) {
+  if (!_dawAuto || !t?.automation || t.automation.enabled === false) return;
+  const lanes = t.automation.lanes || {};
+  const keys = Object.keys(lanes);
+  if (!keys.length) return;
+  const audible = anySolo ? (t.solo && !t.muted) : !t.muted;
+  for (const param of keys) {
+    const pts = lanes[param];
+    if (!Array.isArray(pts) || !pts.length) continue;
+    const val = _dawAuto.evaluateAutomation(pts, curSec);
+    if (val === null || !Number.isFinite(val)) continue;
+    if (param === "volume" && t.gainNode) {
+      const clipGain = (!t._usingBuffer && t._activeClip) ? Math.max(0, Math.min(2, Number(t._activeClip.gain ?? 1))) : 1;
+      smoothParam(t.gainNode.gain, audible ? Math.max(0, Math.min(2, val * master * clipGain)) : 0, 0.02);
+    } else if (param === "pan" && t.panNode) {
+      smoothParam(t.panNode.pan, Math.max(-1, Math.min(1, val)), 0.02);
+    } else if (t.fxNodes) {
+      if (param === "fx.filter" && t.fxNodes.lpFilter) {
+        const fNorm = Math.max(0.05, Math.min(1, val));
+        smoothParam(t.fxNodes.lpFilter.frequency, 300 * Math.pow(20000 / 300, fNorm), 0.025);
+      } else if (param === "fx.drive" && t.fxNodes.driveNode) {
+        if (Math.abs(val - (t._lastAutoDrive ?? -1)) > 0.02) {
+          t._lastAutoDrive = val;
+          t.fxNodes.driveNode.curve = makeDriveCurve(val);
+        }
+      } else if (param === "fx.delay" && t.fxNodes.delayWet) {
+        smoothParam(t.fxNodes.delayWet.gain, Math.max(0, Math.min(0.65, val)), 0.025);
+        if (t.fxNodes.delayFeedback) smoothParam(t.fxNodes.delayFeedback.gain, val > 0.01 ? 0.34 : 0, 0.03);
+      } else if (param === "fx.reverb") {
+        if (val > 0.01 && !t.fxNodes.reverbWet) ensureTrackReverb(t.fxNodes, val);
+        if (t.fxNodes.reverbWet) smoothParam(t.fxNodes.reverbWet.gain, Math.max(0, Math.min(0.85, val)), 0.025);
+      } else if (param === "fx.comp" && t.fxNodes.compNode) {
+        const amt = Math.max(0, Math.min(1, val));
+        smoothParam(t.fxNodes.compNode.threshold, -amt * 30, 0.025);
+        smoothParam(t.fxNodes.compNode.ratio, 1 + amt * 11, 0.025);
+      }
+    }
+  }
+}
+
+function drawAutomationCanvas(track) {
+  if (!_dawAuto || !track?.autoCanvasEl) return;
+  const canvas = track.autoCanvasEl;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(80, Math.floor(rect.width || canvas.clientWidth || 400));
+  const h = Math.max(36, Math.floor(rect.height || canvas.clientHeight || 50));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+
+  const auto = track.automation || _dawAuto.normalizeAutomation(null);
+  const param = auto.activeParam || "volume";
+  const spec = _dawAuto.getParamSpec(param);
+  const pts = Array.isArray(auto.lanes[param]) ? auto.lanes[param] : [];
+  const dur = Math.max(1, getTimelineViewDuration());
+  const padY = 6;
+  const usableH = Math.max(10, h - padY * 2);
+  const valToY = (v) => padY + (1 - (Math.max(spec.min, Math.min(spec.max, v)) - spec.min) / Math.max(1e-6, spec.max - spec.min)) * usableH;
+
+  // Center guide line
+  const defY = valToY(spec.defaultVal);
+  ctx.strokeStyle = "rgba(255,255,255,0.1)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(0, defY);
+  ctx.lineTo(w, defY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (!pts.length) {
+    ctx.fillStyle = "rgba(255,255,255,0.38)";
+    ctx.font = "11px monospace";
+    ctx.fillText(`Clique para criar pontos de automação (${spec.label})`, 10, h / 2 + 4);
+    return;
+  }
+
+  ctx.strokeStyle = auto.enabled !== false ? "#22d3ee" : "rgba(148,163,184,0.5)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const y0 = valToY(pts[0].value);
+  ctx.moveTo(0, y0);
+  for (const p of pts) {
+    ctx.lineTo((p.time / dur) * w, valToY(p.value));
+  }
+  ctx.lineTo(w, valToY(pts[pts.length - 1].value));
+  ctx.stroke();
+
+  // Fill subtly beneath curve
+  ctx.lineTo(w, h);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+  ctx.fillStyle = auto.enabled !== false ? "rgba(34,211,238,0.11)" : "rgba(148,163,184,0.06)";
+  ctx.fill();
+
+  for (const p of pts) {
+    const px = (p.time / dur) * w;
+    const py = valToY(p.value);
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0891b2";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function toggleTrackAutomationLane(track) {
+  if (!_dawAuto || !track) return;
+  if (!track.automation) track.automation = _dawAuto.normalizeAutomation(null);
+  track.automation.expanded = !track.automation.expanded;
+  if (track.autoLaneEl) {
+    track.autoLaneEl.classList.toggle("hidden", !track.automation.expanded);
+  }
+  track.stripEl?.classList.toggle("has-auto-expanded", track.automation.expanded);
+  if (track.autoBtn) {
+    track.autoBtn.classList.toggle("is-active", track.automation.expanded);
+  }
+  if (track.automation.expanded) {
+    requestAnimationFrame(() => drawAutomationCanvas(track));
+  }
+}
 
 function captureTimelineSnapshot() {
   return {
@@ -360,6 +488,7 @@ function captureTimelineSnapshot() {
       loopReps: Number(t.loopReps || 1),
       eqGains: Array.isArray(t.eqGains) ? t.eqGains.slice() : [0, 0, 0],
       fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
+      automation: t.automation ? JSON.parse(JSON.stringify(t.automation)) : null,
     })),
   };
 }
@@ -408,6 +537,13 @@ function restoreTimelineSnapshot(snap) {
     t.loopReps = Number(st.loopReps || t.loopReps || 1);
     if (Array.isArray(st.eqGains)) t.eqGains = st.eqGains.slice();
     if (st.fx) t.fx = Object.assign({}, st.fx);
+    if (st.automation && _dawAuto) {
+      t.automation = _dawAuto.normalizeAutomation(st.automation);
+      if (t.autoLaneEl) t.autoLaneEl.classList.toggle("hidden", !t.automation.expanded);
+      t.stripEl?.classList.toggle("has-auto-expanded", Boolean(t.automation.expanded));
+      if (t.autoBtn) t.autoBtn.classList.toggle("is-active", Boolean(t.automation.expanded));
+      drawAutomationCanvas(t);
+    }
 
     const isVirtual = t.kind === "midi" || t.kind === "drums";
     if (isVirtual) {
@@ -4590,6 +4726,7 @@ function collectCurrentDawState() {
       sends: Object.assign({ bus_a: 0, bus_b: 0 }, t.sends || {}),
       eq: [...(t.eqGains || [0, 0, 0])],
       fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
+      automation: t.automation ? JSON.parse(JSON.stringify(t.automation)) : undefined,
       instrument: t.instrument,
       octave: t.octave,
       bars: t.bars,
@@ -6326,8 +6463,11 @@ function updateMixerTimeline() {
   if (state.mixer.playing) {
     const baseSpeed = state.mixer.speed || 1.0;
     const nowPerf = performance.now();
+    const anySolo = state.mixer.tracks.some((x) => x.solo);
+    const masterVol = Math.max(0, Math.min(1, state.mixer.master ?? 1.0));
     let gainChanged = false;
     for (const t of state.mixer.tracks) {
+      applyTrackAutomationAt(t, cur, anySolo, masterVol);
       if (!t.audio || t.empty || t._usingBuffer) continue;
       const ac = findActiveClipAt(t, cur);
       if (ac !== t._activeClip) {
@@ -7043,6 +7183,13 @@ function openMixer(stemMeta) {
     if (Object.values(initFx).some((v) => Number(v || 0) > 0.01)) fxBtn.classList.add("active-eq");
     msBtns.appendChild(fxBtn);
 
+    const autoBtn = document.createElement("button");
+    autoBtn.type = "button";
+    autoBtn.className = "ms-btn ms-btn-auto";
+    autoBtn.textContent = "A";
+    autoBtn.title = "Automação de volume, pan e FX desta faixa (A)";
+    msBtns.appendChild(autoBtn);
+
     const dlLink = document.createElement("a");
     dlLink.className = "btn btn-secondary btn-sm";
     dlLink.href = `/api/files/stem/${encodeSegment(stemMeta.folder)}/${encodeSegment(stem.filename)}`;
@@ -7085,6 +7232,10 @@ function openMixer(stemMeta) {
       fx: initFx,
       fxBypass: false,
       fxNodes,
+      automation: _dawAuto ? _dawAuto.normalizeAutomation(savedTr?.automation || stem.automation) : null,
+      autoBtn,
+      autoLaneEl: null,
+      autoCanvasEl: null,
       sends: Object.assign({ bus_a: 0, bus_b: 0 }, (savedTr && savedTr.sends && typeof savedTr.sends === "object") ? savedTr.sends : {}),
       sendNodes: null,
       fxBtn,
@@ -7750,7 +7901,133 @@ function openMixer(stemMeta) {
     resizeHandle.addEventListener("pointerup", endResize);
     resizeHandle.addEventListener("pointercancel", endResize);
 
-    strip.append(headCol, waveCol, resizeHandle);
+    // Expandable non-destructive Automation lane (Volume / Pan / FX)
+    const autoLane = document.createElement("div");
+    autoLane.className = `track-auto-lane${track.automation?.expanded ? "" : " hidden"}`;
+    const autoBar = document.createElement("div");
+    autoBar.className = "track-auto-bar";
+    const autoSel = document.createElement("select");
+    autoSel.className = "compact-select";
+    if (_dawAuto) {
+      Object.entries(_dawAuto.AUTOMATION_PARAMS).forEach(([k, spec]) => {
+        const opt = document.createElement("option");
+        opt.value = k; opt.textContent = spec.label;
+        autoSel.appendChild(opt);
+      });
+      autoSel.value = track.automation?.activeParam || "volume";
+    }
+    const autoEn = document.createElement("input");
+    autoEn.type = "checkbox";
+    autoEn.checked = track.automation?.enabled !== false;
+    autoEn.title = "Ativar / ignorar automação desta faixa";
+    const autoClr = document.createElement("button");
+    autoClr.type = "button";
+    autoClr.className = "daw-clip-mini-btn danger";
+    autoClr.textContent = "×";
+    autoClr.title = "Limpar pontos deste parâmetro";
+    autoBar.append(autoSel, autoEn, autoClr);
+
+    const autoCanvasWrap = document.createElement("div");
+    autoCanvasWrap.className = "track-auto-canvas-wrap";
+    const autoCanvas = document.createElement("canvas");
+    autoCanvas.className = "track-auto-canvas";
+    autoCanvasWrap.appendChild(autoCanvas);
+    autoLane.append(autoBar, autoCanvasWrap);
+
+    track.autoLaneEl = autoLane;
+    track.autoCanvasEl = autoCanvas;
+    if (track.automation?.expanded) {
+      autoBtn.classList.add("is-active");
+      strip.classList.add("has-auto-expanded");
+    }
+
+    autoBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    autoBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleTrackAutomationLane(track);
+    });
+    autoSel.addEventListener("change", () => {
+      if (!track.automation) return;
+      track.automation.activeParam = autoSel.value;
+      drawAutomationCanvas(track);
+    });
+    autoEn.addEventListener("change", () => {
+      if (!track.automation) return;
+      track.automation.enabled = autoEn.checked;
+      drawAutomationCanvas(track);
+      markDawDirty();
+    });
+    autoClr.addEventListener("click", () => {
+      if (!track.automation || !_dawAuto) return;
+      pushTimelineUndo("Limpar automação");
+      delete track.automation.lanes[autoSel.value];
+      drawAutomationCanvas(track);
+      saveDawStateToServer(true);
+    });
+
+    let aDragId = null;
+    const ptAtEvent = (ev) => {
+      const r = autoCanvas.getBoundingClientRect();
+      const param = track.automation?.activeParam || "volume";
+      const spec = _dawAuto.getParamSpec(param);
+      const dur = Math.max(1, getTimelineViewDuration());
+      const xRatio = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+      const yRatio = Math.max(0, Math.min(1, (ev.clientY - r.top - 6) / Math.max(1, r.height - 12)));
+      const time = snapTimeToGrid(xRatio * dur, ev.altKey);
+      const value = spec.min + (1 - yRatio) * (spec.max - spec.min);
+      return { param, time, value, xPx: ev.clientX - r.left, yPx: ev.clientY - r.top, w: Math.max(1, r.width), h: Math.max(1, r.height), dur, spec };
+    };
+    const findNearPt = (info) => {
+      const pts = track.automation?.lanes?.[info.param] || [];
+      for (const p of pts) {
+        const px = (p.time / info.dur) * info.w;
+        const py = 6 + (1 - (p.value - info.spec.min) / Math.max(1e-6, info.spec.max - info.spec.min)) * Math.max(10, info.h - 12);
+        if (Math.hypot(px - info.xPx, py - info.yPx) <= 10) return p;
+      }
+      return null;
+    };
+    autoCanvas.addEventListener("pointerdown", (e) => {
+      if (!_dawAuto || !track.automation || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const info = ptAtEvent(e);
+      const hit = findNearPt(info);
+      pushTimelineUndo("Editar automação");
+      if (hit) {
+        aDragId = hit.id;
+      } else {
+        const res = _dawAuto.upsertPoint(track.automation.lanes[info.param], info.time, info.value, info.param);
+        track.automation.lanes[info.param] = res.points;
+        aDragId = res.point.id;
+      }
+      autoCanvas.setPointerCapture?.(e.pointerId);
+      drawAutomationCanvas(track);
+    });
+    autoCanvas.addEventListener("pointermove", (e) => {
+      if (!aDragId || !_dawAuto || !track.automation) return;
+      const info = ptAtEvent(e);
+      track.automation.lanes[info.param] = _dawAuto.movePoint(track.automation.lanes[info.param], aDragId, info.time, info.value, info.param);
+      drawAutomationCanvas(track);
+    });
+    const endADrag = () => {
+      if (!aDragId) return;
+      aDragId = null;
+      saveDawStateToServer(true);
+    };
+    autoCanvas.addEventListener("pointerup", endADrag);
+    autoCanvas.addEventListener("pointercancel", endADrag);
+    autoCanvas.addEventListener("dblclick", (e) => {
+      if (!_dawAuto || !track.automation) return;
+      const info = ptAtEvent(e);
+      const hit = findNearPt(info);
+      if (hit) {
+        pushTimelineUndo("Remover ponto de automação");
+        track.automation.lanes[info.param] = _dawAuto.removePoint(track.automation.lanes[info.param], hit.id);
+        drawAutomationCanvas(track);
+        saveDawStateToServer(true);
+      }
+    });
+
+    strip.append(headCol, waveCol, resizeHandle, autoLane);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
     if (track.analyser) {
@@ -8009,6 +8286,10 @@ function handleKeydown(e) {
       const selTrack = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey);
       if (selTrack) deleteDawTrack(selTrack);
     }
+  } else if (e.code === "KeyA" && !e.shiftKey && !e.altKey && !window.MusiqueStudioPro?.isPianoRollFocused?.()) {
+    e.preventDefault();
+    const sel = state.mixer.tracks.find((t) => t.key === state.mixer.selectedTrackKey) || state.mixer.tracks[0];
+    if (sel) toggleTrackAutomationLane(sel);
   } else if (e.code === "KeyM" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     addDawMarkerAtPlayhead();
@@ -12275,6 +12556,7 @@ window.__MUSIQUE_APP__ = {
   getAuxBuses,
   setTrackSend,
   setAuxBusParam,
+  toggleTrackAutomationLane,
   setGridOffset,
   positionVirtualClip,
   openTrackFxWindow,
