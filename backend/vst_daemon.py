@@ -42,12 +42,13 @@ def _state_mtime_ns(state_file: str | None) -> int:
     return 0
 
 
-def _get_plugin(path_str: str, state_file: str | None = None):
+def _get_plugin(path_str: str, state_file: str | None = None, plugin_name: str | None = None):
     import pedalboard  # type: ignore
 
     p = Path(path_str)
     bin_path = _resolve_vst3_binary(p)
-    key = (str(bin_path), str(state_file or ""))
+    pname = str(plugin_name or "").strip() or None
+    key = (str(bin_path), str(state_file or ""), str(pname or ""))
     st_mtime = _state_mtime_ns(state_file)
 
     cached = _LOADED_PLUGINS.get(key)
@@ -58,7 +59,7 @@ def _get_plugin(path_str: str, state_file: str | None = None):
             _LOADED_PLUGINS[key] = (plugin, st_mtime)
         return plugin, p
 
-    plugin = pedalboard.load_plugin(str(bin_path))
+    plugin = pedalboard.load_plugin(str(bin_path), plugin_name=pname) if pname else pedalboard.load_plugin(str(bin_path))
     _restore_state(plugin, state_file)
     _LOADED_PLUGINS[key] = (plugin, st_mtime)
     return plugin, p
@@ -83,9 +84,14 @@ def _handle_request(req: dict) -> dict:
 
     path_str = str(req.get("path") or "")
     state_file = req.get("state_file") or None
-    plugin, p = _get_plugin(path_str, state_file)
+    plugin_name = req.get("plugin_name") or None
+    plugin, p = _get_plugin(path_str, state_file, plugin_name=plugin_name)
     is_inst = bool(getattr(plugin, "is_instrument", False))
     is_fx = bool(getattr(plugin, "is_effect", True))
+    try:
+        lat_smp = max(0, int(getattr(plugin, "reported_latency_samples", 0) or 0))
+    except Exception:
+        lat_smp = 0
 
     if action == "warmup":
         return {
@@ -95,6 +101,7 @@ def _handle_request(req: dict) -> dict:
             "is_instrument": is_inst,
             "is_effect": is_fx,
             "kind": _classify_kind(is_inst, is_fx),
+            "latency_samples": lat_smp,
         }
 
     if action == "inspect":
@@ -106,6 +113,7 @@ def _handle_request(req: dict) -> dict:
             "is_instrument": is_inst,
             "is_effect": is_fx,
             "kind": _classify_kind(is_inst, is_fx),
+            "latency_samples": lat_smp,
             "parameters": _extract_vst_params(plugin),
         }
 

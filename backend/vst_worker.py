@@ -118,6 +118,30 @@ def _normalize_audio_array(audio_out):
     return np.clip(arr, -1.0, 1.0).astype(np.float32)
 
 
+def _get_latency_samples(plugin) -> int:
+    try:
+        return max(0, int(getattr(plugin, "reported_latency_samples", 0) or 0))
+    except Exception:
+        return 0
+
+
+def _apply_pdc(wet, target_frames: int, latency_samples: int):
+    """Trim plugin-reported latency samples and match exact target_frames (0-sample shift)."""
+    import numpy as np  # type: ignore
+
+    lat = max(0, int(latency_samples or 0))
+    tgt = max(0, int(target_frames or 0))
+    arr = _normalize_audio_array(wet)
+    if lat > 0 and arr.shape[1] > lat:
+        arr = arr[:, lat:]
+    if arr.shape[1] > tgt:
+        arr = arr[:, :tgt]
+    elif arr.shape[1] < tgt:
+        pad = np.zeros((arr.shape[0], tgt - arr.shape[1]), dtype=np.float32)
+        arr = np.concatenate([arr, pad], axis=1)
+    return arr
+
+
 def _write_resp(resp_path: Path, payload: dict) -> None:
     resp_path.parent.mkdir(parents=True, exist_ok=True)
     resp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -175,6 +199,7 @@ def _handle_probe(req: dict) -> dict:
             "is_instrument": is_inst,
             "is_effect": is_fx,
             "kind": _classify_kind(is_inst, is_fx),
+            "latency_samples": _get_latency_samples(plugin),
         })
 
     primary = probed[0]
@@ -186,6 +211,7 @@ def _handle_probe(req: dict) -> dict:
         "is_instrument": primary["is_instrument"],
         "is_effect": primary["is_effect"],
         "kind": primary["kind"],
+        "latency_samples": primary["latency_samples"],
         "sub_plugins": probed,
     }
 
@@ -208,6 +234,7 @@ def _handle_inspect(req: dict) -> dict:
         "is_instrument": is_inst,
         "is_effect": is_fx,
         "kind": _classify_kind(is_inst, is_fx),
+        "latency_samples": _get_latency_samples(plugin),
         "parameters": _extract_vst_params(plugin),
     }
 
@@ -405,14 +432,17 @@ def _handle_render_midi(req: dict) -> dict:
     sr = max(22050, min(48000, int(req.get("sample_rate") or 44100)))
     out_wav_path = Path(req["out_wav_path"])
 
-    audio_out = plugin(midi_msgs, duration=total_dur, sample_rate=sr)
-    arr = _normalize_audio_array(audio_out)
+    lat = _get_latency_samples(plugin)
+    extra_dur = float(lat) / float(sr) if lat > 0 else 0.0
+    audio_out = plugin(midi_msgs, duration=total_dur + extra_dur, sample_rate=sr)
+    target_frames = max(1, int(round(total_dur * sr)))
+    arr = _apply_pdc(audio_out, target_frames, lat)
     peak = float(np.max(np.abs(arr))) if arr.size else 0.0
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
     with AudioFile(str(out_wav_path), "w", sr, arr.shape[0]) as f:
         f.write(arr)
-    res: dict = {"ok": True, "out_wav_path": str(out_wav_path), "peak": peak}
+    res: dict = {"ok": True, "out_wav_path": str(out_wav_path), "peak": peak, "latency_samples": lat}
     if peak < 1e-6:
         res["warning"] = "silence_detected"
     return res
@@ -444,17 +474,75 @@ def _handle_render_track(req: dict) -> dict:
         dry = f.read(f.frames)
 
     dry_norm = _normalize_audio_array(dry)
-    wet = _normalize_audio_array(plugin(dry_norm.astype(np.float32, copy=False), sr))
+    target_frames = int(dry_norm.shape[1])
+    lat = _get_latency_samples(plugin)
+    proc_in = np.pad(dry_norm, ((0, 0), (0, lat)), mode="constant") if lat > 0 else dry_norm
+    wet = _apply_pdc(plugin(proc_in.astype(np.float32, copy=False), sr), target_frames, lat)
     dw = max(0.0, min(1.0, float(req.get("dry_wet", 1.0))))
-    if wet.shape == dry_norm.shape:
-        out = np.clip(dry_norm * (1.0 - dw) + wet * dw, -1.0, 1.0).astype(np.float32)
-    else:
-        out = wet
+    out = np.clip(dry_norm * (1.0 - dw) + wet * dw, -1.0, 1.0).astype(np.float32)
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
     with AudioFile(str(out_wav_path), "w", sr, out.shape[0]) as f:
         f.write(out)
-    return {"ok": True, "out_wav_path": str(out_wav_path)}
+    peak = float(np.max(np.abs(out))) if out.size else 0.0
+    return {"ok": True, "out_wav_path": str(out_wav_path), "latency_samples": lat, "peak": peak}
+
+
+def _handle_render_chain(req: dict) -> dict:
+    """Process an ordered multi-slot VST3 effect chain with per-slot PDC and dry/wet."""
+    import numpy as np  # type: ignore
+    import pedalboard  # type: ignore
+    from pedalboard.io import AudioFile  # type: ignore
+
+    in_wav_path = Path(req["in_wav_path"])
+    out_wav_path = Path(req["out_wav_path"])
+    with AudioFile(str(in_wav_path)) as f:
+        sr = int(f.samplerate)
+        dry = f.read(f.frames)
+
+    cur = _normalize_audio_array(dry)
+    target_frames = int(cur.shape[1])
+    total_lat = 0
+    applied = 0
+    slot_reports: list[dict] = []
+
+    for slot in (req.get("chain") or [])[:16]:
+        if not isinstance(slot, dict):
+            continue
+        if slot.get("bypass") or slot.get("enabled") is False:
+            continue
+        p_str = str(slot.get("path") or "").strip()
+        if not p_str:
+            continue
+        p = Path(p_str)
+        bin_path = _resolve_vst3_binary(p)
+        pname = str(slot.get("plugin_name") or "").strip() or None
+        plugin = pedalboard.load_plugin(str(bin_path), plugin_name=pname) if pname else pedalboard.load_plugin(str(bin_path))
+        if getattr(plugin, "is_instrument", False) and not getattr(plugin, "is_effect", True):
+            continue
+        _restore_state(plugin, slot.get("state_file"))
+        _apply_params(plugin, slot.get("params"))
+        lat = _get_latency_samples(plugin)
+        proc_in = np.pad(cur, ((0, 0), (0, lat)), mode="constant") if lat > 0 else cur
+        wet = _apply_pdc(plugin(proc_in.astype(np.float32, copy=False), sr, reset=True), target_frames, lat)
+        dw = max(0.0, min(1.0, float(slot.get("dry_wet", 1.0))))
+        cur = np.clip(cur * (1.0 - dw) + wet * dw, -1.0, 1.0).astype(np.float32)
+        total_lat += lat
+        applied += 1
+        slot_reports.append({"path": str(p), "name": p.stem, "latency_samples": lat, "dry_wet": dw})
+
+    out_wav_path.parent.mkdir(parents=True, exist_ok=True)
+    with AudioFile(str(out_wav_path), "w", sr, cur.shape[0]) as f:
+        f.write(cur)
+    peak = float(np.max(np.abs(cur))) if cur.size else 0.0
+    return {
+        "ok": True,
+        "out_wav_path": str(out_wav_path),
+        "total_latency_samples": total_lat,
+        "slots_applied": applied,
+        "slots": slot_reports,
+        "peak": peak,
+    }
 
 
 def main(argv: list[str]) -> int:
@@ -476,6 +564,8 @@ def main(argv: list[str]) -> int:
             res = _handle_render_midi(req)
         elif action == "render-track":
             res = _handle_render_track(req)
+        elif action == "render-chain":
+            res = _handle_render_chain(req)
         else:
             res = {"ok": False, "status_code": 400, "error": f"Ação VST3 desconhecida: {action}"}
         _write_resp(resp_path, res)

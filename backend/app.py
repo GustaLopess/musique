@@ -307,6 +307,8 @@ def _vst_quarantined_handler(_request: Request, exc: VstQuarantinedError) -> JSO
 class VstInspectRequest(BaseModel):
     path: str
     track_key: str = ""
+    folder: str = ""
+    plugin_name: str = ""
 
 
 class VstRenderTrackRequest(BaseModel):
@@ -316,6 +318,7 @@ class VstRenderTrackRequest(BaseModel):
     params: dict = {}
     dry_wet: float = 1.0
     track_key: str = ""
+    plugin_name: str = ""
 
 
 class VstRevertTrackRequest(BaseModel):
@@ -326,6 +329,14 @@ class VstRevertTrackRequest(BaseModel):
 class VstOpenEditorRequest(BaseModel):
     path: str
     track_key: str = ""
+    folder: str = ""
+    plugin_name: str = ""
+
+
+class VstRenderChainRequest(BaseModel):
+    folder: str
+    filename: str
+    chain: list[dict] = []
 
 
 class VstRenderMidiRequest(BaseModel):
@@ -6265,8 +6276,8 @@ def api_daw_vst_warmup(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
     _raise_if_quarantined(p)
     track_key = str(payload.get("track_key") or "").strip()
-    sf = _vst_state_file(p, track_key)
-    res = _call_vst_daemon({"action": "warmup", "path": str(p.resolve()), "state_file": str(sf)})
+    sf = _vst_state_file(p, track_key, str(payload.get("folder") or "").strip())
+    res = _call_vst_daemon({"action": "warmup", "path": str(p.resolve()), "state_file": str(sf), "plugin_name": str(payload.get("plugin_name") or "")})
     if res and res.get("crashed"):
         raise VstQuarantinedError(detail=str(res.get("error") or "Falha nativa no plugin."), path=str(p.resolve()))
     if res and res.get("ok"):
@@ -6286,7 +6297,7 @@ def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
     _raise_if_quarantined(p)
-    sf = _vst_state_file(p, payload.track_key)
+    sf = _vst_state_file(p, payload.track_key, payload.folder)
     st_mtime = round(sf.stat().st_mtime, 2) if sf.is_file() else 0.0
     ck = (str(p.resolve()), str(sf), st_mtime)
     cached = _vst_inspect_cache.get(ck)
@@ -6294,7 +6305,7 @@ def api_daw_vst_inspect(payload: VstInspectRequest) -> dict:
         return cached
     res = _run_vst_worker(
         "inspect",
-        {"path": str(p.resolve()), "state_file": str(sf), "track_key": payload.track_key},
+        {"path": str(p.resolve()), "state_file": str(sf), "track_key": payload.track_key, "plugin_name": payload.plugin_name},
         timeout=60,
     )
     if res.get("ok"):
@@ -6316,10 +6327,10 @@ def api_daw_vst_open_editor(payload: VstOpenEditorRequest) -> dict:
     if not _is_allowed_vst3_path(p):
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido ou fora das pastas permitidas.")
     _raise_if_quarantined(p)
-    sf = _vst_state_file(p, payload.track_key)
+    sf = _vst_state_file(p, payload.track_key, payload.folder)
     return _run_vst_worker(
         "open-editor",
-        {"path": str(p.resolve()), "state_file": str(sf), "track_key": payload.track_key},
+        {"path": str(p.resolve()), "state_file": str(sf), "track_key": payload.track_key, "plugin_name": payload.plugin_name},
         timeout=600,
     )
 
@@ -6422,7 +6433,7 @@ def api_daw_vst_render_midi(payload: VstRenderMidiRequest) -> dict:
         out_path = folder_path / f"{fname_base}_{counter}.wav"
         counter += 1
 
-    sf = _vst_state_file(p, payload.track_key)
+    sf = _vst_state_file(p, payload.track_key, payload.folder)
     render_res = _run_vst_worker(
         "render-midi",
         {
@@ -6483,7 +6494,9 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
     midi_n = max(0, min(127, int(payload.get("midi", 60))))
     vel = max(1, min(127, int(payload.get("velocity", 108))))
     dur_s = max(0.2, min(2.0, float(payload.get("duration", 0.7))))
-    sf = _vst_state_file(p, track_key)
+    folder_s = str(payload.get("folder") or "").strip()
+    pname_s = str(payload.get("plugin_name") or "").strip()
+    sf = _vst_state_file(p, track_key, folder_s)
     st_mtime = round(sf.stat().st_mtime, 2) if sf.is_file() else 0.0
     ck = (str(p.resolve()), str(sf), st_mtime, midi_n, vel, round(dur_s, 2))
     if ck in _vst_preview_cache:
@@ -6492,6 +6505,7 @@ def api_daw_vst_preview_note(payload: dict) -> dict:
     dres = _call_vst_daemon({
         "action": "preview-note",
         "path": str(p.resolve()),
+        "plugin_name": pname_s,
         "state_file": str(sf),
         "midi": midi_n,
         "velocity": vel,
@@ -6578,11 +6592,12 @@ def api_daw_vst_render_track(payload: VstRenderTrackRequest) -> dict:
             in_path_for_worker = tmp_in_wav
 
         tmp_out_wav = TEMP_DIR / f"vst_out_{uuid.uuid4().hex[:8]}.wav"
-        _run_vst_worker(
+        render_res = _run_vst_worker(
             "render-track",
             {
                 "path": str(p.resolve()),
-                "state_file": str(_vst_state_file(p, payload.track_key)),
+                "plugin_name": payload.plugin_name,
+                "state_file": str(_vst_state_file(p, payload.track_key, payload.folder)),
                 "params": payload.params or {},
                 "in_wav_path": str(in_path_for_worker),
                 "out_wav_path": str(tmp_out_wav),
@@ -6637,6 +6652,154 @@ def api_daw_vst_revert_track(payload: VstRevertTrackRequest) -> dict:
     _invalidate_stem_peak_cache(track_path)
     _invalidate_library_cache()
     return {"ok": True, "filename": track_path.name, "has_original": True}
+
+
+@app.post("/api/daw/vst/render-chain")
+def api_daw_vst_render_chain(payload: VstRenderChainRequest) -> dict:
+    """Render an ordered multi-slot VST3 effect chain non-destructively from originals/ with PDC."""
+    host_ok, _ = _pedalboard_status()
+    if not host_ok:
+        raise HTTPException(status_code=400, detail="Host VST3 não instalado.")
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+        track_path = safe_resolve(folder_path, payload.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not track_path.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo de áudio da faixa não encontrado.")
+
+    orig_dir = folder_path / "originals"
+    orig_dir.mkdir(parents=True, exist_ok=True)
+    orig_path = orig_dir / track_path.name
+    if not orig_path.is_file():
+        shutil.copy2(track_path, orig_path)
+
+    chain_req: list[dict] = []
+    for slot in (payload.chain or [])[:16]:
+        if not isinstance(slot, dict):
+            continue
+        p = Path(str(slot.get("path") or "").strip())
+        if not _is_allowed_vst3_path(p):
+            continue
+        if slot.get("bypass") or slot.get("enabled") is False:
+            continue
+        _raise_if_quarantined(p)
+        skey = str(slot.get("state_key") or slot.get("id") or "").strip()
+        chain_req.append({
+            "path": str(p.resolve()),
+            "plugin_name": str(slot.get("plugin_name") or "").strip(),
+            "state_file": str(_vst_state_file(p, skey, payload.folder)),
+            "params": slot.get("params") or {},
+            "dry_wet": max(0.0, min(1.0, float(slot.get("dry_wet", 1.0)))),
+            "bypass": False,
+        })
+
+    if not chain_req:
+        # All slots bypassed or empty -> restore untouched original!
+        shutil.copy2(orig_path, track_path)
+        _invalidate_stem_peak_cache(track_path)
+        _invalidate_library_cache()
+        return {"ok": True, "filename": track_path.name, "slots_applied": 0, "total_latency_samples": 0}
+
+    tmp_in_wav: Path | None = None
+    tmp_out_wav: Path | None = None
+    try:
+        in_path = orig_path
+        if orig_path.suffix.lower() != ".wav":
+            ffmpeg = get_ffmpeg_path()
+            if not ffmpeg:
+                raise HTTPException(status_code=500, detail="FFmpeg não encontrado.")
+            tmp_in_wav = TEMP_DIR / f"vstc_in_{uuid.uuid4().hex[:8]}.wav"
+            subprocess.run([ffmpeg, "-y", "-i", str(orig_path), "-ar", "44100", "-ac", "2", str(tmp_in_wav)], check=True, capture_output=True)
+            in_path = tmp_in_wav
+
+        tmp_out_wav = TEMP_DIR / f"vstc_out_{uuid.uuid4().hex[:8]}.wav"
+        res = _run_vst_worker(
+            "render-chain",
+            {"in_wav_path": str(in_path), "out_wav_path": str(tmp_out_wav), "chain": chain_req},
+            timeout=240,
+        )
+        ext = track_path.suffix.lower()
+        if ext == ".wav":
+            shutil.move(str(tmp_out_wav), str(track_path))
+            tmp_out_wav = None
+        else:
+            ffmpeg = get_ffmpeg_path()
+            if not ffmpeg:
+                raise HTTPException(status_code=500, detail="FFmpeg não encontrado.")
+            tmp_enc = track_path.with_name(f".vstc_tmp_{track_path.name}")
+            cmd = [ffmpeg, "-y", "-i", str(tmp_out_wav)]
+            if ext == ".mp3":
+                cmd += ["-b:a", "320k"]
+            cmd.append(str(tmp_enc))
+            subprocess.run(cmd, check=True, capture_output=True)
+            os.replace(str(tmp_enc), str(track_path))
+        _invalidate_stem_peak_cache(track_path)
+        _invalidate_library_cache()
+        return {
+            "ok": True,
+            "filename": track_path.name,
+            "slots_applied": int(res.get("slots_applied") or 0),
+            "total_latency_samples": int(res.get("total_latency_samples") or 0),
+            "peak": float(res.get("peak") or 0.0),
+        }
+    finally:
+        for t in (tmp_in_wav, tmp_out_wav):
+            if t and t.exists():
+                try:
+                    t.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+
+def _vst_preset_dir(plugin_path: Path) -> Path:
+    digest = hashlib.sha1(str(plugin_path.resolve()).lower().encode("utf-8")).hexdigest()[:12]
+    d = BASE_DIR / "vst_presets" / digest
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+@app.get("/api/daw/vst/presets")
+def api_daw_vst_presets(path: str) -> dict:
+    p = Path((path or "").strip())
+    if not _is_allowed_vst3_path(p):
+        return {"ok": True, "presets": []}
+    pdir = _vst_preset_dir(p)
+    items = sorted(f.stem for f in pdir.glob("*.vststate") if f.is_file())
+    return {"ok": True, "presets": items}
+
+
+@app.post("/api/daw/vst/presets/save")
+def api_daw_vst_presets_save(payload: dict) -> dict:
+    p = Path(str(payload.get("path") or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
+    pname = sanitize_filename(str(payload.get("preset_name") or "").strip(), max_length=60)
+    if not pname:
+        raise HTTPException(status_code=400, detail="Informe um nome para o preset.")
+    sf = _vst_state_file(p, str(payload.get("track_key") or ""), str(payload.get("folder") or ""))
+    if not sf.is_file():
+        raise HTTPException(status_code=404, detail="Abra ou altere o plugin antes de salvar um preset.")
+    dst = _vst_preset_dir(p) / f"{pname}.vststate"
+    shutil.copy2(sf, dst)
+    items = sorted(f.stem for f in _vst_preset_dir(p).glob("*.vststate") if f.is_file())
+    return {"ok": True, "preset_name": pname, "presets": items}
+
+
+@app.post("/api/daw/vst/presets/load")
+def api_daw_vst_presets_load(payload: dict) -> dict:
+    p = Path(str(payload.get("path") or "").strip())
+    if not _is_allowed_vst3_path(p):
+        raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
+    pname = sanitize_filename(str(payload.get("preset_name") or "").strip(), max_length=60)
+    src = _vst_preset_dir(p) / f"{pname}.vststate"
+    if not src.is_file():
+        raise HTTPException(status_code=404, detail="Preset não encontrado.")
+    sf = _vst_state_file(p, str(payload.get("track_key") or ""), str(payload.get("folder") or ""))
+    sf.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, sf)
+    _invalidate_vst_caches(p, sf)
+    return {"ok": True, "preset_name": pname}
 
 
 @app.post("/api/daw/track/add-empty")
