@@ -4586,6 +4586,7 @@
     renderConsoleMixer,
     loadFreeVstCatalog,
     getProjectConfig: () => Object.assign({}, pro.projectConfig),
+    getTimeSig: () => String(pro.projectConfig?.time_sig || "4/4"),
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindProUi);

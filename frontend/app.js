@@ -303,19 +303,51 @@ function findActiveClipAt(track, globalTime) {
   return null;
 }
 
+const _dawEngine = window.MusiqueDawEngine || null;
+const _dawTimebase = _dawEngine?.Timebase || null;
+const _dawTransport = _dawEngine ? new _dawEngine.DawTransport(() => state.mixer.audioCtx) : null;
+const _dawPlayback = _dawEngine ? new _dawEngine.DawBufferPlayback() : null;
+
+function getDawTimeSig() {
+  return String(
+    window.MusiqueStudioPro?.getTimeSig?.()
+    || window.MusiqueStudioPro?.getProjectConfig?.()?.time_sig
+    || "4/4"
+  );
+}
+
+function syncTransportLoop() {
+  if (!_dawTransport) return;
+  const hasLoop = state.mixer.loopA !== null && state.mixer.loopB !== null && state.mixer.loopB > state.mixer.loopA + 0.05;
+  _dawTransport.setLoop(state.mixer.loopA, state.mixer.loopB, hasLoop);
+}
+
+function rescheduleDawBuffers(songSecOverride) {
+  if (!_dawPlayback || !state.mixer.audioCtx || !state.mixer.folder) {
+    for (const t of state.mixer.tracks) t._usingBuffer = false;
+    return new Set();
+  }
+  const curSec = typeof songSecOverride === "number" && Number.isFinite(songSecOverride)
+    ? Math.max(0, songSecOverride)
+    : Math.max(0, Number(_dawTransport ? _dawTransport.getPosition() : state.mixer.currentTime || 0));
+  const scheduled = _dawPlayback.scheduleTracks(
+    state.mixer.audioCtx,
+    state.mixer.folder,
+    state.mixer.tracks,
+    curSec,
+    state.mixer.speed || 1.0,
+    0.015
+  );
+  for (const t of state.mixer.tracks) {
+    t._usingBuffer = scheduled.has(t.key);
+  }
+  return scheduled;
+}
+
 function getCurrentMixerTime() {
   if (state.mixer.playing) {
-    // Use real audio hardware clock from an active playing track (zero stutter/drift!)
-    for (const t of state.mixer.tracks) {
-      if (!t.empty && t.audio && !t.audio.paused && !t.audio.seeking && t.audio.readyState >= 2) {
-        const ac = t._activeClip || t;
-        const ts = Math.max(0, Number(ac.trimStart || 0));
-        const off = Math.max(0, Number(ac.offset || 0));
-        const audioPos = Math.max(0, (t.audio.currentTime - ts) + off);
-        state.mixer.playOriginTime = audioPos;
-        state.mixer.playOriginPerf = performance.now();
-        return audioPos;
-      }
+    if (_dawTransport && _dawTransport.playing) {
+      return _dawTransport.getPosition();
     }
     if (state.mixer.playOriginPerf > 0) {
       const elapsed = ((performance.now() - state.mixer.playOriginPerf) / 1000) * (state.mixer.speed || 1.0);
@@ -2716,18 +2748,26 @@ async function loadTrackPeaks(folder, track) {
 
 function stopMixerAudio() {
   state.mixer.playing = false;
+  if (_dawTransport) {
+    state.mixer.currentTime = _dawTransport.pause();
+  }
+  if (_dawPlayback) {
+    _dawPlayback.stopAll(state.mixer.audioCtx, 0.004);
+  }
   if (state.mixer.rafId) {
     cancelAnimationFrame(state.mixer.rafId);
     state.mixer.rafId = null;
   }
-  // Micro-fade master bus before pausing to avoid waveform cut clicks
-  if (state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 0.0001, 0.004);
+  // Micro-fade master bus before pausing legacy <audio> tracks to avoid cut clicks
+  const hasLegacyPlaying = state.mixer.tracks.some((t) => !t._usingBuffer && t.audio && !t.audio.paused);
+  if (hasLegacyPlaying && state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 0.0001, 0.004);
   for (const t of state.mixer.tracks) {
+    t._usingBuffer = false;
     if (t.audio) {
       try { t.audio.pause(); } catch {}
     }
   }
-  if (state.mixer.masterGain) {
+  if (hasLegacyPlaying && state.mixer.masterGain) {
     setTimeout(() => {
       if (!state.mixer.playing && state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 1.0, 0.01);
     }, 30);
@@ -2766,12 +2806,14 @@ function updateLoopButtons() {
   btnA.classList.toggle("loop-active", hasA);
   btnB.classList.toggle("loop-active", hasB);
   btnClear.classList.toggle("hidden", !hasA && !hasB);
+  syncTransportLoop();
 }
 
 function clearLoop() {
   state.mixer.loopA = null;
   state.mixer.loopB = null;
   updateLoopButtons();
+  syncTransportLoop();
 }
 
 const EQ_BANDS = [
@@ -4730,10 +4772,10 @@ function syncTimelineGridBackground(viewDur, rulerW) {
   const w = Math.max(300, Number(rulerW || 800));
   const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
   const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
-  const sigStr = String(window.MusiqueStudioPro?.getProjectConfig?.()?.time_sig || "4/4");
-  const beatsPerBar = Math.max(2, Math.min(12, Number(sigStr.split("/")[0]) || 4));
-  const beatSec = 60 / bpm;
-  const barSec = beatSec * beatsPerBar;
+  const sigStr = getDawTimeSig();
+  const beatsPerBar = _dawTimebase ? _dawTimebase.parseTimeSig(sigStr).num : Math.max(2, Math.min(12, Number(sigStr.split("/")[0]) || 4));
+  const beatSec = _dawTimebase ? _dawTimebase.beatDurationSec(bpm, sigStr) : (60 / bpm);
+  const barSec = _dawTimebase ? _dawTimebase.barDurationSec(bpm, sigStr) : (beatSec * beatsPerBar);
   const pxPerSec = w / dur;
   const barPx = barSec * pxPerSec;
   const beatPx = beatSec * pxPerSec;
@@ -4765,10 +4807,10 @@ function buildDawRuler(duration) {
   const dur = Math.max(0, getTimelineViewDuration() || duration || 0);
   const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
   const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
-  const sigStr = String(window.MusiqueStudioPro?.getProjectConfig?.()?.time_sig || "4/4");
-  const beatsPerBar = Math.max(2, Math.min(12, Number(sigStr.split("/")[0]) || 4));
-  const beatSec = 60 / bpm;
-  const barSec = beatSec * beatsPerBar;
+  const sigStr = getDawTimeSig();
+  const beatsPerBar = _dawTimebase ? _dawTimebase.parseTimeSig(sigStr).num : Math.max(2, Math.min(12, Number(sigStr.split("/")[0]) || 4));
+  const beatSec = _dawTimebase ? _dawTimebase.beatDurationSec(bpm, sigStr) : (60 / bpm);
+  const barSec = _dawTimebase ? _dawTimebase.barDurationSec(bpm, sigStr) : (beatSec * beatsPerBar);
   const rulerW = Math.max(300, ruler.getBoundingClientRect().width || ruler.clientWidth || 800);
 
   if (dur > 0) {
@@ -4876,10 +4918,19 @@ async function loadMixerBpm(folder) {
 
 function closeMixer() {
   stopMixerAudio();
+  if (_dawTransport) {
+    _dawTransport.pause();
+    _dawTransport.seek(0);
+  }
+  if (_dawPlayback) {
+    _dawPlayback.disposeAll(state.mixer.audioCtx);
+  }
   closePitchPreview();
   clearLoop();
   closeTrackFxWindow();
   for (const t of state.mixer.tracks) {
+    t.audioBuffer = null;
+    t._usingBuffer = false;
     if (t.audio) {
       try {
         t.audio.pause();
@@ -4929,8 +4980,9 @@ function applyMixerVolumes() {
   const curTime = getCurrentMixerTime();
   for (const t of state.mixer.tracks) {
     const audible = anySolo ? t.solo && !t.muted : !t.muted;
-    const ac = (!t.empty && t.audio) ? (t._activeClip || findActiveClipAt(t, curTime)) : null;
+    const ac = (!t.empty && !t._usingBuffer && t.audio) ? (t._activeClip || findActiveClipAt(t, curTime)) : null;
     const clipGain = ac ? Math.max(0, Math.min(2, Number(ac.gain ?? 1))) : 1;
+    // Buffered WebAudio clips carry clip.gain on their per-clip GainNode (avoid double gain!)
     const effectiveVol = audible ? Math.max(0, Math.min(2, t.volume * master * clipGain)) : 0;
     const displayVol = audible ? Math.max(0, Math.min(1, t.volume * master)) : 0;
     if (t.gainNode) {
@@ -4958,13 +5010,21 @@ function applyMixerVolumes() {
 function getMasterDuration() {
   let maxDur = 0;
   let hasVirtual = false;
+  const sigStr = getDawTimeSig();
+  const barSec = _dawTimebase
+    ? _dawTimebase.barDurationSec(state.mixer.targetBpm || 120, sigStr)
+    : 4 * (60 / Math.max(40, Number(state.mixer.targetBpm || 120)));
   for (const t of state.mixer.tracks) {
     if (t.kind === "midi" || t.kind === "drums") {
       hasVirtual = true;
       const totalBars = Math.max(1, Number(t.bars || 1)) * Math.max(1, Number(t.loopReps || 1));
-      const barsDur = totalBars * 4 * (60 / Math.max(40, Number(state.mixer.targetBpm || 120)));
+      const barsDur = totalBars * barSec;
       const end = Math.max(0, Number(t.offset || 0)) + Math.max(32, barsDur);
       if (end > maxDur) maxDur = end;
+    } else if (t.audioBuffer && Number.isFinite(t.audioBuffer.duration) && t.audioBuffer.duration > 0) {
+      const { endOnTimeline } = getTrackClipBounds(t);
+      const bufEnd = endOnTimeline > 0 ? endOnTimeline : (Math.max(0, Number(t.offset || 0)) + t.audioBuffer.duration);
+      if (bufEnd > maxDur) maxDur = bufEnd;
     } else if (t.audio && Number.isFinite(t.audio.duration) && t.audio.duration > 0) {
       const { endOnTimeline } = getTrackClipBounds(t);
       if (endOnTimeline > maxDur) maxDur = endOnTimeline;
@@ -4976,8 +5036,13 @@ function getMasterDuration() {
 
 function syncTracksToGlobalTime(globalTime, shouldPlay) {
   const baseSpeed = state.mixer.speed || 1.0;
+  if (shouldPlay && _dawPlayback && state.mixer.audioCtx) {
+    rescheduleDawBuffers(globalTime);
+  } else if (!shouldPlay) {
+    for (const t of state.mixer.tracks) t._usingBuffer = false;
+  }
   for (const track of state.mixer.tracks) {
-    if (!track.audio || track.empty) continue;
+    if (!track.audio || track.empty || (shouldPlay && track._usingBuffer)) continue;
     const ac = findActiveClipAt(track, globalTime);
     track._activeClip = ac;
     if (!ac) {
@@ -5049,7 +5114,12 @@ function seekMixerTo(seconds) {
   const viewDur = getTimelineViewDuration();
   const target = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
   state.mixer.currentTime = target;
-  if (state.mixer.masterGain && state.mixer.playing) {
+  state.mixer._lastFramePos = target;
+  if (_dawTransport) {
+    _dawTransport.seek(target);
+  }
+  const hasLegacyActive = state.mixer.playing && state.mixer.tracks.some((t) => !t.empty && t.audio && !t.audioBuffer);
+  if (hasLegacyActive && state.mixer.masterGain) {
     smoothParam(state.mixer.masterGain.gain, 0.0001, 0.003);
   }
   if (state.mixer.playing) {
@@ -5057,7 +5127,7 @@ function seekMixerTo(seconds) {
     state.mixer.playOriginPerf = performance.now();
   }
   syncTracksToGlobalTime(target, state.mixer.playing);
-  if (state.mixer.masterGain && state.mixer.playing) {
+  if (hasLegacyActive && state.mixer.masterGain) {
     setTimeout(() => {
       if (state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 1.0, 0.012);
     }, 18);
@@ -5070,9 +5140,13 @@ function seekMixerTo(seconds) {
   if (dom.barBeat) {
     const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
     const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
-    const rel = Math.max(0, target - gridOff);
-    const totalBeats = rel / (60 / bpm);
-    dom.barBeat.textContent = `${Math.floor(totalBeats / 4) + 1}.${Math.floor(totalBeats % 4) + 1}.${String(Math.floor((totalBeats - Math.floor(totalBeats)) * 100)).padStart(2, "0")}`;
+    if (_dawTimebase) {
+      dom.barBeat.textContent = _dawTimebase.secondsToBarBeat(target, bpm, getDawTimeSig(), gridOff).text;
+    } else {
+      const rel = Math.max(0, target - gridOff);
+      const totalBeats = rel / (60 / bpm);
+      dom.barBeat.textContent = `${Math.floor(totalBeats / 4) + 1}.${Math.floor(totalBeats % 4) + 1}.${String(Math.floor((totalBeats - Math.floor(totalBeats)) * 100)).padStart(2, "0")}`;
+    }
   }
   window.MusiqueStudioPro?.onTick?.(target);
   window.MusiqueStudioPro?.onSeek?.(target);
@@ -5108,23 +5182,26 @@ function updateMixerTimeline() {
     if (dom.timeTotal) dom.timeTotal.textContent = formatTimeDaw(duration);
   }
   let cur = state.mixer.playing ? getCurrentMixerTime() : Number(state.mixer.currentTime || 0);
+  const prevPos = Number(state.mixer._lastFramePos ?? cur);
   if (state.mixer.playing && duration > 0 && cur >= duration) {
     stopMixerAudio();
     seekMixerTo(0);
     return;
   }
+  const hasLoop = state.mixer.loopA !== null && state.mixer.loopB !== null && state.mixer.loopB > state.mixer.loopA + 0.05;
+  if (state.mixer.playing && hasLoop) {
+    if (cur < prevPos - 0.05 && prevPos <= state.mixer.loopB + 0.5) {
+      // DawTransport wrapped seamlessly inside getPosition(); reschedule audio buffers at wrapped position
+      syncTracksToGlobalTime(cur, true);
+    } else if (cur >= state.mixer.loopB) {
+      seekMixerTo(state.mixer.loopA);
+      return;
+    }
+  }
+  state.mixer._lastFramePos = cur;
   state.mixer.currentTime = cur;
   window.MusiqueStudioPro?.onTick?.(cur);
   window.MusiqueStudioPro?.onPlaybackTick?.(cur, state.mixer.playing);
-  if (
-    state.mixer.playing &&
-    state.mixer.loopA !== null &&
-    state.mixer.loopB !== null &&
-    state.mixer.loopB > state.mixer.loopA + 0.2 &&
-    cur >= state.mixer.loopB
-  ) {
-    seekMixerTo(state.mixer.loopA);
-  }
   if (!state.mixer.seeking) {
     if (dom.seekBar) { dom.seekBar.value = String(cur); syncRangeFill(dom.seekBar); }
     if (dom.timeCurrent) dom.timeCurrent.textContent = formatTimeDaw(cur);
@@ -5136,9 +5213,13 @@ function updateMixerTimeline() {
   if (dom.barBeat) {
     const gridOff = Math.max(0, Number(state.mixer.gridOffset || 0));
     const bpm = Math.max(40, Number(state.mixer.targetBpm || 120));
-    const rel = Math.max(0, cur - gridOff);
-    const totalBeats = rel / (60 / bpm);
-    dom.barBeat.textContent = `${Math.floor(totalBeats / 4) + 1}.${Math.floor(totalBeats % 4) + 1}.${String(Math.floor((totalBeats - Math.floor(totalBeats)) * 100)).padStart(2, "0")}`;
+    if (_dawTimebase) {
+      dom.barBeat.textContent = _dawTimebase.secondsToBarBeat(cur, bpm, getDawTimeSig(), gridOff).text;
+    } else {
+      const rel = Math.max(0, cur - gridOff);
+      const totalBeats = rel / (60 / bpm);
+      dom.barBeat.textContent = `${Math.floor(totalBeats / 4) + 1}.${Math.floor(totalBeats % 4) + 1}.${String(Math.floor((totalBeats - Math.floor(totalBeats)) * 100)).padStart(2, "0")}`;
+    }
   }
   if (dom.status) {
     dom.status.textContent = state.mixer.playing ? "[Tocando]" : "[Parado]";
@@ -5210,7 +5291,7 @@ function updateMixerTimeline() {
     const nowPerf = performance.now();
     let gainChanged = false;
     for (const t of state.mixer.tracks) {
-      if (!t.audio || t.empty) continue;
+      if (!t.audio || t.empty || t._usingBuffer) continue;
       const ac = findActiveClipAt(t, cur);
       if (ac !== t._activeClip) {
         t._activeClip = ac;
@@ -5501,7 +5582,10 @@ async function swapMixerTrackSources(urlBuilder) {
   const wasPlaying = state.mixer.playing;
   const speed = state.mixer.speed || 1.0;
 
+  if (_dawPlayback) _dawPlayback.disposeAll(state.mixer.audioCtx);
   for (const t of tracks) {
+    t.audioBuffer = null;
+    t._usingBuffer = false;
     try { t.audio.pause(); } catch {}
   }
 
@@ -5947,6 +6031,8 @@ function openMixer(stemMeta) {
       pattern: isDrumTrack ? (savedTr?.pattern || stem.pattern || null) : undefined,
       swing: isDrumTrack ? Number(savedTr?.swing ?? stem.swing ?? 0) : 0,
       audio,
+      audioBuffer: null,
+      _usingBuffer: false,
       volume: initVol,
       pan: initPan,
       muted: initMuted,
@@ -6622,6 +6708,27 @@ function openMixer(stemMeta) {
     container.appendChild(strip);
     state.mixer.tracks.push(track);
     if (!isEmptyTrack && !isVirtualTrack) loadTrackPeaks(stemMeta.folder, track);
+    if (!isEmptyTrack && !isVirtualTrack && _dawPlayback && audio) {
+      const folderRef = stemMeta.folder;
+      const fileRef = stem.filename;
+      const urlRef = audio.src;
+      const ctxRef = ensureAudioContext();
+      if (ctxRef) {
+        _dawPlayback.decodeTrack(ctxRef, folderRef, fileRef, urlRef).then((buf) => {
+          if (!buf || state.mixer.folder !== folderRef) return;
+          track.audioBuffer = buf;
+          const dur = getMasterDuration();
+          if (dur > 0) {
+            if ($("seek-bar")) $("seek-bar").max = String(dur);
+            if ($("time-total")) $("time-total").textContent = formatTimeDaw(dur);
+          }
+          if (state.mixer.playing && Math.abs((state.mixer.speed || 1.0) - 1.0) <= 0.001) {
+            rescheduleDawBuffers(getCurrentMixerTime());
+            applyMixerVolumes();
+          }
+        }).catch(() => {});
+      }
+    }
   }
 
   if (!stemMeta.stems.length) {
@@ -6690,8 +6797,15 @@ function toggleMixerPlay() {
   const target = Number(state.mixer.currentTime || 0);
   // Gently pause ambient music when listening to the mixer so they don't clash
   if (ambient.playing) stopAmbient(false);
-  ensureAudioContext();
+  const ctx = ensureAudioContext();
+  if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
   if (state.mixer.masterGain) smoothParam(state.mixer.masterGain.gain, 1.0, 0.01);
+  if (_dawTransport) {
+    _dawTransport.setSpeed(state.mixer.speed || 1.0);
+    syncTransportLoop();
+    _dawTransport.play(target);
+  }
+  state.mixer._lastFramePos = target;
   state.mixer.playing = true;
   state.mixer.playOriginTime = target;
   state.mixer.playOriginPerf = performance.now();
@@ -7606,11 +7720,13 @@ function bindEvents() {
     const clamped = Math.max(40, Math.min(260, Math.round(Number(bpm) || base)));
     state.mixer.targetBpm = clamped;
     state.mixer.speed = Math.max(0.4, Math.min(2.2, clamped / base));
+    if (_dawTransport) _dawTransport.setSpeed(state.mixer.speed);
     if ($("mixer-speed")) {
       $("mixer-speed").value = String(clamped);
       syncRangeFill($("mixer-speed"));
     }
     if ($("mixer-bpm-val")) $("mixer-bpm-val").textContent = `${clamped} BPM`;
+    if (state.mixer.playing) syncTracksToGlobalTime(getCurrentMixerTime(), true);
     applyMixerVolumes();
   };
   if ($("mixer-speed")) $("mixer-speed").addEventListener("input", (e) => applyTargetBpm(e.target.value));
