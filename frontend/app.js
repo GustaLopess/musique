@@ -11592,7 +11592,60 @@ async function toggleTrackInputMonitor(track) {
   }
 }
 
+async function runRecordingCountIn(bars) {
+  const numBars = Math.max(1, Math.min(4, Math.round(Number(bars) || 0)));
+  const sigStr = getDawTimeSig();
+  const beatsPerBar = _dawTimebase ? _dawTimebase.parseTimeSig(sigStr).num : 4;
+  const beatSec = _dawTimebase ? _dawTimebase.beatDurationSec(state.mixer.targetBpm || 120, sigStr) : (60 / Math.max(40, Number(state.mixer.targetBpm || 120)));
+  const overlay = $("daw-countin-overlay");
+  const numEl = $("daw-countin-num");
+  const subEl = $("daw-countin-sub");
+  const ctx = ensureAudioContext();
+  state.mixer._inCountIn = true;
+  state.mixer._countInCancel = false;
+  if (overlay) overlay.classList.remove("hidden");
+
+  const playClick = (accent) => {
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = accent ? 1180 : 820;
+      const now = ctx.currentTime;
+      g.gain.setValueAtTime(accent ? 0.35 : 0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.075);
+    } catch {}
+  };
+
+  try {
+    const totalBeats = numBars * beatsPerBar;
+    for (let i = 0; i < totalBeats; i++) {
+      if (state.mixer._countInCancel) return false;
+      const bar = Math.floor(i / beatsPerBar) + 1;
+      const beat = (i % beatsPerBar) + 1;
+      if (numEl) numEl.textContent = String(beat);
+      if (subEl) subEl.textContent = numBars > 1 ? `CONTAGEM • COMP. ${bar}/${numBars}` : "CONTAGEM...";
+      playClick(beat === 1);
+      await new Promise((r) => setTimeout(r, Math.round(beatSec * 1000)));
+    }
+    return !state.mixer._countInCancel;
+  } finally {
+    state.mixer._inCountIn = false;
+    state.mixer._countInCancel = false;
+    if (overlay) overlay.classList.add("hidden");
+  }
+}
+
 async function toggleDawRecording() {
+  if (state.mixer._inCountIn) {
+    state.mixer._countInCancel = true;
+    return;
+  }
   if (state.mixer.recording) {
     state.mixer.recording = false;
     _setRecUiState(false);
@@ -11637,11 +11690,28 @@ async function toggleDawRecording() {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
     }
+    const pCfg = window.MusiqueStudioPro?.getProjectConfig?.() || {};
+    const countInBars = Math.max(0, Math.min(2, Number(pCfg.count_in_bars || 0)));
+    if (countInBars > 0) {
+      const okCount = await runRecordingCountIn(countInBars);
+      if (!okCount) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        showToast("Gravação cancelada durante a contagem.", "info");
+        return;
+      }
+    }
+    const ctxRec = ensureAudioContext();
+    const cfgLatMs = Number(pCfg.rec_latency_ms || 0);
+    const latSec = cfgLatMs !== 0
+      ? Math.max(-0.2, Math.min(0.4, cfgLatMs / 1000))
+      : (ctxRec ? Math.max(0, Math.min(0.25, (ctxRec.baseLatency || 0) + (ctxRec.outputLatency || 0))) : 0);
+
     const rec = new MediaRecorder(stream);
     state.mixer.recStream = stream;
     state.mixer.mediaRecorder = rec;
     state.mixer.recChunks = [];
     state.mixer.recStartTime = recStartTime;
+    state.mixer.recLatencySec = latSec;
     state.mixer.recTargetKey = targetTrack ? targetTrack.key : "";
     state.mixer.recTargetLabel = targetTrack ? targetTrack.label : "";
     rec.ondataavailable = (ev) => {
@@ -11656,10 +11726,15 @@ async function toggleDawRecording() {
       if (blob.size < 100) return;
       const now = new Date();
       const stamp = `${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+      const rawStart = Number(state.mixer.recStartTime || 0);
+      const compSec = Number(state.mixer.recLatencySec || 0);
+      const effOffset = Math.max(0, Math.round((rawStart - compSec) * 1000) / 1000);
+      const effTrimStart = (compSec > 0 && rawStart < compSec) ? Math.round((compSec - rawStart) * 1000) / 1000 : 0;
       const fd = new FormData();
       fd.append("folder", state.mixer.folder);
       fd.append("file", blob, `Gravacao_${stamp}.${ext}`);
-      fd.append("offset", String(state.mixer.recStartTime || 0));
+      fd.append("offset", String(effOffset));
+      if (effTrimStart > 0.005) fd.append("trim_start", String(effTrimStart));
       if (state.mixer.recTargetKey) {
         fd.append("replace_key", state.mixer.recTargetKey);
         if (state.mixer.recTargetLabel) fd.append("label", state.mixer.recTargetLabel);

@@ -98,6 +98,7 @@
       key_root: 0,
       scale: "major",
       count_in_bars: 0,
+      rec_latency_ms: 0,
     },
     selectedTrackKey: "",
     scaleLock: true,
@@ -3956,6 +3957,15 @@
       loadAudioDevices(false);
       loadMidiConfigUI();
       $("daw-project-config-panel")?.classList.toggle("hidden");
+      if ($("proj-cfg-countin")) $("proj-cfg-countin").value = String(pro.projectConfig.count_in_bars || 0);
+      if ($("proj-cfg-rec-latency")) {
+        $("proj-cfg-rec-latency").value = String(pro.projectConfig.rec_latency_ms || 0);
+        const ctx = app().state?.mixer?.audioCtx;
+        if (ctx) {
+          const estMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
+          $("proj-cfg-rec-latency").title = `0 = automático (~${estMs} ms detectado no driver atual)`;
+        }
+      }
     });
     $("btn-proj-cfg-save")?.addEventListener("click", async () => {
       pro.projectConfig.sample_rate = Number($("proj-cfg-sr")?.value || 48000);
@@ -3963,6 +3973,8 @@
       pro.projectConfig.time_sig = $("proj-cfg-sig")?.value || "4/4";
       pro.projectConfig.key_root = Number($("proj-cfg-root")?.value || 0);
       pro.projectConfig.scale = $("proj-cfg-scale")?.value || "major";
+      pro.projectConfig.count_in_bars = Math.max(0, Math.min(2, Number($("proj-cfg-countin")?.value || 0)));
+      pro.projectConfig.rec_latency_ms = Math.max(-200, Math.min(400, Number($("proj-cfg-rec-latency")?.value || 0)));
       saveMidiConfigUI();
       await saveAudioSettings("proj-cfg");
       updateLcd(); renderPianoRoll(); renderChordHelper();

@@ -11168,3 +11168,41 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   height: 100%;
   display: block;
 }
+
+/* ---------- Etapa 4: Count-in Overlay ---------- */
+.daw-countin-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 140px;
+  padding: 18px 30px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface, #12151c) 88%, transparent);
+  border: 2px solid var(--accent, #e89c4f);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.58);
+  pointer-events: none;
+  z-index: 40;
+}
+
+.daw-countin-overlay #daw-countin-num {
+  font-family: var(--font-mono);
+  font-size: 3.4rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent, #e89c4f);
+  font-variant-numeric: tabular-nums;
+}
+
+.daw-countin-overlay #daw-countin-sub {
+  margin-top: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}

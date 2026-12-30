@@ -6637,6 +6637,7 @@ async def api_daw_upload_track(
     replace_key: str = Form(""),
     label: str = Form(""),
     offset: float = Form(0.0),
+    trim_start: float = Form(0.0),
     force_replace: str = Form("0"),
 ) -> dict:
     try:
@@ -6654,6 +6655,10 @@ async def api_daw_upload_track(
         clean_offset = max(0.0, min(600.0, round(float(offset or 0.0), 3)))
     except (TypeError, ValueError):
         clean_offset = 0.0
+    try:
+        clean_trim_start = max(0.0, min(60.0, round(float(trim_start or 0.0), 3)))
+    except (TypeError, ValueError):
+        clean_trim_start = 0.0
 
     meta = _read_stem_meta_or_404(folder_path)
     tmp_src = TEMP_DIR / f"trup_{uuid.uuid4().hex[:8]}_{sanitize_filename(orig_name, max_length=60)}"
@@ -6683,7 +6688,7 @@ async def api_daw_upload_track(
                 s["empty"] = False
                 s["kind"] = "audio"
                 s["offset"] = clean_offset
-                s["trim_start"] = 0.0
+                s["trim_start"] = clean_trim_start
                 s["trim_end"] = None
                 s.pop("clips", None)
                 if label.strip():
@@ -6696,7 +6701,7 @@ async def api_daw_upload_track(
                 t["empty"] = False
                 t["kind"] = "audio"
                 t["offset"] = clean_offset
-                t["trim_start"] = 0.0
+                t["trim_start"] = clean_trim_start
                 t["trim_end"] = None
                 t.pop("clips", None)
                 if label.strip():
@@ -6713,6 +6718,7 @@ async def api_daw_upload_track(
             "empty": False,
             "kind": "audio",
             "offset": clean_offset,
+            "trim_start": clean_trim_start,
         }
         stems.append(target_stem)
         ds_tracks.append({
@@ -6726,6 +6732,7 @@ async def api_daw_upload_track(
             "eq": [0, 0, 0],
             "empty": False,
             "offset": clean_offset,
+            "trim_start": clean_trim_start,
         })
 
     if old_fn_to_remove and old_fn_to_remove != out_path.name:
