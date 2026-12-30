@@ -69,10 +69,22 @@ def _vlq(value: int) -> bytes:
     return bytes(reversed(out))
 
 
-def build_tempo_midi(bpm: float, title: str = "Musique") -> bytes:
-    """Generate a valid Standard MIDI File (Type 0, 480 PPQ) carrying BPM & 4/4 time signature."""
+def build_tempo_midi(bpm: float, title: str = "Musique", time_sig: str = "4/4") -> bytes:
+    """Generate a valid Standard MIDI File (Type 0, 480 PPQ) carrying BPM & real time signature."""
+    import math
+
     eff_bpm = max(20.0, min(320.0, float(bpm or 120.0)))
     mpqn = max(1, min(0xFFFFFF, round(60_000_000.0 / eff_bpm)))
+
+    try:
+        parts = str(time_sig or "4/4").strip().split("/")
+        ts_num = max(1, min(32, int(parts[0])))
+        ts_den = int(parts[1]) if len(parts) > 1 else 4
+        if ts_den not in (1, 2, 4, 8, 16, 32):
+            ts_den = 4
+    except (TypeError, ValueError):
+        ts_num, ts_den = 4, 4
+    ts_dd = int(round(math.log2(ts_den)))
 
     safe_title = (title or "Musique").encode("ascii", errors="ignore")[:80] or b"Musique"
     track = bytearray()
@@ -83,9 +95,9 @@ def build_tempo_midi(bpm: float, title: str = "Musique") -> bytes:
     track.extend(_vlq(len(safe_title)))
     track.extend(safe_title)
 
-    # Time Signature 4/4 (delta 0): nn=4, dd=2 (2^2=4), cc=24, bb=8
+    # Time Signature (delta 0): nn=num, dd=log2(den), cc=24, bb=8
     track.extend(_vlq(0))
-    track.extend(b"\xFF\x58\x04\x04\x02\x18\x08")
+    track.extend(b"\xFF\x58\x04" + bytes([ts_num, ts_dd, 24, 8]))
 
     # Set Tempo meta-event (delta 0): microseconds per quarter note (3 bytes BE)
     track.extend(_vlq(0))

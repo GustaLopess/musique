@@ -518,6 +518,7 @@
                 <button type="button" class="rmenu-btn" data-rmenu="file">File</button>
                 <div class="rmenu-drop hidden" data-rmenu-drop="file">
                   <button type="button" data-raction="save">Salvar sessão <span>Ctrl+S</span></button>
+                  <button type="button" data-raction="save-as">Salvar Como... <span>Ctrl+Shift+S</span></button>
                   <button type="button" data-raction="export">Exportar projeto / master... <span>Ctrl+E</span></button>
                   <div class="rmenu-sep"></div>
                   <button type="button" data-raction="close">Fechar sessão</button>
@@ -1680,6 +1681,15 @@
             </div>
           </div>
           <button type="button" id="btn-exp-wav" class="btn btn-secondary">Exportar Master</button>
+        </div>
+
+        <div class="export-option-card">
+          <div class="export-option-info">
+            <span class="mode-badge">STEMS ZIP</span>
+            <h3>Stems Processados (Por Faixa)</h3>
+            <p class="muted-sm">Renderiza cada faixa ativa separadamente com seus clipes, trims, fades, volume e EQ (usa o formato e taxa acima).</p>
+          </div>
+          <button type="button" id="btn-exp-stems" class="btn btn-primary">Exportar Stems (ZIP)</button>
         </div>
 
         <div class="export-option-card">

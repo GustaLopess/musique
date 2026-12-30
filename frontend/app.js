@@ -380,6 +380,7 @@ function pushTimelineUndo(label) {
   if (!_dawHistory || !state.mixer.folder) return;
   _dawHistory.push(label, captureTimelineSnapshot());
   syncUndoRedoButtons();
+  markDawDirty();
 }
 
 function restoreTimelineSnapshot(snap) {
@@ -4489,6 +4490,152 @@ function collectCurrentDawState() {
 
 let pendingTrackUploadReplaceKey = "";
 
+const DAW_RECOVERY_PREFIX = "musique_daw_recovery_";
+let _dawDirtyTimer = null;
+let _dawAutosaveInterval = null;
+
+function markDawDirty() {
+  if (!state.mixer.folder) return;
+  state.mixer._dirty = true;
+  clearTimeout(_dawDirtyTimer);
+  const folderRef = state.mixer.folder;
+  _dawDirtyTimer = setTimeout(() => {
+    if (!state.mixer.folder || state.mixer.folder !== folderRef || !state.mixer._dirty) return;
+    try {
+      localStorage.setItem(`${DAW_RECOVERY_PREFIX}${folderRef}`, JSON.stringify({
+        savedAt: Date.now(),
+        folder: folderRef,
+        daw_state: collectCurrentDawState(),
+      }));
+    } catch {}
+  }, 1200);
+}
+
+function startDawAutosaveTimer() {
+  stopDawAutosaveTimer();
+  _dawAutosaveInterval = setInterval(() => {
+    if (state.mixer.folder && state.mixer._dirty && !state.mixer.recording) {
+      saveDawStateToServer(true);
+    }
+  }, 30000);
+}
+
+function stopDawAutosaveTimer() {
+  clearTimeout(_dawDirtyTimer);
+  _dawDirtyTimer = null;
+  if (_dawAutosaveInterval) {
+    clearInterval(_dawAutosaveInterval);
+    _dawAutosaveInterval = null;
+  }
+}
+
+async function saveDawProjectAs() {
+  if (!state.mixer.folder) {
+    showToast("Abra um projeto antes de usar Salvar Como.", "info");
+    return false;
+  }
+  const curTitle = $("mixer-title")?.textContent?.trim() || state.mixer.folder;
+  const newName = await appPrompt("Nome da nova cópia do projeto:", `${curTitle} (Cópia)`, {
+    title: "Salvar Projeto Como",
+    placeholder: "Ex.: Minha Musica v2",
+    okText: "Salvar Cópia",
+  });
+  if (newName === null || !newName.trim()) return false;
+  const stemsPayload = state.mixer.tracks.map((t) => ({
+    key: t.key,
+    kind: t.kind || (t.empty ? "empty" : "audio"),
+    label: t.label || t.key,
+    filename: (t.empty || t.kind === "midi" || t.kind === "drums") ? "" : (t.filename || ""),
+    empty: Boolean(t.empty && t.kind !== "midi" && t.kind !== "drums"),
+    offset: Math.max(0, Math.round((Number(t.offset || 0)) * 1000) / 1000),
+    trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
+    trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
+    clips: (!t.empty && t.kind !== "midi" && t.kind !== "drums") ? serializeTrackClips(t) : undefined,
+    instrument: t.instrument,
+    octave: t.octave,
+    bars: t.bars,
+    loop_reps: t.loopReps,
+    vsti_path: t.vstiPath || "",
+    vst_state_key: t.vstStateKey || t.key || "",
+    notes: t.kind === "midi" ? normalizeMidiNotes(t.notes) : undefined,
+    pattern: t.kind === "drums" ? t.pattern : undefined,
+    swing: t.kind === "drums" ? Number(t.swing || 0) : undefined,
+  }));
+  try {
+    const res = await apiJson("/api/daw/project/save-as", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        new_name: newName.trim().slice(0, 80),
+        daw_state: collectCurrentDawState(),
+        stems: stemsPayload,
+        markers: state.mixer.markers || [],
+      }),
+    });
+    if (res?.stems) {
+      await loadLibrary();
+      openMixer(res.stems);
+      showToast(`Projeto salvo como "${newName.trim()}"!`, "success");
+      return true;
+    }
+  } catch (err) {
+    showToast(err.message || "Erro ao duplicar projeto.", "error");
+  }
+  return false;
+}
+
+async function exportProcessedStems(triggerBtn = null) {
+  if (!state.mixer.folder || !state.mixer.tracks.length) return;
+  const fmt = $("exp-lossless-fmt")?.value || "wav24";
+  const sr = Number($("exp-lossless-sr")?.value || 48000);
+  const btn = triggerBtn || $("btn-exp-stems");
+  const prev = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Renderizando stems..."; }
+  const anySolo = state.mixer.tracks.some((t) => t.solo);
+  const tracks = state.mixer.tracks.filter((t) => !t.empty && t.filename).map((t) => ({
+    filename: t.filename,
+    volume: t.volume,
+    offset: Math.round((Number(t.offset || 0)) * 1000) / 1000,
+    trim_start: Math.max(0, Math.round((Number(t.trimStart || 0)) * 1000) / 1000),
+    trim_end: (t.trimEnd != null && Number(t.trimEnd) > Number(t.trimStart || 0) + 0.05) ? Math.round(Number(t.trimEnd) * 1000) / 1000 : null,
+    clips: serializeTrackClips(t),
+    pan: t.pan ?? 0,
+    solo: Boolean(t.solo),
+    muted: anySolo ? !(t.solo && !t.muted) : t.muted,
+    eq: [...(t.eqGains || [0, 0, 0])],
+  }));
+  try {
+    const res = await fetch("/api/mixer/export-stems", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.mixer.folder,
+        tracks,
+        output_format: fmt,
+        sample_rate: sr,
+      }),
+    });
+    if (!res.ok) {
+      let msg = "Erro ao exportar stems.";
+      try { msg = (await res.json()).detail || msg; } catch {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(state.mixer.folder || "musique").replace(/[^\w.-]+/g, "_")}_stems_${fmt}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    showToast("Stems processados exportados (ZIP)!", "success");
+  } catch (err) {
+    showToast(err.message || "Falha ao exportar stems.", "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prev || "Exportar Stems (ZIP)"; }
+  }
+}
+
 async function saveDawStateToServer(silent = false) {
   if (!state.mixer.folder) return false;
   const stemsPayload = state.mixer.tracks.map((t) => ({
@@ -4526,6 +4673,8 @@ async function saveDawStateToServer(silent = false) {
       const idx = state.library.stems.findIndex((s) => s.folder === res.stems.folder);
       if (idx >= 0) state.library.stems[idx] = res.stems;
     }
+    state.mixer._dirty = false;
+    try { localStorage.removeItem(`${DAW_RECOVERY_PREFIX}${state.mixer.folder}`); } catch {}
     if (!silent) showToast("Sessão salva!");
     return true;
   } catch (err) {
@@ -5636,6 +5785,8 @@ async function loadMixerBpm(folder) {
 
 function closeMixer() {
   stopMixerAudio();
+  stopDawAutosaveTimer();
+  state.mixer._dirty = false;
   if (_dawTransport) {
     _dawTransport.pause();
     _dawTransport.seek(0);
@@ -7500,6 +7651,34 @@ function openMixer(stemMeta) {
   switchTab("daw");
   syncDawFullscreenMode();
   syncDawFloatingBar();
+  startDawAutosaveTimer();
+  // Crash recovery check: offer to restore newer localStorage snapshot
+  try {
+    const recKey = `${DAW_RECOVERY_PREFIX}${stemMeta.folder}`;
+    const rawRec = localStorage.getItem(recKey);
+    if (rawRec) {
+      const rec = JSON.parse(rawRec);
+      const serverSavedMs = Number(stemMeta.saved_at || 0) * 1000;
+      if (rec && rec.daw_state && Number(rec.savedAt || 0) > serverSavedMs + 2500) {
+        setTimeout(async () => {
+          if (state.mixer.folder !== stemMeta.folder) return;
+          const ok = await appConfirm("Encontramos um autosave mais recente após fechamento inesperado. Deseja recuperar?", {
+            title: "Recuperar Sessão",
+            okText: "Recuperar",
+            cancelText: "Descartar",
+          });
+          if (ok && state.mixer.folder === stemMeta.folder) {
+            restoreTimelineSnapshot(rec.daw_state);
+            showToast("Sessão recuperada do autosave!", "success");
+          } else {
+            try { localStorage.removeItem(recKey); } catch {}
+          }
+        }, 350);
+      } else {
+        localStorage.removeItem(recKey);
+      }
+    }
+  } catch {}
   if (state.mixer.pitch !== 0) {
     applyProcessedPitch(state.mixer.pitch);
   }
@@ -7592,6 +7771,7 @@ function handleKeydown(e) {
   if (e.ctrlKey || e.metaKey) {
     const kl = e.key.toLowerCase();
     const inPianoRoll = !$("dock-pane-pianoroll")?.classList.contains("hidden");
+    if (kl === "s" && e.shiftKey) { e.preventDefault(); saveDawProjectAs(); return; }
     if (kl === "s") { e.preventDefault(); saveDawStateToServer(false); return; }
     if (!inPianoRoll && kl === "z" && !e.shiftKey) { e.preventDefault(); undoTimeline(); return; }
     if (!inPianoRoll && (kl === "y" || (e.shiftKey && kl === "z"))) { e.preventDefault(); redoTimeline(); return; }
@@ -8452,6 +8632,7 @@ function bindEvents() {
     syncDawExportUI();
   }
   if ($("btn-exp-reaper")) $("btn-exp-reaper").addEventListener("click", () => exportDawProject());
+  if ($("btn-exp-stems")) $("btn-exp-stems").addEventListener("click", (e) => exportProcessedStems(e.currentTarget));
   if ($("btn-exp-mp3")) $("btn-exp-mp3").addEventListener("click", (e) => exportMixerMix("mp3", e.currentTarget));
   if ($("btn-exp-wav")) {
     $("btn-exp-wav").addEventListener("click", (e) => {
@@ -11853,6 +12034,7 @@ window.__MUSIQUE_APP__ = {
   toggleDawRecording,
   toggleTrackRecordArm,
   saveDawStateToServer,
+  saveDawProjectAs,
   setGridOffset,
   positionVirtualClip,
   openTrackFxWindow,

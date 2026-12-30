@@ -260,6 +260,14 @@ class DawStateSaveRequest(BaseModel):
     markers: list[dict] | None = None
 
 
+class DawSaveAsRequest(BaseModel):
+    folder: str
+    new_name: str
+    daw_state: dict | None = None
+    stems: list[dict] | None = None
+    markers: list[dict] | None = None
+
+
 class DawTrackDeleteRequest(BaseModel):
     folder: str
     key: str = ""
@@ -3715,6 +3723,172 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
     )
 
 
+@app.post("/api/mixer/export-stems", response_model=None)
+def api_mixer_export_stems(payload: MixerExportRequest):
+    """Render each active non-muted track individually with clips/fades/EQ/volume into a ZIP."""
+    try:
+        folder_path = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not folder_path.is_dir():
+        raise HTTPException(status_code=404, detail="Pasta de faixas não encontrada.")
+
+    ffmpeg_path = shutil.which("ffmpeg")
+    if not ffmpeg_path:
+        raise HTTPException(status_code=500, detail="FFmpeg não encontrado no sistema.")
+
+    active_tracks = [t for t in payload.tracks if not t.muted and float(t.volume) > 0.001]
+    if not active_tracks:
+        raise HTTPException(status_code=400, detail="Nenhuma faixa ativa para exportar.")
+
+    out_fmt = str(payload.output_format or "wav24").lower()
+    sr = int(payload.sample_rate or 48000)
+    if sr not in (44100, 48000, 96000):
+        sr = 48000
+    ext = "flac" if out_fmt == "flac" else ("mp3" if out_fmt == "mp3" else "wav")
+    codec_args = (
+        ["-codec:a", "libmp3lame", "-b:a", "320k"] if out_fmt == "mp3"
+        else (["-codec:a", "pcm_s24le"] if out_fmt == "wav24"
+              else (["-codec:a", "flac", "-compression_level", "5"] if out_fmt == "flac"
+                    else ["-codec:a", "pcm_s16le"]))
+    )
+
+    temp_files: list[Path] = []
+    rendered: list[tuple[str, Path]] = []
+    for idx, tr in enumerate(active_tracks):
+        try:
+            track_path = safe_resolve(folder_path, tr.filename)
+        except ValueError:
+            continue
+        if not track_path.is_file():
+            continue
+
+        base_vol = max(0.0, min(2.0, float(tr.volume)))
+        clip_list: list[dict] = []
+        if tr.clips and isinstance(tr.clips, list):
+            for c in tr.clips[:64]:
+                if not isinstance(c, dict) or c.get("muted"):
+                    continue
+                try:
+                    c_gain = max(0.0, min(2.0, float(c.get("gain", 1.0))))
+                except (TypeError, ValueError):
+                    c_gain = 1.0
+                if c_gain <= 0.001:
+                    continue
+                try:
+                    c_off = max(0.0, min(600.0, float(c.get("offset", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_off = 0.0
+                try:
+                    c_ts = max(0.0, min(3600.0, float(c.get("trim_start", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_ts = 0.0
+                raw_te = c.get("trim_end")
+                try:
+                    c_te = float(raw_te) if raw_te is not None else None
+                except (TypeError, ValueError):
+                    c_te = None
+                try:
+                    c_fi = max(0.0, min(60.0, float(c.get("fade_in", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_fi = 0.0
+                try:
+                    c_fo = max(0.0, min(60.0, float(c.get("fade_out", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_fo = 0.0
+                clip_list.append({"offset": c_off, "trim_start": c_ts, "trim_end": c_te, "gain": c_gain, "fade_in": c_fi, "fade_out": c_fo})
+        if not clip_list:
+            clip_list.append({
+                "offset": max(0.0, min(600.0, float(tr.offset or 0.0))),
+                "trim_start": max(0.0, min(3600.0, float(tr.trim_start or 0.0))),
+                "trim_end": float(tr.trim_end) if tr.trim_end is not None else None,
+                "gain": 1.0,
+                "fade_in": 0.0,
+                "fade_out": 0.0,
+            })
+
+        eq_filters: list[str] = []
+        if tr.eq and len(tr.eq) == 3:
+            eq_l, eq_m, eq_h = (max(-12.0, min(12.0, float(v))) for v in tr.eq)
+            if abs(eq_l) >= 0.1:
+                eq_filters.append(f"bass=g={eq_l:.2f}:f=100:w=0.7")
+            if abs(eq_m) >= 0.1:
+                eq_filters.append(f"equalizer=f=1000:t=q:w=1.0:g={eq_m:.2f}")
+            if abs(eq_h) >= 0.1:
+                eq_filters.append(f"treble=g={eq_h:.2f}:f=6000:w=0.7")
+
+        cmd: list[str] = [ffmpeg_path, "-y", "-hide_banner", "-loglevel", "error"]
+        filter_parts: list[str] = []
+        labels: list[str] = []
+        for ci, clip in enumerate(clip_list):
+            cmd.extend(["-i", str(track_path)])
+            vol = max(0.0, min(2.0, base_vol * clip["gain"]))
+            t_chain: list[str] = []
+            t_start = clip["trim_start"]
+            t_end = clip["trim_end"]
+            if t_end is not None and t_end > t_start + 0.05:
+                t_chain.append(f"atrim=start={t_start:.4f}:end={t_end:.4f},asetpts=PTS-STARTPTS")
+            elif t_start > 0.005:
+                t_chain.append(f"atrim=start={t_start:.4f},asetpts=PTS-STARTPTS")
+            if clip["fade_in"] > 0.005:
+                t_chain.append(f"afade=t=in:st=0:d={clip['fade_in']:.4f}")
+            if clip["fade_out"] > 0.005:
+                clip_dur = (t_end - t_start) if (t_end is not None and t_end > t_start + 0.05) else 0.0
+                if clip_dur <= 0.0:
+                    try:
+                        import soundfile as _sf  # type: ignore
+                        clip_dur = max(0.0, float(_sf.info(str(track_path)).duration) - t_start)
+                    except Exception:
+                        clip_dur = 0.0
+                if clip_dur > clip["fade_out"] + 0.01:
+                    t_chain.append(f"afade=t=out:st={clip_dur - clip['fade_out']:.4f}:d={clip['fade_out']:.4f}")
+            t_chain.append(f"volume={vol:.4f}")
+            if eq_filters:
+                t_chain.extend(eq_filters)
+            if clip["offset"] > 0.005:
+                d_ms = int(round(clip["offset"] * 1000))
+                t_chain.append(f"adelay={d_ms}|{d_ms}")
+            filter_parts.append(f"[{ci}:a]{','.join(t_chain)}[c{ci}]")
+            labels.append(f"[c{ci}]")
+
+        if len(labels) == 1:
+            out_label = labels[0]
+        else:
+            filter_parts.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:dropout_transition=0[stout]")
+            out_label = "[stout]"
+
+        tmp_stem = tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}", dir=str(TEMP_DIR))
+        tmp_stem_path = Path(tmp_stem.name)
+        tmp_stem.close()
+        temp_files.append(tmp_stem_path)
+        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", out_label, "-ar", str(sr), *codec_args, str(tmp_stem_path)])
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        if proc.returncode == 0 and tmp_stem_path.is_file():
+            stem_slug = sanitize_filename(Path(tr.filename).stem, max_length=60) or f"track_{idx + 1}"
+            rendered.append((f"{idx + 1:02d}_{stem_slug}.{ext}", tmp_stem_path))
+
+    if not rendered:
+        _cleanup_paths(temp_files)
+        raise HTTPException(status_code=500, detail="Falha ao renderizar os stems.")
+
+    tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix=".zip", dir=str(TEMP_DIR))
+    tmp_zip_path = Path(tmp_zip.name)
+    tmp_zip.close()
+    temp_files.append(tmp_zip_path)
+    with zipfile.ZipFile(tmp_zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as zf:
+        for arc, src_p in rendered:
+            zf.write(src_p, arcname=arc)
+
+    display_name = _get_stem_display_name(folder_path, payload.folder)
+    zip_name = f"{sanitize_filename(display_name, max_length=68)}_stems_{out_fmt}.zip"
+    return FileResponse(
+        tmp_zip_path,
+        media_type="application/zip",
+        filename=zip_name,
+        background=BackgroundTask(_cleanup_paths, temp_files),
+    )
+
+
 def _probe_audio_duration(audio_path: Path, ffmpeg_path: str | None) -> float:
     """Return audio duration in seconds via ffprobe or ffmpeg stderr, defaulting to 180.0."""
     import re
@@ -4229,6 +4403,36 @@ async def api_daw_import_upload(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+DAW_SCHEMA_VERSION = 2
+
+
+def _migrate_daw_meta(meta: dict) -> dict:
+    """Non-destructive in-memory migration of legacy DAW session metadata to schema v2."""
+    if not isinstance(meta, dict):
+        return {}
+    meta.setdefault("schema_version", DAW_SCHEMA_VERSION)
+    try:
+        ver = int(meta.get("schema_version") or 1)
+    except (TypeError, ValueError):
+        ver = 1
+    if ver < DAW_SCHEMA_VERSION:
+        meta["schema_version"] = DAW_SCHEMA_VERSION
+    ds = meta.get("daw_state")
+    if isinstance(ds, dict):
+        if not isinstance(ds.get("buses"), dict):
+            ds["buses"] = {
+                "bus_a": {"label": "AUX A • Reverb", "volume": 0.65, "muted": False, "kind": "reverb"},
+                "bus_b": {"label": "AUX B • Delay", "volume": 0.55, "muted": False, "kind": "delay"},
+            }
+        tracks = ds.get("tracks")
+        if isinstance(tracks, list):
+            for tr in tracks:
+                if isinstance(tr, dict):
+                    if not isinstance(tr.get("sends"), dict):
+                        tr["sends"] = {"bus_a": 0.0, "bus_b": 0.0}
+    return meta
+
+
 def _read_stem_meta_or_404(folder_path: Path) -> dict:
     meta_path = folder_path / "meta.json"
     if not meta_path.is_file():
@@ -4237,20 +4441,30 @@ def _read_stem_meta_or_404(folder_path: Path) -> dict:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         if not isinstance(meta, dict):
             raise ValueError("Formato inválido")
-        return meta
+        return _migrate_daw_meta(meta)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Erro ao ler sessão: {exc}") from exc
 
 
 def _write_stem_meta_and_state(folder_path: Path, meta: dict) -> None:
+    import time
+
     meta["folder"] = folder_path.name
     meta["full_path"] = str(folder_path.resolve())
+    meta["schema_version"] = DAW_SCHEMA_VERSION
+    meta["saved_at"] = time.time()
+    meta_path = folder_path / "meta.json"
+    if meta_path.is_file():
+        try:
+            shutil.copy2(str(meta_path), str(folder_path / "meta.backup.json"))
+        except Exception:
+            pass
     if isinstance(meta.get("daw_state"), dict):
         (folder_path / "daw_state.json").write_text(
             json.dumps(meta["daw_state"], ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-    (folder_path / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     _invalidate_library_cache()
 
 
@@ -4454,6 +4668,49 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
     meta["daw_state"] = daw_state
     _write_stem_meta_and_state(folder_path, meta)
     return {"ok": True, "stems": meta}
+
+
+@app.post("/api/daw/project/save-as")
+def api_daw_save_as(payload: DawSaveAsRequest) -> dict:
+    """Duplicate the current DAW session folder under a new name (Save As)."""
+    try:
+        src_dir = safe_resolve(STEMS_DIR, payload.folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not src_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Sessão de origem não encontrada.")
+
+    clean_name = (payload.new_name or "").strip()[:80]
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Informe um nome válido para a nova sessão.")
+
+    base_slug = sanitize_filename(clean_name, max_length=64) or "Projeto_Copia"
+    dst_name = base_slug
+    dst_dir = STEMS_DIR / dst_name
+    suffix = 2
+    while dst_dir.exists():
+        dst_name = f"{base_slug}_{suffix}"
+        dst_dir = STEMS_DIR / dst_name
+        suffix += 1
+
+    try:
+        shutil.copytree(str(src_dir), str(dst_dir))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao copiar sessão: {exc}") from exc
+
+    meta = _read_stem_meta_or_404(dst_dir)
+    meta["source_name"] = clean_name
+    if payload.markers is not None:
+        sanitized_mk = _sanitize_markers(payload.markers)
+        meta["markers"] = sanitized_mk
+    if isinstance(payload.daw_state, dict):
+        meta["daw_state"] = dict(payload.daw_state)
+        if payload.markers is not None:
+            meta["daw_state"]["markers"] = meta["markers"]
+    if isinstance(payload.stems, list):
+        meta["stems"] = [s for s in payload.stems if isinstance(s, dict)]
+    _write_stem_meta_and_state(dst_dir, meta)
+    return {"ok": True, "folder": dst_name, "stems": meta}
 
 
 _audio_hw_cache: list[str] | None = None
@@ -6844,7 +7101,13 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
     if daw_id == "fl_studio":
         flp_bytes = build_flp_bytes(tracks_info=tracks_info, bpm=eff_bpm, title=display_name)
         flp_name = f"{safe_name}.flp"
-        midi_bytes = build_tempo_midi(bpm=eff_bpm, title=safe_name)
+        _ts_sig = "4/4"
+        try:
+            _m_json = json.loads((folder_path / "meta.json").read_text(encoding="utf-8"))
+            _ts_sig = str((_m_json.get("project_config") or {}).get("time_sig") or ((_m_json.get("daw_state") or {}).get("project_config") or {}).get("time_sig") or "4/4")
+        except Exception:
+            _ts_sig = "4/4"
+        midi_bytes = build_tempo_midi(bpm=eff_bpm, title=safe_name, time_sig=_ts_sig)
         midi_name = f"{safe_name}_TempoMap.mid"
         guide_name = profile["guide_file"] or "LEIA-ME_FL_Studio.txt"
         guide_text = build_daw_guide(
@@ -6948,7 +7211,13 @@ def _run_daw_export(payload: MixerDawExportRequest) -> FileResponse | dict:
         )
     except Exception:
         dp_fallback_bytes = None
-    midi_bytes = build_tempo_midi(bpm=eff_bpm, title=safe_name)
+    _ts_sig2 = "4/4"
+    try:
+        _m_json2 = json.loads((folder_path / "meta.json").read_text(encoding="utf-8"))
+        _ts_sig2 = str((_m_json2.get("project_config") or {}).get("time_sig") or ((_m_json2.get("daw_state") or {}).get("project_config") or {}).get("time_sig") or "4/4")
+    except Exception:
+        _ts_sig2 = "4/4"
+    midi_bytes = build_tempo_midi(bpm=eff_bpm, title=safe_name, time_sig=_ts_sig2)
     midi_name = f"{safe_name}_TempoMap.mid"
     guide_name = profile["guide_file"] or "LEIA-ME.txt"
     guide_text = build_daw_guide(

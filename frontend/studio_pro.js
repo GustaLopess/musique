@@ -3696,6 +3696,7 @@
         const act = item.dataset.raction;
         closeAll();
         if (act === "save") app().saveDawStateToServer?.(false);
+        else if (act === "save-as") app().saveDawProjectAs?.();
         else if (act === "export") $("btn-daw-export-open")?.click();
         else if (act === "close") $("btn-mixer-close")?.click();
         else if (act === "undo") app().undoTimeline?.();
