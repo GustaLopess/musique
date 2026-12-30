@@ -3564,13 +3564,23 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
                     c_te = float(raw_te) if raw_te is not None else None
                 except (TypeError, ValueError):
                     c_te = None
-                clip_list.append({"offset": c_off, "trim_start": c_ts, "trim_end": c_te, "gain": c_gain})
+                try:
+                    c_fi = max(0.0, min(60.0, float(c.get("fade_in", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_fi = 0.0
+                try:
+                    c_fo = max(0.0, min(60.0, float(c.get("fade_out", 0.0) or 0.0)))
+                except (TypeError, ValueError):
+                    c_fo = 0.0
+                clip_list.append({"offset": c_off, "trim_start": c_ts, "trim_end": c_te, "gain": c_gain, "fade_in": c_fi, "fade_out": c_fo})
         if not clip_list:
             clip_list.append({
                 "offset": max(-300.0, min(600.0, float(tr.offset or 0.0))),
                 "trim_start": max(0.0, min(3600.0, float(tr.trim_start or 0.0))),
                 "trim_end": float(tr.trim_end) if tr.trim_end is not None else None,
                 "gain": 1.0,
+                "fade_in": 0.0,
+                "fade_out": 0.0,
             })
 
         eq_filters: list[str] = []
@@ -3593,6 +3603,20 @@ def api_mixer_export(payload: MixerExportRequest) -> FileResponse | dict:
                 t_chain.insert(0, f"atrim=start={t_start:.4f}:end={t_end:.4f},asetpts=PTS-STARTPTS")
             elif t_start > 0.005:
                 t_chain.insert(0, f"atrim=start={t_start:.4f},asetpts=PTS-STARTPTS")
+            c_fi = float(clip.get("fade_in") or 0.0)
+            c_fo = float(clip.get("fade_out") or 0.0)
+            if c_fi > 0.005:
+                t_chain.append(f"afade=t=in:st=0:d={c_fi:.4f}")
+            if c_fo > 0.005:
+                clip_dur = (t_end - t_start) if (t_end is not None and t_end > t_start + 0.05) else 0.0
+                if clip_dur <= 0.0:
+                    try:
+                        import soundfile as _sf  # type: ignore
+                        clip_dur = max(0.0, float(_sf.info(str(track_path)).duration) - t_start)
+                    except Exception:
+                        clip_dur = 0.0
+                if clip_dur > c_fo + 0.01:
+                    t_chain.append(f"afade=t=out:st={clip_dur - c_fo:.4f}:d={c_fo:.4f}")
             offset_sec = clip["offset"]
             if offset_sec < -0.005:
                 t_chain.append(f"atrim=start={abs(offset_sec):.4f},asetpts=PTS-STARTPTS")
@@ -4387,6 +4411,14 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                                 c_gain = max(0.0, min(2.0, round(float(cl.get("gain", 1.0)), 3)))
                             except (TypeError, ValueError):
                                 c_gain = 1.0
+                            try:
+                                c_fi = max(0.0, min(60.0, round(float(cl.get("fade_in") or 0.0), 3)))
+                            except (TypeError, ValueError):
+                                c_fi = 0.0
+                            try:
+                                c_fo = max(0.0, min(60.0, round(float(cl.get("fade_out") or 0.0), 3)))
+                            except (TypeError, ValueError):
+                                c_fo = 0.0
                             c_id = str(cl.get("id") or f"c{ci}_{uuid.uuid4().hex[:6]}")[:32]
                             cleaned_clips.append({
                                 "id": c_id,
@@ -4394,6 +4426,8 @@ def api_daw_save_state(payload: DawStateSaveRequest) -> dict:
                                 "trim_start": c_ts,
                                 "trim_end": c_te,
                                 "gain": c_gain,
+                                "fade_in": c_fi,
+                                "fade_out": c_fo,
                                 "muted": bool(cl.get("muted", False)),
                             })
                     entry_audio = {

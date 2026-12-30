@@ -357,10 +357,11 @@
           let when = startCtx;
           let bufOffset = trimStart;
           let playDur = clipDur;
+          let elapsedInClip = 0;
           if (startOnTimeline >= curSong) {
             when = startCtx + (startOnTimeline - curSong);
           } else {
-            const elapsedInClip = curSong - startOnTimeline;
+            elapsedInClip = curSong - startOnTimeline;
             bufOffset = trimStart + elapsedInClip;
             playDur = clipDur - elapsedInClip;
           }
@@ -372,13 +373,52 @@
 
           const clipGain = ctx.createGain();
           const targetVol = Math.max(0, Math.min(2, Number(clip.gain ?? 1)));
-          const fade = Math.min(DEFAULT_FADE_SEC, playDur * 0.4);
+          const rawFadeIn = Math.max(0, Math.min(clipDur * 0.9, Number(clip.fadeIn ?? clip.fade_in ?? 0) || 0));
+          const rawFadeOut = Math.max(0, Math.min(clipDur - rawFadeIn, Number(clip.fadeOut ?? clip.fade_out ?? 0) || 0));
+          let effIn = Math.max(DEFAULT_FADE_SEC, rawFadeIn);
+          let effOut = Math.max(DEFAULT_FADE_SEC, rawFadeOut);
+          if (effIn + effOut > clipDur) {
+            const scale = clipDur / (effIn + effOut);
+            effIn *= scale;
+            effOut *= scale;
+          }
+          const fadeOutStart = clipDur - effOut;
+          const endWhen = when + playDur;
+
           if (clipGain.gain && typeof clipGain.gain.setValueAtTime === "function") {
-            if (fade > 0.0002 && typeof clipGain.gain.linearRampToValueAtTime === "function") {
-              clipGain.gain.setValueAtTime(0, when);
-              clipGain.gain.linearRampToValueAtTime(targetVol, when + fade);
-              clipGain.gain.setValueAtTime(targetVol, Math.max(when + fade, when + playDur - fade));
-              clipGain.gain.linearRampToValueAtTime(0, when + playDur);
+            if (typeof clipGain.gain.linearRampToValueAtTime === "function") {
+              if (elapsedInClip <= 0.0001) {
+                clipGain.gain.setValueAtTime(0, when);
+                clipGain.gain.linearRampToValueAtTime(targetVol, when + effIn);
+                if (fadeOutStart > effIn + 0.0002) {
+                  clipGain.gain.setValueAtTime(targetVol, when + fadeOutStart);
+                }
+                clipGain.gain.linearRampToValueAtTime(0, endWhen);
+              } else {
+                // Mid-clip seek: compute exact envelope gain at elapsedInClip and ramp cleanly
+                let startGain = targetVol;
+                if (elapsedInClip < effIn) {
+                  startGain = effIn > 0 ? targetVol * (elapsedInClip / effIn) : targetVol;
+                } else if (elapsedInClip >= fadeOutStart) {
+                  startGain = effOut > 0 ? targetVol * Math.max(0, (clipDur - elapsedInClip) / effOut) : 0;
+                }
+                const micro = Math.min(DEFAULT_FADE_SEC, playDur * 0.4);
+                if (rawFadeIn <= DEFAULT_FADE_SEC && elapsedInClip >= effIn && elapsedInClip < fadeOutStart) {
+                  clipGain.gain.setValueAtTime(0, when);
+                  clipGain.gain.linearRampToValueAtTime(startGain, when + micro);
+                } else {
+                  clipGain.gain.setValueAtTime(startGain, when);
+                }
+                if (elapsedInClip < effIn) {
+                  const remIn = Math.max(0.0005, effIn - elapsedInClip);
+                  clipGain.gain.linearRampToValueAtTime(targetVol, Math.min(endWhen, when + remIn));
+                }
+                if (elapsedInClip < fadeOutStart) {
+                  const remToOut = fadeOutStart - elapsedInClip;
+                  clipGain.gain.setValueAtTime(targetVol, Math.min(endWhen, when + remToOut));
+                }
+                clipGain.gain.linearRampToValueAtTime(0, endWhen);
+              }
             } else {
               clipGain.gain.setValueAtTime(targetVol, when);
             }
