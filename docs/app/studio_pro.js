@@ -3698,6 +3698,8 @@
         if (act === "save") app().saveDawStateToServer?.(false);
         else if (act === "export") $("btn-daw-export-open")?.click();
         else if (act === "close") $("btn-mixer-close")?.click();
+        else if (act === "undo") app().undoTimeline?.();
+        else if (act === "redo") app().redoTimeline?.();
         else if (act === "cut") app().cutSelectedClip?.();
         else if (act === "copy") app().copySelectedClip?.();
         else if (act === "paste") app().pasteCopiedClip?.();
@@ -4586,6 +4588,7 @@
     renderConsoleMixer,
     loadFreeVstCatalog,
     getProjectConfig: () => Object.assign({}, pro.projectConfig),
+    getTimeSig: () => String(pro.projectConfig?.time_sig || "4/4"),
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindProUi);
