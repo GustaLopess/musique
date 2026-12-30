@@ -170,6 +170,11 @@ const state = {
     selectedTrackKey: "",
     selectedClip: null,
     selectedClips: [],
+    buses: {
+      bus_a: { label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" },
+      bus_b: { label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" },
+    },
+    auxBusNodes: null,
     metronomeEnabled: false,
     metronomeTimer: null,
     metronomeBeat: 0,
@@ -2679,6 +2684,111 @@ function selectAllTimelineClips() {
   showToast(`${all.length} clipe(s) selecionado(s).`, "info");
 }
 
+function ensureAuxBuses() {
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
+  if (state.mixer.auxBusNodes) return state.mixer.auxBusNodes;
+  const master = ensureMasterBus() || ctx.destination;
+  const buses = state.mixer.buses || {
+    bus_a: { label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" },
+    bus_b: { label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" },
+  };
+  state.mixer.buses = buses;
+
+  // Bus A: Stereo Reverb Hall (synthesized 1.8s impulse)
+  const revIn = ctx.createGain();
+  const revConv = ctx.createConvolver();
+  try {
+    const sr = ctx.sampleRate || 44100;
+    const len = Math.floor(sr * 1.8);
+    const imp = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = imp.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+    }
+    revConv.buffer = imp;
+  } catch {}
+  const revRet = ctx.createGain();
+  revRet.gain.value = buses.bus_a?.muted ? 0 : Number(buses.bus_a?.volume ?? 0.65);
+  const revAn = ctx.createAnalyser();
+  revAn.fftSize = 256;
+  revIn.connect(revConv);
+  revConv.connect(revRet);
+  revRet.connect(revAn);
+  revAn.connect(master);
+
+  // Bus B: Stereo Feedback Delay
+  const dlyIn = ctx.createGain();
+  const dlyNode = ctx.createDelay(1.5);
+  dlyNode.delayTime.value = 0.32;
+  const dlyFb = ctx.createGain();
+  dlyFb.gain.value = 0.34;
+  const dlyRet = ctx.createGain();
+  dlyRet.gain.value = buses.bus_b?.muted ? 0 : Number(buses.bus_b?.volume ?? 0.55);
+  const dlyAn = ctx.createAnalyser();
+  dlyAn.fftSize = 256;
+  dlyIn.connect(dlyNode);
+  dlyNode.connect(dlyFb);
+  dlyFb.connect(dlyNode);
+  dlyNode.connect(dlyRet);
+  dlyRet.connect(dlyAn);
+  dlyAn.connect(master);
+
+  state.mixer.auxBusNodes = {
+    bus_a: { input: revIn, effect: revConv, returnGain: revRet, analyser: revAn, vuBuf: null },
+    bus_b: { input: dlyIn, effect: dlyNode, feedback: dlyFb, returnGain: dlyRet, analyser: dlyAn, vuBuf: null },
+  };
+  return state.mixer.auxBusNodes;
+}
+
+function connectTrackAuxSends(track) {
+  if (!track || !track.analyser) return;
+  const ctx = ensureAudioContext();
+  const aux = ensureAuxBuses();
+  if (!ctx || !aux) return;
+  if (track.sendNodes) {
+    Object.values(track.sendNodes).forEach((nd) => { try { nd?.disconnect?.(); } catch {} });
+  }
+  const sends = Object.assign({ bus_a: 0, bus_b: 0 }, track.sends || {});
+  track.sends = sends;
+  const sendA = ctx.createGain();
+  sendA.gain.value = Math.max(0, Math.min(1, Number(sends.bus_a || 0)));
+  const sendB = ctx.createGain();
+  sendB.gain.value = Math.max(0, Math.min(1, Number(sends.bus_b || 0)));
+  track.analyser.connect(sendA);
+  sendA.connect(aux.bus_a.input);
+  track.analyser.connect(sendB);
+  sendB.connect(aux.bus_b.input);
+  track.sendNodes = { bus_a: sendA, bus_b: sendB };
+}
+
+function getAuxBuses() {
+  return state.mixer.buses || {
+    bus_a: { label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" },
+    bus_b: { label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" },
+  };
+}
+
+function setTrackSend(trackKey, busId, value) {
+  const tr = state.mixer.tracks.find((t) => t.key === trackKey);
+  if (!tr) return;
+  if (!tr.sends) tr.sends = { bus_a: 0, bus_b: 0 };
+  tr.sends[busId] = Math.max(0, Math.min(1, Number(value) || 0));
+  applyMixerVolumes();
+  markDawDirty();
+}
+
+function setAuxBusParam(busId, patch = {}) {
+  const buses = getAuxBuses();
+  if (!buses[busId]) return;
+  Object.assign(buses[busId], patch);
+  state.mixer.buses = buses;
+  applyMixerVolumes();
+  markDawDirty();
+}
+
 function hydrateEmptyTrackWithAudio(targetTrack, filename, initialClips, peaksCopy) {
   if (!targetTrack || !filename || !state.mixer.folder) return false;
   const folderRef = state.mixer.folder;
@@ -2776,6 +2886,9 @@ function hydrateEmptyTrackWithAudio(targetTrack, filename, initialClips, peaksCo
   syncLegacyClipProps(targetTrack);
   targetTrack.peaks = Array.isArray(peaksCopy) && peaksCopy.length ? peaksCopy.slice() : [];
   targetTrack.stripEl?.classList.remove("is-empty-track");
+  if (targetTrack.analyser) {
+    try { connectTrackAuxSends(targetTrack); } catch {}
+  }
 
   if (targetTrack.waveColEl) {
     const clipsLayer = document.createElement("div");
@@ -4459,6 +4572,7 @@ function collectCurrentDawState() {
     grid_offset: Math.max(0, Math.round(Number(state.mixer.gridOffset || 0) * 1000) / 1000),
     project_config: window.MusiqueStudioPro ? window.MusiqueStudioPro.getProjectConfig() : null,
     markers: [...(state.mixer.markers || [])],
+    buses: Object.assign({}, getAuxBuses()),
     tracks: state.mixer.tracks.map((t) => ({
       key: t.key,
       kind: t.kind || (t.empty ? "empty" : "audio"),
@@ -4473,6 +4587,7 @@ function collectCurrentDawState() {
       pan: t.pan || 0,
       muted: Boolean(t.muted),
       solo: Boolean(t.solo),
+      sends: Object.assign({ bus_a: 0, bus_b: 0 }, t.sends || {}),
       eq: [...(t.eqGains || [0, 0, 0])],
       fx: Object.assign({ drive: 0, comp: 0, delay: 0, reverb: 0, filter: 1, chorus: 0 }, t.fx || {}),
       instrument: t.instrument,
@@ -5819,6 +5934,10 @@ function closeMixer() {
         }
       });
     }
+    if (t.sendNodes) {
+      Object.values(t.sendNodes).forEach((nd) => { try { nd?.disconnect?.(); } catch {} });
+      t.sendNodes = null;
+    }
     for (const node of [t.srcNode, t.gainNode, t.panNode, t.analyser, ...(t.eqNodes || [])]) {
       if (node && typeof node.disconnect === "function") {
         try { node.disconnect(); } catch {}
@@ -5866,6 +5985,10 @@ function applyMixerVolumes() {
     if (t.panNode) {
       smoothParam(t.panNode.pan, Math.max(-1, Math.min(1, t.pan || 0)), 0.015);
     }
+    if (t.sendNodes && t.sends) {
+      smoothParam(t.sendNodes.bus_a?.gain, audible ? Math.max(0, Math.min(1, Number(t.sends.bus_a || 0))) : 0, 0.02);
+      smoothParam(t.sendNodes.bus_b?.gain, audible ? Math.max(0, Math.min(1, Number(t.sends.bus_b || 0))) : 0, 0.02);
+    }
     if (t.dbEl) {
       t.dbEl.textContent = t.empty ? "Vazia" : (audible ? volumeToDb(displayVol) : "-∞ dB");
     }
@@ -5876,6 +5999,15 @@ function applyMixerVolumes() {
     t.muteBtn.classList.toggle("active-mute", t.muted);
     t.soloBtn.classList.toggle("active-solo", t.solo);
     window.MusiqueStudioPro?.syncMixerStripState?.(t.key);
+  }
+  if (state.mixer.auxBusNodes && state.mixer.buses) {
+    for (const bid of ["bus_a", "bus_b"]) {
+      const bn = state.mixer.auxBusNodes[bid];
+      const bc = state.mixer.buses[bid];
+      if (bn && bc) {
+        smoothParam(bn.returnGain.gain, bc.muted ? 0 : Math.max(0, Math.min(1.5, Number(bc.volume ?? 0.6))), 0.02);
+      }
+    }
   }
 }
 
@@ -6133,6 +6265,25 @@ function updateMixerTimeline() {
     if (mVuL) mVuL.style.height = `${mPctL}%`;
     if (mVuR) mVuR.style.height = `${mPctR}%`;
     if (dom.reaperVu) dom.reaperVu.style.height = `${Math.max(mPctL, mPctR)}%`;
+  }
+  if (state.mixer.auxBusNodes) {
+    for (const bid of ["bus_a", "bus_b"]) {
+      const bn = state.mixer.auxBusNodes[bid];
+      const vuEl = $(`aux-vu-${bid}`);
+      if (!bn || !vuEl) continue;
+      if (state.mixer.playing && bn.analyser) {
+        if (!bn.vuBuf) bn.vuBuf = new Uint8Array(bn.analyser.fftSize);
+        bn.analyser.getByteTimeDomainData(bn.vuBuf);
+        let pk = 0;
+        for (let j = 0; j < bn.vuBuf.length; j += 2) {
+          const a = Math.abs(bn.vuBuf[j] - 128) / 128;
+          if (a > pk) pk = a;
+        }
+        vuEl.style.height = `${Math.min(100, Math.round(pk * 180))}%`;
+      } else {
+        vuEl.style.height = "0%";
+      }
+    }
   }
   for (const t of state.mixer.tracks) {
     // Do NOT redraw <canvas> waveforms at 60fps during playback -> eliminates main-thread stutter!
@@ -6601,6 +6752,12 @@ function openMixer(stemMeta) {
     state.mixer.markers = Array.isArray(savedState.markers)
       ? [...savedState.markers]
       : (Array.isArray(stemMeta.markers) ? [...stemMeta.markers] : []);
+    if (savedState.buses && typeof savedState.buses === "object") {
+      state.mixer.buses = {
+        bus_a: Object.assign({ label: "AUX A • Rev", volume: 0.65, muted: false, kind: "reverb" }, savedState.buses.bus_a || {}),
+        bus_b: Object.assign({ label: "AUX B • Dly", volume: 0.55, muted: false, kind: "delay" }, savedState.buses.bus_b || {}),
+      };
+    }
   } else {
     state.mixer.master = 1.0;
     state.mixer.speed = 1.0;
@@ -6928,6 +7085,8 @@ function openMixer(stemMeta) {
       fx: initFx,
       fxBypass: false,
       fxNodes,
+      sends: Object.assign({ bus_a: 0, bus_b: 0 }, (savedTr && savedTr.sends && typeof savedTr.sends === "object") ? savedTr.sends : {}),
+      sendNodes: null,
       fxBtn,
       armBtn,
       monBtn,
@@ -7594,6 +7753,9 @@ function openMixer(stemMeta) {
     strip.append(headCol, waveCol, resizeHandle);
     container.appendChild(strip);
     state.mixer.tracks.push(track);
+    if (track.analyser) {
+      try { connectTrackAuxSends(track); } catch {}
+    }
     if (!isEmptyTrack && !isVirtualTrack) loadTrackPeaks(stemMeta.folder, track);
     if (!isEmptyTrack && !isVirtualTrack && _dawPlayback && audio) {
       const folderRef = stemMeta.folder;
@@ -12110,6 +12272,9 @@ window.__MUSIQUE_APP__ = {
   toggleTrackRecordArm,
   saveDawStateToServer,
   saveDawProjectAs,
+  getAuxBuses,
+  setTrackSend,
+  setAuxBusParam,
   setGridOffset,
   positionVirtualClip,
   openTrackFxWindow,

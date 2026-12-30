@@ -11206,3 +11206,34 @@ body.is-daw-fullscreen .app-announcement:not(.hidden) {
   letter-spacing: 0.14em;
   color: var(--text-muted);
 }
+
+/* ---------- Etapa 4: Aux Buses & Sends ---------- */
+.reaper-strip.aux-bus {
+  background: color-mix(in srgb, var(--track-color, #818cf8) 8%, var(--surface-2, #141821));
+  border-color: color-mix(in srgb, var(--track-color, #818cf8) 38%, var(--border));
+}
+
+.reaper-strip-sends {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 6px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.send-mini {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  color: var(--text-muted);
+}
+
+.send-mini input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 10px;
+  accent-color: var(--accent, #e89c4f);
+  cursor: pointer;
+}
