@@ -5103,6 +5103,9 @@ def _get_quarantine_entry(p: Path, mtime_ns: int | None = None, q_map: dict | No
     entry = q_map.get(key)
     if not isinstance(entry, dict):
         return None
+    # Auto-ignore legacy false-positive timeout entries (no native crash exit code)
+    if entry.get("exit_code") is None and "timed out" in str(entry.get("error") or "").lower():
+        return None
     cur_mtime = _path_mtime_ns(p) if mtime_ns is None else mtime_ns
     rec_mtime = int(entry.get("mtime_ns") or 0)
     if rec_mtime and cur_mtime and rec_mtime != cur_mtime:
@@ -5405,6 +5408,68 @@ def api_daw_vst_scan(refresh: bool = False) -> dict:
     }
 
 
+@app.get("/api/daw/vst/diagnostics")
+def api_daw_vst_diagnostics() -> dict:
+    """Return full diagnostic snapshot of VST3 host, license, failed/x86 plugins and RT engine."""
+    import platform as _plat
+    import struct as _struct
+
+    host_ok, host_ver = _pedalboard_status()
+    dirs = _default_vst3_dirs()
+    with _vst_meta_lock:
+        scan_cache = _load_json_dict(_vst_scan_cache_file())
+        q_map = _load_json_dict(_vst_quarantine_file())
+
+    failed: list[dict] = []
+    seen_failed: set[str] = set()
+    for k, entry in q_map.items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("exit_code") is None and "timed out" in str(entry.get("error") or "").lower():
+            continue
+        failed.append({
+            "path": entry.get("path", k),
+            "name": Path(str(entry.get("path") or k)).stem,
+            "reason": "crash",
+            "exit_code": entry.get("exit_code"),
+            "error": entry.get("error", ""),
+        })
+        seen_failed.add(k)
+    for k, rec in scan_cache.items():
+        if not isinstance(rec, dict) or k in seen_failed:
+            continue
+        if str(rec.get("status") or "ok") in ("warning", "quarantined", "incompatible_x86"):
+            failed.append({
+                "path": rec.get("path", k),
+                "name": Path(str(rec.get("path") or k)).stem,
+                "reason": rec.get("status"),
+                "exit_code": None,
+                "error": rec.get("warning", ""),
+            })
+
+    rt_st = api_rt_status()
+    return {
+        "ok": True,
+        "platform": _plat.platform(),
+        "arch": _plat.machine(),
+        "bits": _struct.calcsize("P") * 8,
+        "host_installed": host_ok,
+        "host_version": host_ver,
+        "license": "pedalboard GPL-3.0 • sounddevice MIT • FastAPI MIT",
+        "supported_formats": ["VST3 (64-bit x64)"],
+        "vst3_dirs": [str(d) for d in dirs],
+        "cached_count": len(scan_cache),
+        "failed_plugins": failed,
+        "rt_status": rt_st,
+    }
+
+
+@app.post("/api/daw/vst/clear-quarantine")
+def api_daw_vst_clear_quarantine() -> dict:
+    _clear_vst_quarantine(None)
+    return {"ok": True}
+
+
 @app.post("/api/daw/vst/retry")
 def api_daw_vst_retry(payload: dict) -> dict:
     host_ok, _ = _pedalboard_status()
@@ -5672,21 +5737,33 @@ def _sanitize_track_key(track_key: str | None) -> str:
     return clean[:48].strip("_")
 
 
-def _vst_state_file(plugin_path: Path, track_key: str = "") -> Path:
+def _vst_state_file(plugin_path: Path, track_key: str = "", folder: str = "") -> Path:
     digest = hashlib.sha1(str(plugin_path.resolve()).lower().encode("utf-8")).hexdigest()[:16]
-    st_dir = TEMP_DIR / "vst_states"
-    st_dir.mkdir(parents=True, exist_ok=True)
+    legacy_dir = TEMP_DIR / "vst_states"
+    legacy_dir.mkdir(parents=True, exist_ok=True)
     clean_tk = _sanitize_track_key(track_key)
-    if clean_tk:
-        scoped = st_dir / f"{digest}_{clean_tk}.vststate"
-        legacy = st_dir / f"{digest}.vststate"
-        if not scoped.is_file() and legacy.is_file():
-            try:
-                shutil.copy2(legacy, scoped)
-            except Exception:
-                return legacy
-        return scoped
-    return st_dir / f"{digest}.vststate"
+    st_dir = legacy_dir
+    if folder:
+        try:
+            fp = safe_resolve(STEMS_DIR, folder)
+            if fp.is_dir():
+                st_dir = fp / ".vst_states"
+                st_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            st_dir = legacy_dir
+
+    fname = f"{digest}_{clean_tk}.vststate" if clean_tk else f"{digest}.vststate"
+    target = st_dir / fname
+    if not target.is_file():
+        # Fallback migration from legacy global temp dir (per-track or global)
+        for cand in (legacy_dir / fname, legacy_dir / f"{digest}.vststate"):
+            if cand != target and cand.is_file():
+                try:
+                    shutil.copy2(cand, target)
+                    break
+                except Exception:
+                    return cand
+    return target
 
 
 def _invalidate_vst_caches(plugin_path: Path, state_file: Path | None = None) -> None:
@@ -5932,20 +6009,37 @@ def api_rt_load_vst(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail="Caminho VST3 inválido.")
     _raise_if_quarantined(p)
     track_key = str(payload.get("track_key") or "").strip()
-    sf = _vst_state_file(p, track_key)
+    folder = str(payload.get("folder") or "").strip()
+    plugin_name = str(payload.get("plugin_name") or "").strip()
+    sf = _vst_state_file(p, track_key, folder)
     s = get_settings()
+    # Recycle stuck editor before loading next VST3 so it never deadlocks
+    if _rt_proc is not None and _rt_proc.poll() is None and _rt_port:
+        try:
+            cur_st = _rt_http("GET", "/status", timeout=2.5)
+            if cur_st.get("editor_open"):
+                c_res = _rt_http("POST", "/close-editor", {}, timeout=3.5)
+                if not c_res.get("closed"):
+                    _reset_rt_engine_state()
+        except Exception:
+            _reset_rt_engine_state()
     rt_payload = {
         "path": str(p.resolve()),
+        "plugin_name": plugin_name,
         "state_file": str(sf),
         "track_key": track_key,
-        "sample_rate": int(payload.get("sample_rate") or s.get("sample_rate") or 44100),
+        "sample_rate": int(payload.get("sample_rate") or s.get("sample_rate") or 48000),
         "buffer_size": int(payload.get("buffer_size") or s.get("buffer_size") or 512),
         "audio_output": str(payload.get("audio_output") if payload.get("audio_output") is not None else (s.get("audio_output") or "")),
     }
     try:
         res = _rt_http("POST", "/load-vst", rt_payload, timeout=45.0)
         if not res.get("ok"):
-            raise HTTPException(status_code=422, detail=str(res.get("error") or "Falha ao carregar VST3 no motor em tempo real."))
+            if res.get("editor_stuck"):
+                _reset_rt_engine_state()
+                res = _rt_http("POST", "/load-vst", rt_payload, timeout=45.0)
+            if not res.get("ok"):
+                raise HTTPException(status_code=422, detail=str(res.get("error") or "Falha ao carregar VST3 no motor em tempo real."))
         return res
     except HTTPException:
         raise
@@ -5958,13 +6052,29 @@ def api_rt_load_vst(payload: dict) -> dict:
                 time.sleep(0.15)
                 rc = proc.poll()
         _reset_rt_engine_state()
+        # Only quarantine on ACTUAL native crash exit codes (NOT timeouts or audio device errors!)
         if rc not in (None, 0):
             detail = f"O plugin VST3 ({p.stem}) fechou inesperadamente no motor em tempo real (código {rc})."
             _record_vst_quarantine(p, detail, exit_code=rc)
             raise VstQuarantinedError(detail=detail, path=str(p.resolve())) from exc
-        detail = f"Falha ao carregar plugin VST3 no motor em tempo real ({p.stem}): {exc}"
-        _record_vst_quarantine(p, detail, exit_code=rc)
-        raise VstQuarantinedError(detail=detail, path=str(p.resolve())) from exc
+        raise HTTPException(
+            status_code=504,
+            detail=f"Tempo esgotado ao abrir {p.stem} no motor em tempo real ({exc}). O plugin NÃO foi colocado em quarentena — tente novamente.",
+        ) from exc
+
+
+@app.post("/api/rt/bypass")
+def api_rt_bypass(payload: dict) -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": True, "bypass": bool(payload.get("bypass", False))}
+    return _rt_http("POST", "/bypass", {"bypass": bool(payload.get("bypass", False))}, timeout=3.0)
+
+
+@app.post("/api/rt/activate")
+def api_rt_activate(payload: dict) -> dict:
+    if _rt_proc is None or _rt_proc.poll() is not None or not _rt_port:
+        return {"ok": True, "audio_running": False}
+    return _rt_http("POST", "/activate", {"active": bool(payload.get("active", True))}, timeout=5.0)
 
 
 @app.post("/api/rt/open-editor")

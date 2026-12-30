@@ -58,8 +58,11 @@ class _EngineState:
         self.lock = threading.RLock()
         self.plugin = None
         # Immutable snapshot swapped atomically off the audio thread:
-        # (plugin, sample_rate, scratch_2ch, np_mod)
+        # (plugin, sample_rate, scratch_2ch, np_mod, bypass)
         self.active_slot = None
+        self.bypass = False
+        self.latency_samples = 0
+        self.host_api_name = ""
         self._msg_buf: list[tuple[bytes, float]] = []
         self.plugin_path = ""
         self.plugin_name = ""
@@ -197,12 +200,12 @@ def _send_all_notes_off() -> None:
                 break
 
 
-def _make_active_slot(plugin, sample_rate: int, block_size: int):
+def _make_active_slot(plugin, sample_rate: int, block_size: int, bypass: bool = False):
     """Build an immutable slot tuple with pre-allocated scratch memory off the audio thread."""
     import numpy as np  # type: ignore
 
     scratch_2ch = np.zeros((max(2048, int(block_size or DEFAULT_BLOCK_SIZE)), 2), dtype=np.float32)
-    return (plugin, int(sample_rate or DEFAULT_SAMPLE_RATE), scratch_2ch, np)
+    return (plugin, int(sample_rate or DEFAULT_SAMPLE_RATE), scratch_2ch, np, bool(bypass))
 
 
 def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
@@ -222,7 +225,10 @@ def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
         outdata.fill(0.0)
         return
 
-    plugin, sr, _scratch_2ch, np_mod = slot
+    plugin, sr, _scratch_2ch, np_mod, is_bypass = slot
+    if is_bypass:
+        outdata.fill(0.0)
+        return
     try:
         rendered = plugin(
             msgs,
@@ -260,17 +266,41 @@ def _audio_callback(outdata, frames: int, _time_info, _status) -> None:
 
 
 def _resolve_output_device_index(sd_mod, output_name: str) -> int | None:
+    """Prefer Windows WASAPI (low latency), then DirectSound, then MME."""
     if not output_name:
         return None
     target = output_name.strip().lower()
+    if not target:
+        return None
+    # Strip trailing truncated parenthesis from MME labels like "SteelSeries Sonar - Gaming (Ste"
+    short_target = target.split("(")[0].strip() if "(" in target else target
     try:
         devs = sd_mod.query_devices()
+        ranked: list[tuple[int, int]] = []
         for idx, d in enumerate(devs):
             if int(d.get("max_output_channels") or 0) <= 0:
                 continue
             nm = str(d.get("name") or "").strip().lower()
-            if nm == target or target in nm:
-                return idx
+            exact = nm == target
+            partial = (target in nm) or (short_target and len(short_target) >= 6 and short_target in nm)
+            if not exact and not partial:
+                continue
+            try:
+                api_name = str(sd_mod.query_hostapis(d["hostapi"])["name"] or "").lower()
+            except Exception:
+                api_name = ""
+            if "wasapi" in api_name:
+                api_rank = 0
+            elif "directsound" in api_name:
+                api_rank = 1
+            elif "mme" in api_name:
+                api_rank = 2
+            else:
+                api_rank = 3
+            ranked.append((api_rank * 2 + (0 if exact else 1), idx))
+        if ranked:
+            ranked.sort(key=lambda x: x[0])
+            return ranked[0][1]
     except Exception:
         pass
     return None
@@ -319,8 +349,13 @@ def _ensure_audio_stream(
             st.start()
             STATE.stream = st
             STATE.stream_running = True
+            try:
+                info = sd.query_devices(d_idx if d_idx is not None else sd.default.device[1])
+                STATE.host_api_name = str(sd.query_hostapis(info["hostapi"])["name"] or "")
+            except Exception:
+                STATE.host_api_name = ""
             if STATE.plugin is not None:
-                STATE.active_slot = _make_active_slot(STATE.plugin, STATE.sample_rate, STATE.block_size)
+                STATE.active_slot = _make_active_slot(STATE.plugin, STATE.sample_rate, STATE.block_size, STATE.bypass)
             if gc.isenabled():
                 gc.disable()
             return
@@ -405,6 +440,7 @@ def _load_vst(
     sample_rate: int | None = None,
     buffer_size: int | None = None,
     audio_output: str | None = None,
+    plugin_name: str = "",
 ) -> dict:
     import pedalboard  # type: ignore
 
@@ -414,31 +450,41 @@ def _load_vst(
     with STATE.lock:
         if STATE.plugin is not None and STATE.state_file:
             _save_state(STATE.plugin, STATE.state_file)
-    plugin = pedalboard.load_plugin(str(bin_path))
+    pname_arg = str(plugin_name or "").strip() or None
+    plugin = pedalboard.load_plugin(str(bin_path), plugin_name=pname_arg) if pname_arg else pedalboard.load_plugin(str(bin_path))
     if state_file:
         _restore_state(plugin, state_file)
+    try:
+        lat_smp = max(0, int(getattr(plugin, "reported_latency_samples", 0) or 0))
+    except Exception:
+        lat_smp = 0
     with STATE.lock:
         STATE.plugin = plugin
         STATE.plugin_path = str(p.resolve())
-        STATE.plugin_name = p.stem
+        STATE.plugin_name = pname_arg or p.stem
         STATE.track_key = track_key
         STATE.state_file = state_file
+        STATE.latency_samples = lat_smp
+        STATE.bypass = False
         STATE.last_error = ""
-    STATE.active_slot = _make_active_slot(plugin, STATE.sample_rate, STATE.block_size)
+    STATE.active_slot = _make_active_slot(plugin, STATE.sample_rate, STATE.block_size, False)
     _ensure_audio_stream(sample_rate=sample_rate, block_size=buffer_size, audio_output=audio_output)
     if not STATE.midi_handles:
         _open_winmm_midi(-1)
     return {
         "ok": True,
-        "name": p.stem,
+        "name": STATE.plugin_name,
         "path": str(p.resolve()),
         "track_key": track_key,
         "is_instrument": bool(getattr(plugin, "is_instrument", False)),
         "is_effect": bool(getattr(plugin, "is_effect", True)),
         "midi_devices": list(STATE.midi_names),
         "audio_running": STATE.stream_running,
+        "host_api": STATE.host_api_name,
         "sample_rate": STATE.sample_rate,
         "block_size": STATE.block_size,
+        "latency_samples": lat_smp,
+        "bypass": False,
     }
 
 
@@ -449,6 +495,9 @@ def _status_dict() -> dict:
         "plugin_path": STATE.plugin_path,
         "track_key": STATE.track_key,
         "audio_running": STATE.stream_running,
+        "host_api": STATE.host_api_name,
+        "bypass": STATE.bypass,
+        "latency_samples": STATE.latency_samples,
         "editor_open": STATE.editor_open,
         "editor_hwnd": STATE.editor_hwnd,
         "midi_devices": list(STATE.midi_names),
@@ -512,6 +561,29 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/panic":
             _send_all_notes_off()
             self._reply({"ok": True})
+            return
+
+        if self.path == "/bypass":
+            bval = bool(req.get("bypass", False))
+            STATE.bypass = bval
+            if bval:
+                _send_all_notes_off()
+            if STATE.plugin is not None:
+                STATE.active_slot = _make_active_slot(STATE.plugin, STATE.sample_rate, STATE.block_size, bval)
+            self._reply({"ok": True, "bypass": bval})
+            return
+
+        if self.path == "/activate":
+            active = bool(req.get("active", True))
+            try:
+                if active:
+                    _ensure_audio_stream()
+                else:
+                    _send_all_notes_off()
+                    _stop_audio_stream()
+                self._reply({"ok": True, "audio_running": STATE.stream_running})
+            except Exception as exc:
+                self._reply({"ok": False, "error": str(exc)}, 500)
             return
 
         if self.path == "/set-params":
@@ -587,7 +659,10 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         if action in ("load_vst", "stop") and STATE.editor_open:
-            _close_editor_window(timeout=3.0)
+            closed_ok = _close_editor_window(timeout=2.0)
+            if not closed_ok:
+                self._reply({"ok": False, "editor_stuck": True, "error": "Editor anterior não respondeu ao fechamento."}, 503)
+                return
 
         req["action"] = action
         resp_box: dict = {}
@@ -677,6 +752,7 @@ def main() -> int:
                         sample_rate=req.get("sample_rate"),
                         buffer_size=req.get("buffer_size"),
                         audio_output=req.get("audio_output"),
+                        plugin_name=str(req.get("plugin_name") or ""),
                     )
                     resp_box.update(res)
                     ev.set()
